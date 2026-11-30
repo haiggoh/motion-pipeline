@@ -128,7 +128,7 @@ class FontsScreen(SubmenuScreen):
         self._seq = 0
         self._role_family = {r: None for r in fonts_mod.ROLES}
         self._edit_role = None      # None while "Apply to all roles" is on (B2)
-        self._sharp_open = False    # becomes True once the sharp window is opened
+        self._sharp_proc = None     # the Quick Look process while its window is open
         self._refresh_list('')
         # the loader sits where the list will appear (never a bottom status row)
         fl = self.query_one('#fontlist')
@@ -324,12 +324,13 @@ class FontsScreen(SubmenuScreen):
             img = font_preview.render_sample(scaled, width_px, fg, bg, scale=2.0)
             png = self._sharp_png_path()
             img.save(png)
-            if not self._sharp_open:
+            # reopen once the user closed Quick Look (qlmanage exits) — a bool flag never
+            # reset, so the 2nd preview in a row was a no-op (2026-11-30)
+            if self._sharp_proc is None or self._sharp_proc.poll() is not None:
                 # viewer choice probed 2026-11-21: qlmanage kept (the user's existing Quick
                 # Look workflow); the stable path + rewrite below is what makes it live
-                subprocess.Popen(['qlmanage', '-p', png],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                self._sharp_open = True
+                self._sharp_proc = subprocess.Popen(['qlmanage', '-p', png],
+                                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.query_one('#status', Static).update(f'sharp preview: {png}')
         except (ValueError, OSError) as e:
             err.update(f'error: {e}')

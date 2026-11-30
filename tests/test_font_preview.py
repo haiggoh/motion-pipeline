@@ -80,3 +80,47 @@ async def test_sharp_preview_opens_quicklook(tmp_path, monkeypatch):
         png = opened[0][2]
         assert os.path.isfile(png), png
         assert Image.open(png).width >= 2 * 44, Image.open(png).width
+
+
+@pytest.mark.asyncio
+async def test_sharp_preview_reopens_after_the_window_was_closed(tmp_path, monkeypatch):
+    """User 2026-11-30: the second sharp preview in a row was a no-op — the 'already open'
+    flag never reset after Quick Look was closed. Open viewer: rewrite only (no 2nd window);
+    closed viewer: open again."""
+    fake_scan(tmp_path, monkeypatch)
+    project.save(str(tmp_path), project.default_project('demo'))
+    opened, procs = [], []
+    real_popen = subprocess.Popen
+
+    def fake_popen(*a, **k):
+        if a and a[0] and a[0][0] == 'qlmanage':
+            opened.append(a[0])
+            procs.append(real_popen(['sleep', '30']))  # a viewer window that stays open
+            return procs[-1]
+        return real_popen(*a, **k)
+
+    monkeypatch.setattr('subprocess.Popen', fake_popen)
+    app = MenuApp()
+    app.project_dir = str(tmp_path)
+    try:
+        async with app.run_test(size=(100, 30)) as pilot:
+            app.push_screen(FontsScreen())
+            await pilot.pause()
+            scr = app.screen
+            await wait_scan(pilot, scr)
+            seq = next(s for f, s in scr._shown if f == 'Montserrat')
+            from types import SimpleNamespace
+            scr.on_list_view_selected(SimpleNamespace(item=SimpleNamespace(id=f'font-{seq}')))
+            await pilot.pause(0.5)
+            await choose(pilot, scr, 'sharp')
+            await choose(pilot, scr, 'sharp')
+            await pilot.pause(0.3)
+            assert len(opened) == 1, 'viewer still open: rewrite the PNG, no second window'
+            procs[0].kill()
+            procs[0].wait()  # the user closed Quick Look
+            await choose(pilot, scr, 'sharp')
+            await pilot.pause(0.3)
+            assert len(opened) == 2, 'viewer closed: the next sharp preview must open it again'
+    finally:
+        for p in procs:
+            p.kill()
