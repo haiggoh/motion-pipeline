@@ -36,6 +36,21 @@ async def test_first_run_asks_for_projects_root_and_remembers_it(fresh_config, t
             'myprojects' in str(app2.screen.query_one('#subtitle').render())
 
 
+async def test_first_run_enter_in_the_path_field_confirms(fresh_config, tmp_path):
+    """Keyboard-only users: Enter in the path field must confirm, like 'Use this folder'."""
+    root = tmp_path / 'kbprojects'
+    app = MenuApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        inp = app.screen.query_one('#root', Input)
+        inp.value = str(root)
+        inp.focus()
+        await pilot.press('enter')
+        await pilot.pause()
+        assert isinstance(app.screen, ProjectScreen)
+    assert json.loads((fresh_config / 'config.json').read_text())['projects_root'] == str(root)
+
+
 def test_config_dir_override_set_but_missing_fails_loudly(monkeypatch, tmp_path):
     monkeypatch.setenv('MP_CONFIG_DIR', str(tmp_path / 'nope'))
     with pytest.raises(ValueError, match='MP_CONFIG_DIR'):

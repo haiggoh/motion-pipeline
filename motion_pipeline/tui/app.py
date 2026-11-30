@@ -643,7 +643,7 @@ class FirstRunScreen(SubmenuScreen):
                             accepts_dirs=True)
             yield ActionMenu([('save', 'Use this folder'), ('quit', 'Quit')], id='actions')
             yield Static('', id='error', classes='feedback-error')
-            yield Static('↑↓ move · Enter/click select · q quit', classes='hint')
+            yield Static("Enter in the path field or on \"Use this folder\" confirms · ↑↓ move · q quit", classes='hint')
 
     def on_paste(self, event):
         # same drop routing as every submenu (spec A2): a Finder drop on a non-input widget
@@ -660,13 +660,22 @@ class FirstRunScreen(SubmenuScreen):
         target.focus()
         target.post_message(type(event)(event.text))
 
-    def on_action_menu_chosen(self, event):
-        from textual.widgets import Input
+    def on_input_submitted(self, event):
+        # Enter in the path field confirms, same as 'Use this folder' (keyboard-only users)
+        if event.input.id == 'root':
+            event.stop()
+            self._save()
 
-        from .. import config
+    def on_action_menu_chosen(self, event):
         if event.action_id == 'quit':
             self.app.exit()
             return
+        self._save()
+
+    def _save(self):
+        from textual.widgets import Input
+
+        from .. import config
         try:
             config.set_projects_root(self.query_one('#root', Input).value)
         except (ValueError, OSError) as e:
