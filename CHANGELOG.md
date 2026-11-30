@@ -12,6 +12,8 @@
   already holds one) the project the fields describe, and with no name it explains and focuses Name.
 - Fonts: **sharp preview reopens Quick Look** after it was closed (the second preview in a row was a
   no-op — a never-reset "already open" flag; the qlmanage process is tracked instead).
+- Fonts: leaving the screen while the font scan is still running no longer crashes (the scan
+  finished on a half-torn-down screen — `NoMatches('#fonts')`, caught by the 0.8.7 gate).
 - README: the `brew trust --formula` step Homebrew 7+ requires for the tap install.
 - Tests no longer assume the maintainer's machine: the pipeline's own pinned chrome, the inherited
   environment (no hardcoded HOME / `/opt/homebrew` PATH), and the venv python / `MP_PYTHON` instead of a

@@ -55,3 +55,21 @@ async def test_fonts_scan_done_on_removed_screen_does_not_crash(tmp_path):
         await scr.remove()
         await pilot.pause()
         scr._on_scan_done([])          # NoMatches '#font-search' pre-fix (thread callback)
+
+
+@pytest.mark.asyncio
+async def test_fonts_scan_done_mid_teardown_does_not_crash(tmp_path):
+    """Gate 0.8.7 (-n 12): the scan finished while the popped screen was half torn down —
+    #font-search still there, #fonts already gone -> NoMatches('#fonts'). Reproduced
+    deterministically by removing #fonts on a popped-but-not-yet-removed screen."""
+    a = MenuApp()
+    a.project_dir = str(tmp_path)
+    async with a.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        scr = a.SCREENS['fonts']()
+        a.push_screen(scr)
+        await pilot.pause()
+        await scr.query_one('#fonts').remove()   # partial teardown
+        a.pop_screen()
+        assert scr.query('#font-search')          # the old single-widget guard would pass
+        scr._on_scan_done([])
