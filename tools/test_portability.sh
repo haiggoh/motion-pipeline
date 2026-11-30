@@ -60,7 +60,8 @@ echo "== (p) audit_assets: clean repo passes; planted client-asset fixture fails
 r=$(python3 "$TOOLS/audit_assets.py" --root "$ROOT" 2>&1); rc=$?
 # the repo itself must be clean (vendor/gsap.min.js contains no client patterns)
 [ $rc = 0 ] && ok "repo asset audit clean" || { bad "asset audit: $r"; }
-tmp=$(mktemp -d); git -C "$tmp" init -q; printf '%s&%s logo\n' P G > "$tmp/x.txt"   # planted positive, built at runtime so this file stays clean; git -C "$tmp" add x.txt
+# planted positive, built at runtime so this file itself stays clean for the audit
+tmp=$(mktemp -d); git -C "$tmp" init -q; printf '%s&%s logo\n' P G > "$tmp/x.txt"; git -C "$tmp" add x.txt
 r=$(python3 "$TOOLS/audit_assets.py" --root "$tmp" 2>&1); rc=$?
 [ $rc = 1 ] && echo "$r" | grep -q 'client brand' && ok "planted client-asset fixture -> exit 1" || bad "planted fixture (rc=$rc): $r"
 rm -rf "$tmp"
