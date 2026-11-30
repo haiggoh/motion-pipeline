@@ -77,11 +77,20 @@ default chapter of a long transcript may be grouped into topic chapters automati
 
 ```bash
 brew tap haiggoh/tap
-brew install motion-pipeline        # haiggoh/tap/motion-pipeline, e.g. 0.8.6
+brew trust --formula haiggoh/tap/motion-pipeline   # required once on Homebrew 7+, see below
+brew install haiggoh/tap/motion-pipeline           # e.g. 0.8.6
 motion-pipeline --version
 motion-pipeline --setup-render       # pinned render toolchain into the user cache (dry-run first with --dry-run)
 motion-pipeline                     # the interactive project menu (steps 0-7)
 ```
+
+**Why `brew trust`:** Homebrew 7+ refuses to load formulae from non-official taps until you trust
+them. Without that step `brew install` fails with
+`Error: Refusing to load formula haiggoh/tap/motion-pipeline from untrusted tap haiggoh/tap.`
+Trusting the single formula is enough, because its dependencies (`python@3.14`, `ffmpeg`) come from
+homebrew-core. Use `brew trust --tap haiggoh/tap` instead only if you want every haiggoh formula to
+load without asking. In a Brewfile, `brew "haiggoh/tap/motion-pipeline", trusted: true` records the
+trust for you.
 
 The tap formula is bumped automatically on every release (url + sha256 of the release asset),
 so `brew upgrade motion-pipeline` picks up new versions. The formula also appears in the
