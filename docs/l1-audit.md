@@ -2,9 +2,8 @@
 
 Rule (spec, verbatim): a helper enters L1 only if **(a) ≥2 existing projects use it, AND (b)
 it contains no project-specific constant**. Audit result is this receipt. Existing projects
-with `ai_graphics/`: the dogfood project (`~/motion-pipeline/projects/sevenone adf test
-(dogfood)/src/ai_graphics/{welcome,explore}.js`) and P&G Cube One r04
-(`pgcube-adapter/PGCubeOne_project/revisions/r04-regular-weights/src/**/lib.js`). The
+with `ai_graphics/`: the dogfood project (`<dogfood project>/src/ai_graphics/{welcome,explore}.js`) and the client reference project r04
+(`<reference project>/revisions/r04/src/**/lib.js`). The
 shipped sample (`samples/globe`) has no `ai_graphics/`. MP API actually used across both:
 `MP.tl` (18), `MP.at` (8), `MP.scene` (4), `MP.palette` (2), `MP.el` (1).
 
@@ -17,13 +16,13 @@ shipped sample (`samples/globe`) has no `ai_graphics/`. MP API actually used acr
 
 | Candidate | Used by | Brand constants | Verdict |
 |---|---|---|---|
-| `sv(tag, attrs, parent)` | P&G r04 only (shared/lib.js:20, partB/blue/lib.js:22, partC/blue/lib.js) | default stroke `C.blue` (tokens) | OUT — fails (a): 1 project; fails (b) |
-| `layer(parent)` (svg 1920×1080) | P&G r04 only (shared/lib.js:21, partB:23) | hardcoded 1920×1080 viewBox | OUT — fails (a) and (b) |
-| `text` (`T(p, text, x, y, o)`) | P&G r04 only (shared/lib.js:23, partB:24) | Inter/Montserrat families, `C.navy` | OUT — fails (a) and (b) |
-| `tin` / `tout` | P&G r04 only (shared:35-36, partB:43-44) | eases from `K.ease`, `K.stagger` | OUT — fails (a) and (b) |
-| `icon` (`ICON`) | P&G r04 only (shared:37, partB:45) | `K.icons` brand path data | OUT — fails (a) and (b) |
+| `sv(tag, attrs, parent)` | reference r04 only (shared/lib.js:20, partB/blue/lib.js:22, partC/blue/lib.js) | default stroke `C.blue` (tokens) | OUT — fails (a): 1 project; fails (b) |
+| `layer(parent)` (svg 1920×1080) | reference r04 only (shared/lib.js:21, partB:23) | hardcoded 1920×1080 viewBox | OUT — fails (a) and (b) |
+| `text` (`T(p, text, x, y, o)`) | reference r04 only (shared/lib.js:23, partB:24) | Inter/Montserrat families, `C.navy` | OUT — fails (a) and (b) |
+| `tin` / `tout` | reference r04 only (shared:35-36, partB:43-44) | eases from `K.ease`, `K.stagger` | OUT — fails (a) and (b) |
+| `icon` (`ICON`) | reference r04 only (shared:37, partB:45) | `K.icons` brand path data | OUT — fails (a) and (b) |
 
-A helper used by P&G only stays in P&G (HF namespace, brand glue: `HF.setup`, `unitHeading`,
+A helper used by the reference project only stays there (HF namespace, brand glue: `HF.setup`, `unitHeading`,
 `scene` transitions, `K.zone` clip rects — all brand).
 
 ## Dogfood re-implementations (found while reading, because mp_lib.js 404'd until Task 1)
@@ -37,7 +36,7 @@ A helper used by P&G only stays in P&G (HF namespace, brand glue: `HF.setup`, `u
 ## Conclusion
 
 No candidate passes rule (a): the two graphics-bearing projects use disjoint helper sets, and
-every P&G helper carries brand constants. **L1 adds nothing new; the surface is the 7 existing
+every reference-project helper carries brand constants. **L1 adds nothing new; the surface is the 7 existing
 helpers + `MP.at`.** The Task 3 rewrite therefore (1) keeps every name/signature, (2) enforces
 the placement rules on those helpers — explicit absolute position (3rd timeline arg, never
 vars `delay`) and finite `repeat` only (no `repeat: -1`, which sets gsap's 10^10 duration

@@ -32,7 +32,7 @@ def _real_file_shape(path):
     paras.append({'text': 'This fragment ends with a period.', 'bold': True})  # ends '.' -> not heading
     paras.append({'text': 'A short non-bold line.'})                            # differs in bold BUT ends '.' -> not heading
     paras.append({'text': BODY + ' And more.', 'bold': True})
-    paras.append({'text': '(William Cooper Procter)'})            # trailing: no body after
+    paras.append({'text': '(William Henry Example)'})            # trailing: no body after
     return build_docx(str(path), paras)
 
 
@@ -69,7 +69,7 @@ def test_real_file_shape_detects_the_13_caps_headlines(tmp_path):
     emph = [w['text'] for w in model['words'] if w['emphasized']]
     # only runs DEVIATING from the all-bold body are emphasised: the non-bold short line
     # and the trailing attribution — no body word
-    assert emph == ['A', 'short', 'non-bold', 'line.', '(William', 'Cooper', 'Procter)'], emph
+    assert emph == ['A', 'short', 'non-bold', 'line.', '(William', 'Henry', 'Example)'], emph
     body_words = [w for w in model['words'] if w['text'] in set(BODY.split()) | {'Chapter'}]
     assert body_words and not any(w['emphasized'] for w in body_words)
 

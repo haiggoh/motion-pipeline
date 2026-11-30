@@ -136,10 +136,10 @@ def test_font_scan_is_recursive_into_subfolders(tmp_path):
 
     from motion_pipeline import font_index
     from motion_pipeline.font_index import BUNDLED_DIR
-    nested = tmp_path / 'fonts' / 'P7S1_Hausschriften_2024_2'
+    nested = tmp_path / 'fonts' / 'Corporate_Fonts_2024_2'
     nested.mkdir(parents=True)
     shutil.copy(os.path.join(BUNDLED_DIR, 'Montserrat', 'Montserrat-Regular.ttf'),
                 nested / 'Nested-Regular.ttf')
     faces = font_index.scan(dirs=[str(tmp_path / 'fonts')], cache_path=str(tmp_path / 'c.json'))
-    assert any('P7S1_Hausschriften_2024_2' in f['path'] for f in faces), \
+    assert any('Corporate_Fonts_2024_2' in f['path'] for f in faces), \
         'nested subfolder font missing from the scan'

@@ -1,4 +1,4 @@
-/* mp_lib.js — P&G-style animation helpers for AI graphics, all on window.MP.tl (the scene's
+/* mp_lib.js — house-style animation helpers for AI graphics, all on window.MP.tl (the scene's
  * registered paused timeline). Never create your own timeline; never use rAF/setTimeout/Date/
  * unseeded Math.random or the network — the renderer seeks frames deterministically.
  * Loaded by the generator BEFORE any ai_graphics script (Task 22).

@@ -129,8 +129,8 @@ grouped into topic chapters. Anything that rendered before renders byte-identica
 - Declarative `shapes:` manifest block + `MP.runShapes` runner; `file` entries unchanged, unknown
   shape types refused naming the valid set
 - Migrations: the dogfood project runs on `shapes:` now (still-compared against a byte-identical
-  backup, late-scene spans included); the P&G rewrite is DEFERRED to 0.8.x — the audit admitted no
-  shared helper (all brand constants); waypoint `retrofit-pgcubeone-r04`
+  backup, late-scene spans included); the client-project rewrite is DEFERRED to 0.8.x — the audit admitted no
+  shared helper (all brand constants); a tracked follow-up
 - Known limitation: the base text layer's word tweens still use gsap `delay` (not absolute
   positions); custom graphics arm after `fonts.ready` to stay correct
 - Bugfixes: RichLog NameError after toolchain setup (exit-0 path); job-done callbacks on removed
@@ -190,7 +190,7 @@ grouped into topic chapters. Anything that rendered before renders byte-identica
   on sys.path) and no `PYTHONPATH` — the child died on "No module named motion_pipeline",
   so BOTH discriminants (query suppressed on Apple Terminal / present elsewhere) read
   vacuously. The child env now carries the repo root; 7/7 PTY tests pass for real.
-- Both surfaced while resuming the killed `sevenone-adf-test` dogfood session
+- Both surfaced while resuming the killed dogfood session
   (93a52b75): its work (design gate, 2 graphics + CC0 SFX, final verification green) was
   re-verified against this build on the real spaced project path — `--check-graphics` OK,
   both render-tests exit 0, chroma gates pass, stills show the designed shapes.
@@ -266,7 +266,7 @@ grouped into topic chapters. Anything that rendered before renders byte-identica
   timings, anchors, scene, frame, palette, fonts, zones, sfx, `at()`) BEFORE any ai_graphics
   script loads, with `mp_lib.js` helpers (enter/exit/drawOn/float/inZone/el/random — seeded
   mulberry32, no rAF/setTimeout/Date/unseeded random/network) and vendored DrawSVGPlugin 3.14.2
-  (sha equals the P&G project copy); the menu-owned `MOTION_GRAPHICS_PLAYBOOK.md` renders live
+  (sha equals the reference project copy); the menu-owned `MOTION_GRAPHICS_PLAYBOOK.md` renders live
   facts and regenerates on every visit/save; `motion-pipeline --check-graphics DIR` (exit 0/1/3)
   and `--render-test DIR --section NAME [--from S --to E] [--draft] [--dry-run]` render one
   scene span into `<project>/scratch/ai-test/`; the new step 6 offers open/reveal/copy(pbcopy)/

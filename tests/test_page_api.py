@@ -2,7 +2,7 @@
 ai_graphics script tag (ordering asserted on the generated HTML, not the source), MP.at
 resolves word/section/numeric refs (the generated script block is EXECUTED in node and its
 return values asserted), the --check-graphics / --render-test flags exist on the shipped
-`python -m motion_pipeline` entry point and delegate, vendored DrawSVG sha matches the P&G
+`python -m motion_pipeline` entry point and delegate, vendored DrawSVG sha matches the reference
 copy, and sfx_cues no longer crashes on aligner timing words (regression: estimate_timings
 drops 'section')."""
 import hashlib
@@ -64,7 +64,7 @@ def test_page_api_defined_before_ai_scripts(tmp_path):
     # ordering ON THE GENERATED PAGE: registered timeline, then window.MP, then the AI script tag
     assert html.index('window.__timelines[') < html.index('window.MP =') \
         < html.index('src="ai_graphics/pulse.js"')
-    # dogfood 2026-11-19 (sevenone adf test session) found all three of these broken:
+    # dogfood 2026-11-19 (dogfood session) found all three of these broken:
     assert html.count('src="ai_graphics/pulse.js"') == 1, 'ai scripts emitted once per page'
     assert html.index('window.MP =') < html.index('src="mp_lib.js"'), \
         'mp_lib.js must load AFTER window.MP — its IIFE reads MP immediately (MP_LIB_NO_MP)'
@@ -185,12 +185,12 @@ def test_drawsvg_vendored_sha_matches_pg():
     vend = os.path.join(ROOT, 'vendor', 'DrawSVGPlugin.min.js')
     pg = os.environ.get('MP_PG_DRAWSVG')  # reference copy path, supplied per machine — never hardcoded
     if not pg or not os.path.isfile(pg):
-        pytest.skip('P&G DrawSVG reference copy not configured (set MP_PG_DRAWSVG=<path>)')
+        pytest.skip('reference DrawSVG copy not configured (set MP_PG_DRAWSVG=<path>)')
 
     def sha(path):
         return hashlib.sha256(open(path, 'rb').read()).hexdigest()
 
-    assert sha(vend) == sha(pg), 'vendored DrawSVGPlugin.min.js differs from the P&G 3.14.2 copy'
+    assert sha(vend) == sha(pg), 'vendored DrawSVGPlugin.min.js differs from the reference 3.14.2 copy'
 
 
 def test_notices_contains_gsap_licence():

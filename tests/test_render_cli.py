@@ -257,7 +257,7 @@ async def test_background_test_real_render_shows_image_below_actions(tmp_path):
 
 
 def test_render_scene_stage_only_survives_spaced_project_path(tmp_path):
-    """Dogfood 2026-11-19 ('sevenone adf test'): render_scene.sh word-split the space-joined
+    """Dogfood 2026-11-19 (a project name with spaces): render_scene.sh word-split the space-joined
     scene list, so ANY project path containing a space broke at the cp (exit 1)."""
     import os
     import subprocess

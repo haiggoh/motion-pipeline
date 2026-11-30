@@ -1,6 +1,6 @@
 """background.py — generic smooth-gradient background, generated as browser-side JS (Task 4).
 
-The float-field math is ported from PGCube's gbg.js ALGORITHM (linear + Gaussian glow in
+The float-field math is ported from an earlier project's gbg.js ALGORITHM (linear + Gaussian glow in
 OKLab, chroma x1.15 with exact Rec.709 luma restore, dot lattice, monochrome TPDF dither) —
 but every colour comes from the scheme's Palette; no client CD constants appear here.
 

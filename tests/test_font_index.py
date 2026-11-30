@@ -101,11 +101,3 @@ def test_bad_font_dirs_env_fails_loudly(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='MP_FONT_DIRS'):
         font_index.scan(cache_path=str(tmp_path / 'c.json'))
 
-
-def test_sevenone_found_when_installed(tmp_path):
-    e3 = '/Library/Fonts/P7S1_Hausschriften_2024_2'
-    if not os.path.isdir(e3):
-        pytest.skip('SevenOne fonts not installed on this Mac')
-    faces = font_index.scan(dirs=['/Library/Fonts'], cache_path=str(tmp_path / 'c.json'))
-    seven = [f for f in faces if f['family'] == 'SevenOne Highlight TT']
-    assert sorted({f['weight'] for f in seven}) == [600, 800], seven

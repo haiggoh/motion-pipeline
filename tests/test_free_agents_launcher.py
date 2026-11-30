@@ -105,7 +105,7 @@ def test_models_ladder_session_config_then_dispatch_prefs_then_inventory(tmp_pat
 
 def test_launch_builds_quoted_osascript_roundtrip(tmp_path):
     fa = _fa(tmp_path)
-    project = "sevenone adf test & co's"  # spaces, & and an apostrophe — the user's real shape
+    project = "acme adf test & co's"  # spaces, & and an apostrophe — the user's real shape
     playbook_path = os.path.join(project, 'MOTION_GRAPHICS_PLAYBOOK.md')
     inner, argv, prompt = free_agents.build_launch(fa, 'nvidia-glm53', 'high', project, playbook_path)
     assert argv[0] == 'osascript' and argv[1] == '-e'

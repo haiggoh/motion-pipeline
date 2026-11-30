@@ -25,7 +25,7 @@ PATH_PATTERNS = [
     (re.compile(r'(?i)(vo|sfx)[^/]*$'), 'VO/SFX-named path'),
 ]
 TEXT_PATTERNS = [
-    (re.compile(r'(?i)\b(p&g|procter|seven\.?one|prosieben)\b'), 'client brand name'),
+    (re.compile(r'(?i)\b(p&g|procter|seven\.?one|prosieben|pg\s*cube|p7s1)'), 'client brand name'),
     (re.compile(r'(?i)(bild\s*1|cd.?gradient|measured gradient)'), 'client CD gradient constants'),
     (re.compile(r'(?i)0\.4641|9\.8739|15\.6699'), 'client-measured gradient coefficients'),
 ]

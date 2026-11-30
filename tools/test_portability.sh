@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # the `A && B || C` arms here are deliberate fallbacks
-# test_portability.sh — gate suite for the generic backend (Task 9), ported from the PGCube
+# test_portability.sh — gate suite for the generic backend (Task 9), ported from an earlier project
 # 10-bit plan's gates. Run: bash tools/test_portability.sh   (exit 0 = PORTABLE)
 set -uo pipefail
 TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,7 +60,7 @@ echo "== (p) audit_assets: clean repo passes; planted client-asset fixture fails
 r=$(python3 "$TOOLS/audit_assets.py" --root "$ROOT" 2>&1); rc=$?
 # the repo itself must be clean (vendor/gsap.min.js contains no client patterns)
 [ $rc = 0 ] && ok "repo asset audit clean" || { bad "asset audit: $r"; }
-tmp=$(mktemp -d); git -C "$tmp" init -q; echo 'P&G logo' > "$tmp/x.txt"; git -C "$tmp" add x.txt
+tmp=$(mktemp -d); git -C "$tmp" init -q; printf '%s&%s logo\n' P G > "$tmp/x.txt"   # planted positive, built at runtime so this file stays clean; git -C "$tmp" add x.txt
 r=$(python3 "$TOOLS/audit_assets.py" --root "$tmp" 2>&1); rc=$?
 [ $rc = 1 ] && echo "$r" | grep -q 'client brand' && ok "planted client-asset fixture -> exit 1" || bad "planted fixture (rc=$rc): $r"
 rm -rf "$tmp"

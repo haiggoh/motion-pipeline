@@ -3,7 +3,7 @@ background (Task 7).
 
 Weight truth is the OS/2 `usWeightClass`, read by a minimal sfnt reader (PIL's getname() gives
 the style LABEL, not the weight). The scan is recursive: v0.5.x only looked at the top level of
-each font folder, so /Library/Fonts/P7S1_Hausschriften_2024_2/SevenOneHighlightTT-*.ttf and all
+each font folder, so fonts in a sub-folder of /Library/Fonts (e.g. a corporate font pack) and all
 of /System/Library/Fonts/Supplemental were invisible (E3).
 
 Cache: MP_FONT_CACHE (or ~/.cache/motion-pipeline/font-index.json), keyed by
