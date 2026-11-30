@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.8] — 2026-11-30 — render ETA, toolchain installs itself, hyperframes pin + whisper.cpp 1.9.6 fixes
+
+- Render screens show a **live ETA**: `rendering — scene 2/5 · frame 340/1500 · ~3 min left`
+  (frame rate since the first rendered frame; encode time per scene not counted yet).
+- A render **installs a missing render toolchain** (hyperframes, node, pinned chrome) on first use
+  instead of failing with "missing hyperframes"; a failed install still stops with a clear message.
+- **Pinned hyperframes is no longer shadowed** by a global one in node's bin folder (hyperframes'
+  own auto-updater had installed 0.9.16 there); renders also turn its update check off.
+- The **resume check compares against the hyperframes that will render**: it ran before the
+  version was read, so every second render on another version refused ("existing 0.9.16 vs now
+  0.8.31"), while a real version change could slip through.
+- **whisper.cpp 1.9.6**: "Save inputs + compute timings" failed with exit 1 — 1.9.6 writes its
+  word timings as `<out>.json` with a new `transcription` layout. Both layouts are read (fixture
+  recorded from real 1.9.6 output); whisper failures are readable errors, not tracebacks.
+- free-agents: a partial install counts as not installed, and a failing inventory shows its
+  reason instead of crashing the motion-graphics screen.
+- The asset audit runs again (dead since 0.8.2); client names were removed from the tree and the
+  audit now matches more spellings.
+
 ## [0.8.7] — 2026-11-30 — test-user feedback: keyboard confirm, resolution dropdown, Continue, sharp preview
 
 - First-run "where should your projects live?": **Enter in the path field confirms** (keyboard-only
