@@ -62,6 +62,11 @@ Select > SelectOverlay:focus { border: round ansi_bright_blue; background: ansi_
 Button { background: ansi_default; color: ansi_default; border: none; }
 Button:focus { background: ansi_default; color: ansi_bright_blue; text-style: bold; }
 Button:hover { background: ansi_default; color: ansi_bright_blue; }
+/* finger pointer over everything clickable (user 2026-11-30): Textual >= 7.4 sends OSC 22 for
+   the shape under the mouse (Button/Checkbox/Select/Input ship their own); terminals without
+   OSC 22 (Apple Terminal) ignore it silently, Ghostty/kitty show a pointing hand. Textual walks
+   ancestors_with_self, so setting it on the row covers its labels too. */
+ListView > ListItem, .role-row { pointer: pointer; }  /* ActionMenu sets it per row (_sync_pointer) */
 Log { background: ansi_default; color: ansi_default; border: none; }
 /* RichLog ships its own `background: $surface` + `:focus { background-tint: $foreground 5% }`
    (textual _rich_log.py) — the grey block behind job logs. csl look: no painted background,
@@ -132,6 +137,8 @@ Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
 .role-label { width: 11; padding: 1 1 0 0; }
 /* B2: the role row picked as edit target (or focused) highlights its label soft-blue */
 .role-row.-editing .role-label, .role-row:focus .role-label { color: ansi_bright_blue; }
+/* the role row is clickable (RoleRow.on_click) — hover shows it like every other clickable */
+.role-row.-hover .role-label { color: ansi_bright_blue; }  /* -hover: RoleRow.on_enter/on_leave */
 .weight { width: 16; }
 .role-row > Static { width: 1fr; }  /* role family label takes what is left (Task 9 row) */
 #fontlist { width: 1fr; }
@@ -276,6 +283,28 @@ class ActionMenu(OptionList):
 
     def set_enabled(self, action_id: str, enabled: bool) -> None:
         (self.enable_option if enabled else self.disable_option)(action_id)
+        self._sync_pointer()
+
+    # Finger pointer (user 2026-11-30) only over a row that can actually be chosen: the blank
+    # spacer rows and disabled actions keep the normal pointer, so the hand never promises a
+    # click that does nothing. Textual reads styles.pointer up the ancestors (OSC 22).
+    def _on_mouse_move(self, event) -> None:
+        super()._on_mouse_move(event)
+        self._sync_pointer()
+
+    def _on_leave(self, event) -> None:
+        super()._on_leave(event)
+        self._sync_pointer()
+
+    def _sync_pointer(self) -> None:
+        idx = self._mouse_hovering_over
+        live = idx is not None and 0 <= idx < self.option_count \
+            and not self.get_option_at_index(idx).disabled
+        shape = 'pointer' if live else 'default'
+        if self.styles.pointer != shape:
+            self.styles.pointer = shape
+            if self.is_attached:
+                self.screen.update_pointer_shape()
 
 
 

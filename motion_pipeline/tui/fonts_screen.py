@@ -85,6 +85,15 @@ class RoleRow(Horizontal):
     def on_click(self, event):
         self.post_message(self.Picked(self.role))
 
+    # Hover anywhere in the row (user 2026-11-30): Textual's :hover matches only the widget
+    # directly under the mouse (the label), never this container — so track it as a class.
+    # Enter/Leave bubble up from the children; is_mouse_over is True anywhere inside the row.
+    def on_enter(self, event) -> None:
+        self.set_class(self.is_mouse_over, '-hover')
+
+    def on_leave(self, event) -> None:
+        self.set_class(self.is_mouse_over, '-hover')
+
 
 def project_json_path(project_dir):
     return os.path.join(project_dir, 'project.json')
