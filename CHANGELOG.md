@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.10] — 2026-12-01 — pinned render progress on every screen; quit asks mid-render; [ ] checkboxes
+
+- **A running render stays visible**: the pinned bottom bar shows scene/frame/ETA and the
+  current pipeline stage even while frames aren't flowing yet (generate phase). Leaving the
+  render menu no longer hides a still-running render — the bar follows you to every screen.
+- **Quitting mid-render asks first**: q / Quit with a render running offers Keep working /
+  Cancel the render and quit (signals the render's whole process group) / Quit anyway — the
+  render really keeps running in the background (it lives in its own process session).
+- The last two default-checkbox widgets (joined-master opt-in, multiple colour variants) now
+  use the `[ ]`/`[x]` square-bracket design like the rest of the menu.
+
 ## [0.8.9] — 2026-11-30 — community PRs folded: pointer UX, Select.BLANK crash fix, no-Homebrew install fixes
 
 - **Finger pointer over clickables + role-row hover** (PR #5, jpetzold2): clickable TUI widgets show
