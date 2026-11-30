@@ -68,6 +68,10 @@ def test_explicit_whisper_without_engine_fails_named(tmp_path, monkeypatch):
 
 
 def test_bad_model_env_fails_loudly(tmp_path, monkeypatch):
+    fake = tmp_path / 'whisper-cli'   # the model check must not depend on a real whisper-cli
+    fake.write_text('#!/bin/sh\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv('MP_WHISPER_CLI', str(fake))
     monkeypatch.setenv('MP_WHISPER_MODEL', str(tmp_path / 'nope.bin'))
     with pytest.raises(ValueError, match='MP_WHISPER_MODEL'):
         align_whisper.find_engine()

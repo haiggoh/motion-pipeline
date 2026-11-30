@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from motion_pipeline.background import generate_background_page
+from motion_pipeline.render_cli import chrome_path
 from motion_pipeline.scheme import derive_palette
 
-CHROME = os.path.expanduser('~/.cache/pgcube/chrome/chrome-headless-shell/mac_arm-156.0.8078.4'
-                            '/chrome-headless-shell-mac-arm64/chrome-headless-shell')
+CHROME = chrome_path()  # the toolchain --setup-render installs (MP_CHROME_DIR honoured)
 DARK = {'name': 't', 'background_dark': '#0b1a4c', 'background_light': '#1251a6',
         'accent': '#ffb400', 'text': '#f5f7ff'}
 LIGHT = {'name': 't', 'background_dark': '#f4f6fb', 'background_light': '#c9d6f2',

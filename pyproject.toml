@@ -12,7 +12,8 @@ version = "0.8.4"
 description = "Reusable, publishable kinetic-typography render pipeline with a no-code project menu (CI colours + font + transcript + optional VO in, 10-bit masters out)"
 requires-python = ">=3.11"
 dependencies = [
-    "textual>=0.80",
+    "textual>=6.11,<7",  # 7.x/8.x break the menu (InvalidSelectValueError)
+    "truststore>=0.9",  # OS trust store for the model download (TLS-inspecting networks)
     "numpy>=1.26",
     "pillow>=10",
     "pypdf>=4",

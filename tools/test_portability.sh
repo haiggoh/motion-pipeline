@@ -35,17 +35,17 @@ done
 
 echo "== (n) render_info resume refusal: info without 'intermediate' -> exit 4 naming --fresh"
 tmp=$(mktemp -d)
-python3 - "$tmp" <<'PY' || true
+"$PY" - "$tmp" <<'PY' || true
 import json, sys
 json.dump({'rev': 'v', 'hf_arm': 'pinned', 'hf_version': '0.8.31'}, open(sys.argv[1] + '/render_info.json', 'w'))
 PY
-r=$(python3 "$TOOLS/render_info.py" check --dir "$tmp" --rev v --arm pinned --hf 0.8.31 --intermediate ffv1-bgr0 2>&1); rc=$?
+r=$("$PY" "$TOOLS/render_info.py" check --dir "$tmp" --rev v --arm pinned --hf 0.8.31 --intermediate ffv1-bgr0 2>&1); rc=$?
 [ $rc = 4 ] && echo "$r" | grep -q -- '--fresh' && echo "$r" | grep -q intermediate && ok "old-info refusal (exit 4, --fresh, intermediate named)" || bad "resume refusal (rc=$rc): $r"
 rm -rf "$tmp"
 
 echo "== (o) render_scene.sh refuses unknown variant / missing src (exit 3), bad mode (exit 2)"
 tmp=$(mktemp -d); mkdir -p "$tmp/p"
-python3 - "$tmp/p" <<'PY' || true
+"$PY" - "$tmp/p" <<'PY' || true
 import json, sys
 json.dump({'name': 'p', 'aspect': '16:9', 'resolution': [1920, 1080], 'fps': 60,
            'variants': ['default'], 'zones': [], 'fonts': {}, 'transcript': 'transcript.txt', 'vo': None},
@@ -57,11 +57,11 @@ bash "$TOOLS/render_scene.sh" --project "$tmp/p" --variant default --mode full >
 rm -rf "$tmp"
 
 echo "== (p) audit_assets: clean repo passes; planted client-asset fixture fails"
-r=$(python3 "$TOOLS/audit_assets.py" --root "$ROOT" 2>&1); rc=$?
+r=$("$PY" "$TOOLS/audit_assets.py" --root "$ROOT" 2>&1); rc=$?
 # the repo itself must be clean (vendor/gsap.min.js contains no client patterns)
 [ $rc = 0 ] && ok "repo asset audit clean" || { bad "asset audit: $r"; }
 tmp=$(mktemp -d); git -C "$tmp" init -q; echo 'P&G logo' > "$tmp/x.txt"; git -C "$tmp" add x.txt
-r=$(python3 "$TOOLS/audit_assets.py" --root "$tmp" 2>&1); rc=$?
+r=$("$PY" "$TOOLS/audit_assets.py" --root "$tmp" 2>&1); rc=$?
 [ $rc = 1 ] && echo "$r" | grep -q 'client brand' && ok "planted client-asset fixture -> exit 1" || bad "planted fixture (rc=$rc): $r"
 rm -rf "$tmp"
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased] — install without Homebrew
+
+- `ensure_cli()` source build configures whisper.cpp with `-DWHISPER_BUILD_EXAMPLES=ON` (whisper-cli
+  is an example target; `OFF` failed with "No rule to make target whisper-cli") and
+  `-DBUILD_SHARED_LIBS=OFF`, so the binary copied into `~/.cache/motion-pipeline/bin` is standalone.
+- `ensure_model()` downloads through the OS trust store (`truststore`, new dependency), so the
+  model installs behind TLS-inspecting networks instead of failing with `CERTIFICATE_VERIFY_FAILED`.
+- `textual` pinned to `>=6.11,<7` — 7.x/8.x fail menu tests (`InvalidSelectValueError`).
+- `util.read_text()` accepts `errors=`; `tools/audit_assets.py` crashed with a TypeError on every run.
+- Tests: `test_background.py` uses `render_cli.chrome_path()` instead of another project's cache
+  path; `test_align_deterministic_across_processes` keeps the caller's environment (was a hardcoded
+  Homebrew PATH and HOME); `test_bad_model_env_fails_loudly` no longer needs a real whisper-cli;
+  the chroma gate in `test_sample_e2e.py` and the `tools/test_portability.sh` tool calls use the
+  venv interpreter instead of bare `python3`.
+
 ## [0.8.4] — 2026-11-25 — render-script hardening + shapes-runner anchor fixes
 
 - `tools/render_scene.sh --dry-run` is plan-only now: it no longer creates the output or work

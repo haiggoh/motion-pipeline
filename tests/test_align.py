@@ -50,8 +50,7 @@ def test_align_deterministic_across_processes(tmp_path):
     for seed in ('0', '12345'):
         r = subprocess.run([sys.executable, '-c', code, str(wav), str(trj)],
                            capture_output=True, text=True,
-                           env={'PYTHONHASHSEED': seed, 'PATH': '/usr/bin:/bin:/opt/homebrew/bin',
-                                'HOME': '/Users/bra0002h'})
+                           env={**os.environ, 'PYTHONHASHSEED': seed})
         assert r.returncode == 0, r.stderr[-300:]
         outs.append(r.stdout)
     assert outs[0] == outs[1], 'aligner output differs across PYTHONHASHSEED values'

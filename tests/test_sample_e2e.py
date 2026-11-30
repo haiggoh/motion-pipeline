@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -126,7 +127,7 @@ def test_real_test_render_and_chroma_gate(sample_project):
     # the sample's fps — the old hardcoded 15 was past the end: "decode failed … 0 bytes").
     # Frame 0 of the trimmed output is already past the intro card (2.0 s > 1.6 s fade).
     gate_frame = '0'
-    g = subprocess.run(['python3', os.path.join(ROOT, 'tools', 'check_chroma_steps.py'),
+    g = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'),
                         '--video', master, '--frame', gate_frame, '--strip', strip],
                        capture_output=True, text=True,
                        env={**os.environ, 'PYTHONPATH': ROOT})
