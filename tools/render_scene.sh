@@ -68,8 +68,8 @@ if [ $FRESH = 1 ]; then
   [ $DRY = 1 ] || rm -rf "$OUT"/work_* "$OUT"/.work_* "$OUT"/.stage_* "$OUT"/chunks_* "$OUT"/.chunks_* "$OUT"/.raw_* "$OUT"/.pl_* "$OUT"/.concat_* "$OUT"/.render_*.log "$OUT/render_info.json"
 fi
 
-if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
-  command -v hyperframes >/dev/null 2>&1 || { echo "hyperframes not on PATH (source tools/env.sh)" >&2; exit 3; }
+HFV=''
+if [ $DRY = 0 ] && [ $STAGE = 0 ] && command -v hyperframes >/dev/null 2>&1; then
   HFV="$(hyperframes --version 2>/dev/null | tail -1)"
 fi
 
@@ -79,6 +79,10 @@ fi
 # ${HFV:-0.8.31} ran before HFV existed and refused every 2nd render on another version).
 if [ -f "$OUT/render_info.json" ] && [ $DRY = 0 ] && [ $STAGE = 0 ]; then
   "$PY" "$TOOLS/render_info.py" check --dir "$OUT" --rev "$VARIANT" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" || exit 4
+fi
+# a stale state is refused (exit 4 above) even without a toolchain; only then the toolchain probe
+if [ $DRY = 0 ] && [ $STAGE = 0 ] && ! command -v hyperframes >/dev/null 2>&1; then
+  echo "hyperframes not on PATH (source tools/env.sh)" >&2; exit 3
 fi
 
 # Task 12: scene order comes from src/scenes.json (written by the generator), not the glob

@@ -85,7 +85,7 @@ def main(argv=None):
         if old:
             bad = [(k, old.get(k), v) for k, v in (('rev', a.rev), ('hf_arm', a.arm), ('hf_version', a.hf),
                                                    ('intermediate', a.intermediate))
-                   if old.get(k) != v]
+                   if old.get(k) != v and not (k == 'hf_version' and v == '')]  # '' = toolchain absent, unknown
             if bad:
                 diff = '; '.join(f'{k}: existing {o!r} vs now {n!r}' for k, o, n in bad)
                 print(f'render_info: {a.dir} holds a render made differently ({diff}). Resuming would mix '
