@@ -44,7 +44,7 @@ class GraphicsScreen(SubmenuScreen):
         yield Static('Free-Agents Route (recommended — runs on free inference):', classes='route-head')
         if self._fa is not None:
             models = free_agents.models(self._fa)
-            top = models[0]['alias'] if models else Select.BLANK
+            top = models[0]['alias'] if models else ''  # the '(no keyed models)' option; Select.BLANK is Widget.BLANK (False) in Textual 8
             with Horizontal(id='fa-bar'):
                 yield Select([(m['display'], m['alias']) for m in models] or [('(no keyed models)', '')],
                              id='fa-model', value=top, classes='variant-select')
