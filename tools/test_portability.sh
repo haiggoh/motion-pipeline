@@ -22,7 +22,7 @@ else bad "bt709 master conversion missing"; fi
 
 echo "== (m) every tool: --help exit 0, unknown flag exit 2"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY=python3
-for t in "$TOOLS/render_scene.sh" "$TOOLS/check_chroma_steps.py" "$TOOLS/check_zone.py" "$TOOLS/audit_assets.py" "$TOOLS/render_info.py"; do
+for t in "$TOOLS/render_scene.sh" "$TOOLS/check_chroma_steps.py" "$TOOLS/check_zone.py" "$TOOLS/audit_assets.py" "$TOOLS/render_info.py" "$TOOLS/check_unexpected_skips.py"; do
   if [[ "$t" == *.sh ]]; then
     bash "$t" --help >/dev/null 2>&1 || { bad "$t --help not 0"; continue; }
     bash "$t" --bogus >/dev/null 2>&1; [ $? = 2 ] || { bad "$t --bogus not 2"; continue; }
@@ -68,10 +68,19 @@ rm -rf "$tmp"
 
 echo "== (q) fast pytest suite green, 0 unexpected skips (e2e render test excluded — slow)"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY=python3
-pr=$("$PY" -m pytest "$ROOT/tests" -q -rs --deselect tests/test_sample_e2e.py::test_real_test_render_and_chroma_gate 2>&1)
+# Provision the pinned toolchain when this machine has it, so the toolchain tests RUN instead
+# of skipping; env.sh names what is missing when the machine is not provisioned. set +u around
+# the source: env.sh reads $MP_TOOLCHAIN_DIR, unset by design when sourced standalone.
+set +u
+source "$TOOLS/env.sh"
+env_rc=$?
+set -u
+[ $env_rc = 0 ] || bad "tools/env.sh not provisioned on this machine (its message above names what is missing)"
+pr=$("$PY" -m pytest "$ROOT/tests" -q -rs -n 12 --deselect tests/test_sample_e2e.py::test_real_test_render_and_chroma_gate 2>&1)
 echo "$pr" | tail -1 | sed 's/^/  /'
 echo "$pr" | grep -qE '[0-9]+ passed' || bad "pytest fast suite not green"
-if echo "$pr" | grep -qE 'SKIPPED|XFAIL'; then bad "unexpected skip/xfail in fast suite"; else ok "0 unexpected skips"; fi
+# only the two per-machine probes may skip; any other SKIPPED/XFAIL line fails the gate
+if echo "$pr" | python3 "$TOOLS/check_unexpected_skips.py"; then ok "0 unexpected skips"; else bad "unexpected skip/xfail in fast suite (listed above)"; fi
 
 echo "== (r) README structure (approved direction): CI inputs + VO timing lead, 10-bit section, output options, free-agents link"
 rmiss=0
