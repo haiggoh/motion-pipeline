@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.9] — 2026-11-30 — community PRs folded: pointer UX, Select.BLANK crash fix, no-Homebrew install fixes
+
+- **Finger pointer over clickables + role-row hover** (PR #5, jpetzold2): clickable TUI widgets show
+  a hand cursor and hover styling; requires Textual >= 7.4 (CSS `pointer` + OSC 22 pointer shapes).
+- **Step 6 crash fixed** (PR #7, jpetzold2): `Select.BLANK` is `False` in Textual 8, so setting
+  `value=False` on an empty Select raised `InvalidSelectValueError`; the graphics screen now uses
+  the widget's own BLANK sentinel.
+- **Install without Homebrew — runtime fixes salvaged from PR #3** (juliannaklug22): the speech-model
+  download now uses the OS trust store (`truststore`), so it works behind TLS-inspecting networks;
+  the whisper-cli source build configures `-DWHISPER_BUILD_EXAMPLES=ON` (whisper-cli is an example
+  target — `OFF` failed the build) and `-DBUILD_SHARED_LIBS=OFF` so the copied binary is standalone.
+  The PR's textual pin and test hunks were already covered on main and were not taken.
+
 ## [0.8.8] — 2026-11-30 — render ETA, toolchain installs itself, hyperframes pin + whisper.cpp 1.9.6 fixes
 
 - Render screens show a **live ETA**: `rendering — scene 2/5 · frame 340/1500 · ~3 min left`

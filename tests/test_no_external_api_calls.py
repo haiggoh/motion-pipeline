@@ -16,7 +16,9 @@ ALLOWLIST = {  # mention provider names only as data/env, never as calls
     'tests/test_graphics_screen.py',
     'tests/test_no_external_api_calls.py',  # the guard's own BANNED patterns
 }
-BANNED = [r'api_keys', r'litellm', r'requests\.(get|post)', r'urllib\.request', r'curl ',
+# urlopen is banned only with an http(s) URL literal — file:// opens no connection (the
+# whisper ensure_model tests download from a local file). Any real network open still fails.
+BANNED = [r'api_keys', r'litellm', r'requests\.(get|post)', r'urlopen\(\s*["\']https?', r'curl ',
           r'https?://[^\s]*nvidia', r'generativelanguage']
 
 

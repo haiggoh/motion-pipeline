@@ -157,6 +157,17 @@ MODEL_SIZE = 147951465
 MODEL_NAME = 'ggml-base.bin'
 
 
+def _ssl_context():
+    """The OS trust store via truststore (works behind TLS-inspecting proxies whose root CA
+    is installed system-wide), else Python's default context."""
+    import ssl
+    try:
+        import truststore
+    except ImportError:
+        return ssl.create_default_context()
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def ensure_model(models_dir, url=None, progress=None):
     """Return the ggml-base.bin path, downloading+verifying it when missing (spec B4: the
     speech model installs itself on first launch). An existing file is accepted on a SIZE
@@ -182,7 +193,7 @@ def ensure_model(models_dir, url=None, progress=None):
     h = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(url) as r, open(part, 'wb') as f:
+        with urllib.request.urlopen(url, context=_ssl_context()) as r, open(part, 'wb') as f:
             total = int(r.headers.get('Content-Length') or MODEL_SIZE)
             while True:
                 chunk = r.read(1 << 20)
@@ -245,7 +256,8 @@ def ensure_cli(progress=None):
         if progress:
             progress('building whisper-cli (Command Line Tools cmake)')
         r = subprocess.run(['cmake', '-S', src_dir, '-B', os.path.join(src_dir, 'build'),
-                            '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_EXAMPLES=OFF',
+                            '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_EXAMPLES=ON',  # whisper-cli is an example target
+                            '-DBUILD_SHARED_LIBS=OFF',  # standalone binary: it is copied out of the build tree
                             '-DGGML_NATIVE=ON'],
                            capture_output=True, text=True, timeout=1800, check=False)
         if r.returncode != 0:

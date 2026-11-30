@@ -174,3 +174,71 @@ def test_ensure_model_explicit_url_beats_env(tmp_path, monkeypatch):
     monkeypatch.setenv('MP_MODEL_URL', 'file:///nonexistent/env-url')
     out = align_whisper.ensure_model(str(tmp_path / 'm'), url='file://' + str(src))
     assert open(out, 'rb').read() == b'fake-model-bytes'   # the explicit url was used
+
+
+# ---- PR #3 salvage (install without Homebrew): OS trust store for the model download, and a
+# standalone whisper-cli source build (whisper-cli is an EXAMPLES target; EXAMPLES=OFF fails) ----
+
+def test_ssl_context_falls_back_to_default_without_truststore(monkeypatch):
+    import ssl
+    import sys
+    monkeypatch.setitem(sys.modules, 'truststore', None)   # import truststore -> ImportError
+    ctx = align_whisper._ssl_context()
+    assert type(ctx) is ssl.SSLContext   # ssl.create_default_context(), not a truststore ctx
+
+
+def test_ssl_context_prefers_truststore_when_importable(monkeypatch):
+    import ssl
+    import sys
+    import types
+    class FakeCtx(ssl.SSLContext):
+        pass
+    monkeypatch.setitem(sys.modules, 'truststore', types.SimpleNamespace(SSLContext=FakeCtx))
+    assert isinstance(align_whisper._ssl_context(), FakeCtx)
+
+
+def test_ensure_model_opens_url_with_ssl_context(tmp_path, monkeypatch):
+    import ssl
+    import urllib.request
+    src = _fake_model(tmp_path, monkeypatch)
+    captured = {}
+    real_urlopen = urllib.request.urlopen
+
+    def spy(url, *a, **kw):
+        captured['url'] = url
+        captured['context'] = kw.get('context')
+        return real_urlopen(url, *a)   # file:// ignores context; real download still runs
+
+    monkeypatch.setattr(urllib.request, 'urlopen', spy)
+    out = align_whisper.ensure_model(str(tmp_path / 'm'), url='file://' + str(src))
+    assert os.path.isfile(out)
+    assert str(captured['url']).startswith('file://')   # this test must never open a network URL
+    assert isinstance(captured['context'], ssl.SSLContext)
+
+
+def test_ensure_cli_cmake_builds_example_target_standalone(tmp_path, monkeypatch):
+    monkeypatch.setattr(align_whisper, 'find_cli', lambda: None)
+    monkeypatch.setattr(align_whisper, 'WHISPER_CACHE_BIN', str(tmp_path / 'bin'))
+    monkeypatch.setattr(align_whisper.shutil, 'which',
+                        lambda name: '/fake/cmake' if name == 'cmake' else None)
+    calls = []
+
+    class R:
+        returncode = 0
+        stderr = ''
+
+    def fake_run(argv, **_kw):
+        calls.append(list(argv))
+        if '--build' in argv:   # build step: materialise the binary the code then copies
+            built = os.path.join(argv[2], 'bin', 'whisper-cli')
+            os.makedirs(os.path.dirname(built), exist_ok=True)
+            open(built, 'wb').write(b'bin')
+        return R()
+
+    monkeypatch.setattr(align_whisper.subprocess, 'run', fake_run)
+    out = align_whisper.ensure_cli()
+    assert out == os.path.join(str(tmp_path / 'bin'), 'whisper-cli') and os.path.isfile(out)
+    configure = next(c for c in calls if '-S' in c)
+    assert '-DWHISPER_BUILD_EXAMPLES=ON' in configure   # whisper-cli lives in examples/
+    assert '-DBUILD_SHARED_LIBS=OFF' in configure       # binary is copied out of the build tree
+    assert '-DWHISPER_BUILD_TESTS=OFF' in configure
