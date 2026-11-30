@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -49,7 +50,7 @@ def test_sample_generates_scenes_and_globe_assets(sample_project):
 
 
 def test_zone_gate_on_sample(sample_project):
-    r = subprocess.run(['python3', os.path.join(ROOT, 'tools', 'check_zone.py'),
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_zone.py'),
                         '--project', sample_project], capture_output=True, text=True,
                        env={**os.environ, 'PYTHONPATH': ROOT})
     assert r.returncode == 0, r.stdout + r.stderr
@@ -82,6 +83,7 @@ def test_real_test_render_and_chroma_gate(sample_project):
     from motion_pipeline import render_cli
     env['PATH'] = (f"{ROOT}/.venv/bin:{os.path.dirname(render_cli.find_hyperframes())}:"
                    f"{ROOT}/node_modules/.bin:{env['PATH']}")
+    env['MP_PYTHON'] = sys.executable  # as render_cli does — never the PATH python3 (may lack numpy)
     # the 2.0-2.5 s window in FRAMES of THIS sample's fps — the old hardcoded 120-149 assumed
     # the fixture's 60 fps; the shipped sample is 25 fps, where 120-149 trims to ZERO frames
     # (empty video.mp4, mux map fails) — 2026-11-19
@@ -127,7 +129,7 @@ def test_real_test_render_and_chroma_gate(sample_project):
     # the sample's fps — the old hardcoded 15 was past the end: "decode failed … 0 bytes").
     # Frame 0 of the trimmed output is already past the intro card (2.0 s > 1.6 s fade).
     gate_frame = '0'
-    g = subprocess.run(['python3', os.path.join(ROOT, 'tools', 'check_chroma_steps.py'),
+    g = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'),
                         '--video', master, '--frame', gate_frame, '--strip', strip],
                        capture_output=True, text=True,
                        env={**os.environ, 'PYTHONPATH': ROOT})

@@ -9,8 +9,9 @@ import pytest
 from motion_pipeline.background import generate_background_page
 from motion_pipeline.scheme import derive_palette
 
-CHROME = os.path.expanduser('~/.cache/pgcube/chrome/chrome-headless-shell/mac_arm-156.0.8078.4'
-                            '/chrome-headless-shell-mac-arm64/chrome-headless-shell')
+from motion_pipeline.render_cli import chrome_path
+
+CHROME = chrome_path()  # the pipeline's own pinned chrome (motion-pipeline --setup-render), honours MP_CHROME_DIR
 DARK = {'name': 't', 'background_dark': '#0b1a4c', 'background_light': '#1251a6',
         'accent': '#ffb400', 'text': '#f5f7ff'}
 LIGHT = {'name': 't', 'background_dark': '#f4f6fb', 'background_light': '#c9d6f2',
@@ -25,6 +26,8 @@ def render_page_files(palette, banded, tmp_path):
     page = tmp_path / ('bg_banded.html' if banded else 'bg_smooth.html')
     png = tmp_path / ('bg_banded.png' if banded else 'bg_smooth.png')
     page.write_text(html)
+    if not os.access(CHROME, os.X_OK):
+        pytest.skip(f'pinned chrome not installed at {CHROME} (run motion-pipeline --setup-render)')
     r = subprocess.run([CHROME, f'--screenshot={png}', f'--window-size={W},{H}',
                         '--hide-scrollbars', f'file://{page}'],
                        capture_output=True, text=True, timeout=120)
