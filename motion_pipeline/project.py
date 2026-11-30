@@ -15,7 +15,13 @@ import os
 from . import text_styles
 
 ASPECTS = {'16:9': (1920, 1080), '9:16': (1080, 1920), '1:1': (1080, 1080), '4:5': (1080, 1350)}
-UHD = (3840, 2160)
+# sizes offered per aspect (menu dropdown); ASPECTS holds each aspect's default
+RESOLUTIONS = {
+    '16:9': ((1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)),
+    '9:16': ((720, 1280), (1080, 1920), (2160, 3840)),
+    '1:1': ((720, 720), (1080, 1080), (2160, 2160)),
+    '4:5': ((864, 1080), (1080, 1350), (2160, 2700)),
+}
 FPS_CHOICES = (25, 30, 50, 60)
 REQUIRED_KEYS = ('name', 'aspect', 'resolution', 'fps', 'variants')
 # every key the menu owns in project.json. Anything else is refused by validate(): AI
@@ -25,18 +31,23 @@ OWNED_KEYS = REQUIRED_KEYS + ('zones', 'fonts', 'transcript', 'vo', 'graphics', 
 AGENTS_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'project_AGENTS.md')
 
 
-def resolution_for(aspect, uhd=False):
-    """Resolution [w, h] for an aspect; UHD only applies to 16:9 (the caller refuses the
-    combination). ONE aspect -> resolution wiring: default_project() and the project
-    screen's Save format both read this."""
+def resolution_for(aspect, resolution=None):
+    """Resolution [w, h] for an aspect: the aspect's default, or `resolution` if it is one of
+    RESOLUTIONS[aspect] (refused loudly otherwise). ONE aspect -> resolution wiring:
+    default_project() and the project screen's Save format both read this."""
     base = ASPECTS.get(aspect)
     if base is None:
         raise ValueError(f'invalid aspect {aspect!r} (want one of {sorted(ASPECTS)})')
-    return list(UHD) if (uhd and aspect == '16:9') else list(base)
+    if resolution is None:
+        return list(base)
+    if tuple(resolution) not in RESOLUTIONS[aspect]:
+        raise ValueError(f'resolution {list(resolution)} is not offered for {aspect} '
+                         f'(want one of {[list(r) for r in RESOLUTIONS[aspect]]})')
+    return list(resolution)
 
 
-def default_project(name, aspect='16:9', fps=60, uhd=False):
-    return {'name': name, 'aspect': aspect, 'resolution': resolution_for(aspect, uhd),
+def default_project(name, aspect='16:9', fps=60, resolution=None):
+    return {'name': name, 'aspect': aspect, 'resolution': resolution_for(aspect, resolution),
             'fps': fps, 'variants': ['default'], 'zones': [], 'fonts': {},
             'transcript': 'transcript.txt', 'vo': None, 'wpm': 140, 'language': 'auto',
             'aligner': 'auto', 'full_master': False, 'text_style': text_styles.DEFAULT}
@@ -59,7 +70,7 @@ def validate(p):
     ar = {'16:9': (16, 9), '9:16': (9, 16), '1:1': (1, 1), '4:5': (4, 5)}[p['aspect']]
     if w * ar[1] != h * ar[0]:
         raise ValueError(f"invalid resolution {p['resolution']} for aspect {p['aspect']} "
-                         f"(want {ar[0]}:{ar[1]}, e.g. {list(ASPECTS[p['aspect']])} or {list(UHD)} UHD)")
+                         f"(want {ar[0]}:{ar[1]}, e.g. {[list(r) for r in RESOLUTIONS[p['aspect']]]})")
     if p['fps'] not in FPS_CHOICES:
         raise ValueError(f"invalid fps {p['fps']!r} (want one of {list(FPS_CHOICES)})")
     if 'wpm' in p:

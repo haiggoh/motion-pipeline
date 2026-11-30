@@ -15,7 +15,17 @@ def test_each_aspect_and_fps_and_uhd():
         p = project.default_project('d', aspect=aspect, fps=25)
         assert p['resolution'] == list(res)
         assert project.validate(p)
-    assert project.validate(project.default_project('u', uhd=True))['resolution'] == [3840, 2160]
+    for aspect, sizes in project.RESOLUTIONS.items():
+        assert project.ASPECTS[aspect] in sizes  # the 1080-based default is always offered
+        for size in sizes:
+            p = project.default_project('r', aspect=aspect, resolution=size)
+            assert project.validate(p)['resolution'] == list(size)
+    assert project.default_project('u', resolution=(3840, 2160))['resolution'] == [3840, 2160]
+
+
+def test_resolution_not_offered_for_aspect_is_refused():
+    with pytest.raises(ValueError, match='not offered for 1:1'):
+        project.resolution_for('1:1', (3840, 2160))
 
 
 def test_invalid_values_fail_naming_the_key():

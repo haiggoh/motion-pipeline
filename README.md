@@ -32,7 +32,7 @@ was extracted from: the old 8-bit-intermediate masters showed chroma staircases 
 
 ## Output options
 
-- Formats: **16:9, 9:16, 1:1, 4:5**; fps **25/30/50/60**; 16:9 also **UHD 3840×2160**.
+- Formats: **16:9, 9:16, 1:1, 4:5**; fps **25/30/50/60**; size from a per-aspect list, 720p up to 4K (e.g. 16:9: 1280×720, 1920×1080, 2560×1440, 3840×2160).
   Resolution and fps are project settings, never constants. (hyperframes 0.8.31 renders at
   preset resolutions matching the composition aspect, 4:5 native included.)
 - Colourway variants per project (one by default, checkbox adds more).

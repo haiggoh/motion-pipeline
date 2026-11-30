@@ -3,7 +3,7 @@ create from sample. Pilot tests drive the real screen; list_projects is unit-tes
 import os
 
 import pytest
-from textual.widgets import Checkbox, Input, Label, ListView, Select, Static
+from textual.widgets import Input, Label, ListView, Select, Static
 from tui_probe import choose
 
 from motion_pipeline import config, project, projects_list
@@ -135,7 +135,7 @@ async def test_apply_format_enabled_only_when_changed_and_warns_zones(_isolated_
 
 
 @pytest.mark.asyncio
-async def test_apply_format_uhd_outside_16_9_refused(_isolated_config):
+async def test_apply_format_writes_chosen_resolution(_isolated_config):
     root = _isolated_config
     d = mk(root, 'acme')
     before = open(os.path.join(d, 'project.json')).read()
@@ -145,12 +145,15 @@ async def test_apply_format_uhd_outside_16_9_refused(_isolated_config):
         await pilot.pause()
         scr = app.screen
         scr.query_one('#aspect', Select).value = '9:16'
-        scr.query_one('#uhd', Checkbox).value = True
+        await pilot.pause()
+        scr.query_one('#resolution', Select).value = (2160, 3840)
         await pilot.pause()
         await choose(pilot, scr, 'format')
         await pilot.pause()
-        assert 'UHD is 16:9 only' in str(scr.query_one('#error', Static).render())
-        assert open(os.path.join(d, 'project.json')).read() == before
+        p2 = project.load(d)
+        assert p2['aspect'] == '9:16' and p2['resolution'] == [2160, 3840]
+        assert open(os.path.join(d, 'project.json')).read() != before
+        assert '2160x3840' in str(scr.query_one('#status', Static).render())
 
 
 @pytest.mark.asyncio

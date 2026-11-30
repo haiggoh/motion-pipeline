@@ -9,7 +9,7 @@ import shutil
 from typing import ClassVar
 
 from textual.containers import Horizontal
-from textual.widgets import Checkbox, Input, Label, ListItem, ListView, Select, Static
+from textual.widgets import Input, Label, ListItem, ListView, Select, Static
 
 from .. import config, projects_list
 from .. import project as project_mod
@@ -20,6 +20,15 @@ from .paths import PathInput
 # (Select options are (prompt, value) tuples in Textual 8)
 ASPECT_OPTIONS = [(a, a) for a in ('16:9', '9:16', '1:1', '4:5')]
 FPS_OPTIONS = [(str(f), f) for f in project_mod.FPS_CHOICES]
+
+
+def resolution_options(aspect, keep=None):
+    """Dropdown sizes for an aspect; `keep` (a loaded project's own size, e.g. hand-edited)
+    is added when not in the list so loading never silently changes it."""
+    sizes = list(project_mod.RESOLUTIONS[aspect])
+    if keep is not None and tuple(keep) not in sizes:
+        sizes.append(tuple(keep))
+    return [(f'{w}×{h}', (w, h)) for w, h in sizes]
 SAMPLE_DIR = os.path.join(config.PKG_ROOT, 'samples', 'globe')
 
 
@@ -53,7 +62,9 @@ class ProjectScreen(SubmenuScreen):
             yield Select(ASPECT_OPTIONS, value='16:9', allow_blank=False, id='aspect')
             yield Label('FPS')
             yield Select(FPS_OPTIONS, value=60, allow_blank=False, id='fps')
-            yield Checkbox('UHD (16:9 only)', id='uhd')
+            yield Label('Size')
+            yield Select(resolution_options('16:9'), value=project_mod.ASPECTS['16:9'],
+                         allow_blank=False, id='resolution')
 
     def compose_after_actions(self):
         # below the action rows, ONE row for both (80x24 fit): feedback never pushes the fields around
@@ -104,8 +115,23 @@ class ProjectScreen(SubmenuScreen):
         self._load_project(e['dir'])
 
     def on_select_changed(self, event) -> None:
+        if event.select.id == 'aspect':
+            self._relist_resolutions(event.value)
         if self.query('#actions'):
             self._update_format_enabled()
+
+    def _relist_resolutions(self, aspect, value=None):
+        """Offer only `aspect`'s sizes. Keeps the current size when still valid: on load the
+        aspect Changed event lands AFTER _fill_format set the size, and must not reset it."""
+        res = self.query_one('#resolution', Select)
+        p = self._current_project()
+        keep = p['resolution'] if p and p['aspect'] == aspect else None
+        options = resolution_options(aspect, keep)
+        valid = [v for _, v in options]
+        value = value if value is not None else res.value
+        res.set_options(options)
+        res.value = tuple(value) if value is not None and tuple(value) in valid \
+            else project_mod.ASPECTS[aspect]
 
     def _prefill_from_current_project(self):
         p = self._current_project()
@@ -118,7 +144,7 @@ class ProjectScreen(SubmenuScreen):
     def _fill_format(self, p):
         self.query_one('#aspect', Select).value = p['aspect']
         self.query_one('#fps', Select).value = p['fps']
-        self.query_one('#uhd', Checkbox).value = p['resolution'] == list(project_mod.UHD)
+        self._relist_resolutions(p['aspect'], p['resolution'])
 
     def _current_project(self):
         pd = getattr(self.app, 'project_dir', None)
@@ -136,8 +162,7 @@ class ProjectScreen(SubmenuScreen):
             return
         changed = (self.query_one('#aspect', Select).value != p['aspect']
                    or self.query_one('#fps', Select).value != p['fps']
-                   or bool(self.query_one('#uhd', Checkbox).value)
-                   != (p['resolution'] == list(project_mod.UHD)))
+                   or tuple(self.query_one('#resolution', Select).value) != tuple(p['resolution']))
         self.query_one('#actions', ActionMenu).set_enabled('format', changed)
 
     def _load_project(self, d):
@@ -163,21 +188,19 @@ class ProjectScreen(SubmenuScreen):
         return os.path.join(root, name)
 
     def _format_values(self):
-        """The three format fields, with the UHD-outside-16:9 combination refused loudly
-        (set-but-invalid must abort naming it — never silently fall back)."""
+        """The three format fields (the dropdown only offers the aspect's own sizes)."""
         aspect = self.query_one('#aspect', Select).value
         fps = self.query_one('#fps', Select).value
-        uhd = self.query_one('#uhd', Checkbox).value
-        if uhd and aspect != '16:9':
-            raise ValueError(f'UHD is 16:9 only — uncheck UHD or set aspect to 16:9 (got {aspect})')
-        return aspect, fps, uhd
+        return aspect, fps, tuple(self.query_one('#resolution', Select).value)
 
     def _apply_format(self):
         pd = self.require_project()
         p = project_mod.load(pd)
-        aspect, fps, uhd = self._format_values()  # refuses UHD outside 16:9 loudly
+        aspect, fps, res = self._format_values()
+        # an unlisted size the project already had (hand-edited) is kept, never refused
+        p['resolution'] = list(res) if (aspect == p['aspect'] and list(res) == p['resolution']) \
+            else project_mod.resolution_for(aspect, res)
         p['aspect'] = aspect
-        p['resolution'] = project_mod.resolution_for(aspect, uhd)
         p['fps'] = fps
         inactive = sum(1 for z in p.get('zones', []) if 'aspect' in z and z['aspect'] != aspect)
         project_mod.save(pd, p)  # validate() frame-checks active zones against the new resolution
@@ -205,7 +228,8 @@ class ProjectScreen(SubmenuScreen):
                 return
             name = self.query_one('#name', Input).value.strip()
             d = self._target_dir(name)
-            aspect, fps, uhd = self._format_values()  # BEFORE anything is written
+            aspect, fps, res = self._format_values()
+            project_mod.resolution_for(aspect, res)  # refuse a bad combination BEFORE anything is written
             if not name:
                 name = os.path.basename(d)
             if action_id in ('create', 'sample'):
@@ -215,7 +239,7 @@ class ProjectScreen(SubmenuScreen):
                     shutil.copytree(SAMPLE_DIR, d)  # FLAG F2
                 else:
                     os.makedirs(d, exist_ok=True)
-                project_mod.save(d, project_mod.default_project(name, aspect=aspect, fps=fps, uhd=uhd))
+                project_mod.save(d, project_mod.default_project(name, aspect=aspect, fps=fps, resolution=res))
                 self._load_project(d)
                 status.update(f'created {name} ({d})')
                 self.refresh_picker()
