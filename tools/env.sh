@@ -70,14 +70,23 @@ fi
 # version probe runs at most once a day (node startup is the slow part of launch);
 # MP_ENV_SKIP_HF_CHECK=1 skips it entirely (e.g. inside the app, which re-checks on demand)
 MP_HF_PIN="$(sed -n 's/.*"hyperframes": *"\([^"]*\)".*/\1/p' "$MP_ROOT/tools/versions.lock.json" 2>/dev/null | head -1)"
-MP_HF_CHECK_CACHE="$MP_TOOLCHAIN_DIR/hf-version.check" 2>/dev/null || true
-if [ -z "${MP_ENV_SKIP_HF_CHECK:-}" ] && [ -n "$MP_HF_PIN" ] && { [ ! -f "${MP_HF_CHECK_CACHE:-/dev/null}" ] || [ -n "$(find "${MP_HF_CHECK_CACHE:-/dev/null}" -mmin -1440 2>/dev/null)" ]; }; then
-  MP_HF_GOT="$("$MP_ROOT/node_modules/.bin/hyperframes" --version 2>/dev/null | tail -1)"
-  if [ "$MP_HF_GOT" != "$MP_HF_PIN" ]; then
-    echo "env.sh: hyperframes version mismatch: got '$MP_HF_GOT', pinned '$MP_HF_PIN' — npm install hyperframes@$MP_HF_PIN" >&2; return 1
+# MP_TOOLCHAIN_DIR is only set for app children; sourced standalone, default the cache under $HOME
+MP_HF_CHECK_CACHE="${MP_TOOLCHAIN_DIR:-$HOME/.cache/motion-pipeline}/hf-version.check"
+if [ -z "${MP_ENV_SKIP_HF_CHECK:-}" ] && [ -n "$MP_HF_PIN" ]; then
+  # probe only when the cache is missing or STALE (>1440 min old); a fresh cache is reused
+  # verbatim (find -mmin -1440 matches files NEWER than 1440 min — the fresh case, not stale)
+  if [ -f "$MP_HF_CHECK_CACHE" ] && [ -z "$(find "$MP_HF_CHECK_CACHE" -mmin +1440 2>/dev/null)" ]; then
+    MP_HF_GOT="$(cat "$MP_HF_CHECK_CACHE" 2>/dev/null)"
+  else
+    MP_HF_GOT="$("$MP_ROOT/node_modules/.bin/hyperframes" --version 2>/dev/null | tail -1)"
+    if [ "$MP_HF_GOT" != "$MP_HF_PIN" ]; then
+      echo "env.sh: hyperframes version mismatch: got '$MP_HF_GOT', pinned '$MP_HF_PIN' — npm install hyperframes@$MP_HF_PIN" >&2; return 1
+    fi
+    mkdir -p "${MP_HF_CHECK_CACHE%/*}" 2>/dev/null || true
+    printf '%s' "$MP_HF_GOT" > "$MP_HF_CHECK_CACHE" 2>/dev/null || true
   fi
-  [ -n "${MP_HF_CHECK_CACHE:-}" ] && printf '%s' "$MP_HF_GOT" > "$MP_HF_CHECK_CACHE" 2>/dev/null || true
 fi
+MP_HF_GOT="${MP_HF_GOT:-$MP_HF_PIN}"
 export HF_DIST="$MP_ROOT/node_modules/hyperframes/dist"
 
 if [ -x "$HYPERFRAMES_BROWSER_PATH" ]; then
