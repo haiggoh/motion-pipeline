@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.7] — 2026-11-30 — test-user feedback: keyboard confirm, resolution dropdown, Continue, sharp preview
+
+- First-run "where should your projects live?": **Enter in the path field confirms** (keyboard-only
+  users had to tab to the action list).
+- Project screen: a **Size dropdown** replaces the "UHD (16:9 only)" checkbox — per-aspect sizes from
+  720p up to 4K (`project.RESOLUTIONS`); the list follows Aspect, so an invalid combination cannot be
+  picked. A loaded project's own size is kept even when it is not in the list.
+- Launch screen: **"Continue to main menu" is never a greyed-out dead end** — its label says what it
+  does ("creates 'demo' first" / "type a project name first"), it creates (or loads, if the folder
+  already holds one) the project the fields describe, and with no name it explains and focuses Name.
+- Fonts: **sharp preview reopens Quick Look** after it was closed (the second preview in a row was a
+  no-op — a never-reset "already open" flag; the qlmanage process is tracked instead).
+- README: the `brew trust --formula` step Homebrew 7+ requires for the tap install.
+- Tests no longer assume the maintainer's machine: the pipeline's own pinned chrome, the inherited
+  environment (no hardcoded HOME / `/opt/homebrew` PATH), and the venv python / `MP_PYTHON` instead of a
+  bare `python3`.
+
 ## [0.8.6] — 2026-11-26 — render diagnostic report
 
 - Every render now writes `renders/<variant>/diagnostic.txt` — timestamp, project/variant/mode/
