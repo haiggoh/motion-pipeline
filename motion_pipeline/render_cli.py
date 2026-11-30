@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 from .util import load_json, read_text
 
@@ -221,6 +222,46 @@ def parse_progress(line):
     if not m:
         return None
     return int(m.group(1)), int(m.group(2)), m.group(3)
+
+
+_FRAME_RE = re.compile(r'^progress: frame (\d+)/(\d+) scene (\d+)/(\d+)$')
+
+
+def parse_frame_progress(line):
+    """'progress: frame <done>/<total> scene <i>/<n>' (render_scene.sh, cumulative over the
+    run's scenes) -> (done, total, i, n); None for any other line."""
+    m = _FRAME_RE.match(line.strip())
+    return tuple(int(g) for g in m.groups()) if m else None
+
+
+class RenderEta:
+    """Seconds left from the frame rate since the first rendered frame (startup excluded).
+    shortcut: counts frame-render time only, not each scene's encode step — slightly
+    optimistic on multi-scene renders; upgrade by timing the encode if that matters."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._t0 = None
+        self._d0 = 0
+
+    def update(self, done, total):
+        now = self._clock()
+        if self._t0 is None:
+            if done > 0:
+                self._t0, self._d0 = now, done
+            return None
+        rate = (done - self._d0) / (now - self._t0) if now > self._t0 else 0
+        return (total - done) / rate if rate > 0 else None
+
+
+def render_status(done, total, scene, scenes, secs_left):
+    if secs_left is None:
+        left = 'estimating…'
+    elif secs_left < 60:
+        left = '<1 min left'
+    else:
+        left = f'~{round(secs_left / 60)} min left'
+    return f'rendering — scene {scene}/{scenes} · frame {done}/{total} · {left}'
 
 
 class Progress:

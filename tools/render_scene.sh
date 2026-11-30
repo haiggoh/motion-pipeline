@@ -95,6 +95,20 @@ while IFS= read -r f; do SCENES+=("$f"); done < <("$PY" -c "import json; print('
 [ "$MODE" = test ] && SCENES=( "${SCENES[0]}" )
 [ -n "$FRAMES" ] || { [ "$MODE" = test ] && FRAMES="0-59" || FRAMES="all"; }
 
+# render ETA (user 2026-11-30): frames per rendered scene (scenes.json span x fps, same order
+# as SCENES) -> 'progress: frame <done>/<total> scene <i>/<n>' lines, cumulative over the run
+SCENE_FRAMES=()
+while IFS= read -r c; do SCENE_FRAMES+=("$c"); done < <("$PY" - "$PROJECT" "${#SCENES[@]}" <<'PY'
+import json, sys
+fps = json.load(open(sys.argv[1] + '/project.json'))['fps']
+for s in json.load(open(sys.argv[1] + '/src/scenes.json'))[:int(sys.argv[2])]:
+    print(max(1, round((float(s['end']) - float(s['start'])) * fps)))
+PY
+)
+TOTAL_FRAMES=0
+for c in "${SCENE_FRAMES[@]}"; do TOTAL_FRAMES=$((TOTAL_FRAMES + c)); done
+DONE_FRAMES=0; SCENE_I=0
+
 # disk guard (finding 17, Task 13): need = SUM over the scenes of ceil(duration*fps) frames,
 # ~1.4 MB/frame at 1080p (measured), x2 for the png + ffv1 transient; durations from scenes.json
 need_mb=$("$PY" - "$PROJECT" <<'PY'
@@ -194,8 +208,20 @@ for scene in "${SCENES[@]}"; do
   if [ $STAGE = 1 ]; then echo "  site: $site"; continue; fi
   # P4: never pass --resolution — compositions are authored at the project's real resolution
   # (hyperframes renders 1080x1350 natively when omitted, E5)
-  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality high --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) \
-    || { echo "render FAILED $name (see $work/render.log)" >&2; exit 1; }
+  sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))
+  # in the background so the frame count can be polled for the ETA; cancel signals the whole
+  # process group (tui/jobs.py), so this child stops with the script
+  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality high --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
+  hfpid=$!
+  while kill -0 "$hfpid" 2>/dev/null; do
+    d=$(find "$work/frames" -name '*.png' 2>/dev/null | wc -l | tr -d ' ') || d=0
+    [ "$d" -gt "$sf" ] && d=$sf
+    echo "progress: frame $((DONE_FRAMES + d))/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
+    sleep 2
+  done
+  wait "$hfpid" || { echo "render FAILED $name (see $work/render.log)" >&2; exit 1; }
+  DONE_FRAMES=$((DONE_FRAMES + sf))
+  echo "progress: frame $DONE_FRAMES/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
   [ -f "$work/frames/frame_000001.png" ] || { echo "$name: unexpected png naming (no frame_000001.png)" >&2; exit 1; }
   # Task 11 font gate: a role face that did not load is logged by the page as MP_FONT_MISSING
   if grep -q 'MP_FONT_MISSING' "$work/render.log" 2>/dev/null; then

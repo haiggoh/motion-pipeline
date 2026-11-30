@@ -162,7 +162,9 @@ class _RenderScreenBase(SubmenuScreen):
             self._job_running = True
             menu.set_enabled('run', False)
             menu.set_enabled('cancel', True)
-            self.worker = run_command(self.app, cmd, self.query_one('#log', RichLog),
+            self.worker = run_command(self.app, cmd,
+                                      _RenderLog(self.query_one('#log', RichLog),
+                                                 self.query_one('#status', Static)),
                                       on_finish=self.on_render_done)
             self.query_one('#status', Static).update('running…')
         elif action_id == 'cancel':
@@ -303,6 +305,36 @@ class BgTestScreen(_RenderScreenBase):
                 top = self.query_one('#link', Static).region.bottom + 1
                 rows = max(5, h - top - 2)
                 img.update(render_ansi_image(png, max_w=max(20, w - 4), max_h=rows))
+
+
+class _RenderLog:
+    """Wraps a render screen's RichLog: every line is logged AND 'progress: frame d/t scene i/n'
+    lines (render_scene.sh) update the status line with an ETA (user 2026-11-30). run_command
+    calls write() on the UI thread, so updating widgets here is safe."""
+
+    def __init__(self, log, status, eta=None):
+        from .. import render_cli
+        self._log, self._status = log, status
+        self._eta = eta or render_cli.RenderEta()
+
+    # run_command keeps the UNWRAPPED lines on log.source_lines and on_render_done reads them
+    # from the RichLog (0.8.3 whole-error-line fix) — store them THERE, not on this wrapper
+    @property
+    def source_lines(self):
+        return self._log.source_lines
+
+    @source_lines.setter
+    def source_lines(self, value):
+        self._log.source_lines = value
+
+    def write(self, line):
+        from .. import render_cli
+        self._log.write(line)
+        parsed = render_cli.parse_frame_progress(line)
+        if parsed:
+            done, total, scene, scenes = parsed
+            self._status.update(render_cli.render_status(done, total, scene, scenes,
+                                                         self._eta.update(done, total)))
 
 
 class _ProgressLog:
