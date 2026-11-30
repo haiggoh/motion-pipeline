@@ -1,6 +1,10 @@
 """0.8.10 UX (user reports 2026-11-30): a render keeps a pinned bottom progress bar
 visible on EVERY screen while it runs (no silent background render), quitting mid-render
-asks first, and the two remaining Textual-default checkboxes use the [ ] CheckRow design."""
+asks first, and the two remaining Textual-default checkboxes use the [ ] CheckRow design.
+Also 2026-12-01 user report: DuplicateIds crash in the project picker on re-refresh, and
+the exit-4 stale-resume refusal offered no way forward in the TUI."""
+import os
+
 from test_tui_colours import text_of
 
 from motion_pipeline import scheme as scheme_mod
@@ -141,3 +145,61 @@ async def test_checkboxes_use_the_square_bracket_design(tmp_path, monkeypatch):
         await pilot.click(multi)
         await pilot.pause()
         assert multi.value is True and str(multi.label).startswith('[x]')
+
+
+async def test_refresh_picker_twice_does_not_raise_duplicate_ids(tmp_path):
+    """User crash 2026-12-01: refresh_picker appended proj-0 while lv.clear()'s removal was
+    still pending -> DuplicateIds. Refreshing twice must leave exactly one row per project."""
+    from projfix import make_project
+
+    from motion_pipeline import config
+    root = tmp_path / 'projects'
+    make_project(root / 'alpha', 'alpha')
+    make_project(root / 'beta', 'beta')
+    config.set_projects_root(str(root))   # isolated config dir via the autouse fixture
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['project']())
+        await pilot.pause()
+        scr = app.screen
+        scr.refresh_picker()
+        await pilot.pause()
+        scr.refresh_picker()
+        await pilot.pause()
+        await pilot.pause()   # let the post-refresh fill land
+        lv = scr.query_one('#projects')
+        assert [c.id for c in lv.children] == ['proj-0', 'proj-1'], \
+            f'picker rows after double refresh: {[c.id for c in lv.children]}'
+
+
+async def test_exit4_offers_start_fresh_and_moves_renders_aside(tmp_path, monkeypatch):
+    """User report 2026-12-01: a render refused with exit 4 (stale resume) must offer a
+    'Start fresh' action that moves renders/ aside (never deletes) and re-runs."""
+    from projfix import make_project
+    cap = _install_fake_run_command(monkeypatch)
+    pd = tmp_path / 'p'
+    make_project(pd, 'p')
+    out = pd / 'renders' / 'default'
+    out.mkdir(parents=True)
+    (out / 'scene_00_default-1.mov').write_bytes(b'x')
+    app = MenuApp()
+    app.project_dir = str(pd)
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        scr = app.screen
+        menu = scr.query_one('#actions')
+        assert menu.get_option('fresh').disabled, 'fresh enabled before any failure'
+        scr.run_action('run')
+        await pilot.pause()
+        first_cmd = cap['cmd']
+        cap['on_finish'](4)   # stale-resume refusal
+        await pilot.pause()
+        assert not menu.get_option('fresh').disabled, 'exit 4 must offer Start fresh'
+        scr.run_action('fresh')
+        await pilot.pause()
+        assert not (pd / 'renders').exists(), 'renders/ must be moved aside'
+        aside = [d for d in os.listdir(pd) if d.startswith('renders.old-')]
+        assert len(aside) == 1 and (pd / aside[0] / 'default' / 'scene_00_default-1.mov').is_file(), \
+            f'old masters must survive in the aside folder, got: {aside}'
+        assert cap['cmd'] == first_cmd, 'fresh re-runs the same command'

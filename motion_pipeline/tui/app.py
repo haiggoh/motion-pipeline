@@ -118,6 +118,8 @@ class _RenderScreenBase(SubmenuScreen):
         menu.set_enabled('open', False)
         menu.set_enabled('cancel', False)
         menu.set_enabled('setup', False)  # enabled when the log reports a missing toolchain
+        if any(o.id == 'fresh' for o in menu.options):
+            menu.set_enabled('fresh', False)  # enabled after an exit-4 stale-resume refusal
         self.worker = None
         self._job_running = False
         self.set_interval(0.5, self._update_setup_row)  # Task 14: watch the streaming log
@@ -146,12 +148,22 @@ class _RenderScreenBase(SubmenuScreen):
     def on_action(self, action_id):
         from textual.widgets import RichLog
         menu = self.query_one('#actions', ActionMenu)
-        if action_id == 'run':
+        if action_id in ('run', 'fresh'):
             if self._job_running:
                 return  # one job at a time
             from .. import project as project_mod
             from .fonts_screen import CheckRow
             pd = self.require_project()
+            if action_id == 'fresh':
+                # exit-4 recovery: the resume check refuses while old masters/info exist —
+                # move the renders folder aside (never delete) and render from scratch
+                import time
+                renders = os.path.join(pd, 'renders')
+                if os.path.isdir(renders):
+                    aside = f'{renders}.old-{int(time.time())}'
+                    os.rename(renders, aside)
+                    self.query_one('#status', Static).update(
+                        f'moved old renders aside → {os.path.basename(aside)}; rendering fresh…')
             if os.path.isfile(os.path.join(pd, 'project.json')):
                 p = project_mod.load(pd)
                 p['full_master'] = bool(self.query_one('#full-master', CheckRow).value)  # D2 persist
@@ -269,6 +281,8 @@ class _RenderScreenBase(SubmenuScreen):
                         if x.startswith(('missing dependency', 'error', 'disk guard', 'no '))), '')
             self.query_one('#status', Static).update(
                 f'failed (exit {rc})' + (f' — {why}' if why else '') + ' — see the log below')
+            if rc == 4 and any(o.id == 'fresh' for o in menu.options):
+                menu.set_enabled('fresh', True)   # stale-resume refusal: offer Start fresh
             return
         self.query_one('#status', Static).update(f'done (exit {rc})')
         self.query_one('#actions', ActionMenu).set_enabled('open', True)
@@ -648,7 +662,8 @@ class InputsScreen(SubmenuScreen):
 class RenderScreen(_RenderScreenBase):
     TITLE = 'Full render (all variants)'
     ACTIONS: ClassVar[list] = [('run', 'Render'), ('cancel', 'Cancel'), ('open', 'Open output in Finder'),
-               ('setup', 'Install render toolchain'), ('remux', 'Re-mux audio (no re-render)')]
+               ('setup', 'Install render toolchain'), ('fresh', 'Start fresh (move old renders aside)'),
+               ('remux', 'Re-mux audio (no re-render)')]
     OUT_PLACEHOLDER = '<project>/renders/<variant>'
 
     def command(self):

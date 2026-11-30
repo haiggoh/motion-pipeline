@@ -101,12 +101,23 @@ class ProjectScreen(SubmenuScreen):
             label = '(no projects yet — create one below)'
         self.query_one('#projects-label', Label).update(label)
         lv = self.query_one('#projects', ListView)
-        lv.clear()
         self._entries = {i: e for i, e in enumerate(entries)}
         lv.display = bool(entries)  # empty picker takes no row (format row must fit 80x24)
-        for i, e in enumerate(entries):
-            text = e['name'] if not e['error'] else f"{e['name']} — {e['error']}"
-            lv.append(ListItem(Label(text, classes='' if not e['error'] else 'muted'), id=f'proj-{i}'))
+        # Rebuild after the current refresh, awaiting clear(): clear() is an AwaitRemove and
+        # appending before it lands raises DuplicateIds (user crash 2026-12-01 on re-refresh).
+        self.call_after_refresh(self._start_refill, entries)
+
+    def _start_refill(self, entries):
+        import asyncio
+        lv = self.query_one('#projects', ListView)
+
+        async def _refill():
+            await lv.clear()   # wait for the old rows to be really gone
+            for i, e in enumerate(entries):
+                text = e['name'] if not e['error'] else f"{e['name']} — {e['error']}"
+                lv.append(ListItem(Label(text, classes='' if not e['error'] else 'muted'), id=f'proj-{i}'))
+
+        asyncio.get_running_loop().create_task(_refill())
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         i = int(event.item.id.removeprefix('proj-'))
