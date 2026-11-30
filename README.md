@@ -92,8 +92,16 @@ homebrew-core. Use `brew trust --tap haiggoh/tap` instead only if you want every
 load without asking. In a Brewfile, `brew "haiggoh/tap/motion-pipeline", trusted: true` records the
 trust for you.
 
-The tap formula is bumped automatically on every release (url + sha256 of the release asset),
-so `brew upgrade motion-pipeline` picks up new versions. The formula also appears in the
+The tap formula is bumped automatically on every release (url + sha256 of the release asset).
+To get a new version, update Homebrew first, then upgrade:
+
+```bash
+brew update && brew upgrade motion-pipeline
+```
+
+`brew upgrade` alone only refreshes the tap when Homebrew's last update is more than 24 hours
+old (`HOMEBREW_AUTO_UPDATE_SECS`), so right after a release it can still report the old version
+as current. The formula also appears in the
 get-haiggoh catalog (`catalog/related-tools.json`), so the get-haiggoh interactive menu lists
 motion-pipeline as a runnable entry once installed.
 
