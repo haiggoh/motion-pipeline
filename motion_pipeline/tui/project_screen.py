@@ -80,11 +80,14 @@ class ProjectScreen(SubmenuScreen):
     def on_mount(self):
         menu = self.query_one('#actions', ActionMenu)
         self._nav_id = 'home' if getattr(self, 'root_entry', False) else 'back'
-        # the nav row is not available until a project is saved
-        menu.set_enabled(self._nav_id, bool(getattr(self.app, 'project_dir', None)))
+        if self._nav_id == 'back':  # from Home: Back stays unavailable until a project is saved
+            menu.set_enabled('back', bool(getattr(self.app, 'project_dir', None)))
+        # 'home' (launch screen) is never greyed out — test users did not see why it would not
+        # advance (2026-11-30); its label says what it will do instead (_update_nav_label)
         menu.set_enabled('format', False)
         self.refresh_picker()
         self._prefill_from_current_project()
+        self._update_nav_label()
         self._update_format_enabled()
 
     def refresh_picker(self):
@@ -113,6 +116,25 @@ class ProjectScreen(SubmenuScreen):
             self.query_one('#error', Static).update(f"error: {e['name']}: {e['error']}")
             return
         self._load_project(e['dir'])
+
+    def _nav_create_name(self):
+        """The project name Continue would create/load from the fields, or '' if none."""
+        name = self.query_one('#name', Input).value.strip()
+        d = self.query_one('#dir', Input).value.strip()
+        return name or (os.path.basename(os.path.normpath(os.path.expanduser(d))) if d else '')
+
+    def _update_nav_label(self):
+        if getattr(self, '_nav_id', None) != 'home':
+            return
+        label = 'Continue to main menu'
+        if not getattr(self.app, 'project_dir', None):
+            name = self._nav_create_name()
+            label += f" (creates '{name}' first)" if name else ' (type a project name first)'
+        self.query_one('#actions', ActionMenu).replace_option_prompt('home', label)
+
+    def on_input_changed(self, event) -> None:
+        if event.input.id in ('name', 'dir') and self.query('#actions'):
+            self._update_nav_label()
 
     def on_select_changed(self, event) -> None:
         if event.select.id == 'aspect':
@@ -173,6 +195,7 @@ class ProjectScreen(SubmenuScreen):
         self.query_one('#dir', Input).value = d
         self._fill_format(p)
         self.query_one('#actions', ActionMenu).set_enabled(self._nav_id, True)
+        self._update_nav_label()
         self._update_format_enabled()
         self.query_one('#status', Static).update(f'loaded {p["name"]} ({d})')
 
@@ -212,6 +235,21 @@ class ProjectScreen(SubmenuScreen):
     def on_action(self, action_id):
         if action_id == 'home':  # launch screen (0.5.2): the nav row leads to the main menu
             from .app import MenuScreen
+            if not getattr(self.app, 'project_dir', None):
+                if not self._nav_create_name():
+                    self.query_one('#error', Static).update(
+                        'error: type a project name first — Continue then creates it for you')
+                    self.query_one('#name', Input).focus()
+                    return
+                try:
+                    d = self._target_dir(self.query_one('#name', Input).value.strip())
+                except ValueError as e:
+                    self.query_one('#error', Static).update(f'error: {e}')
+                    return
+                # an existing project is opened, never refused as 'already exists'
+                self.on_action('load' if os.path.isfile(os.path.join(d, 'project.json')) else 'create')
+                if not getattr(self.app, 'project_dir', None):
+                    return  # create/load failed and already showed why in #error
             self.app.push_screen(MenuScreen())
             return
         err = self.query_one('#error', Static)

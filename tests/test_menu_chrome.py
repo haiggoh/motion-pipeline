@@ -41,7 +41,7 @@ async def test_nav_labels():
         await pilot.pause()
         menu = app.screen.query_one('#actions')
         last = menu.get_option_at_index(menu.option_count - 1)
-        assert last.id == 'home' and str(last.prompt) == 'Continue to main menu', (last.id, last.prompt)
+        assert last.id == 'home' and str(last.prompt).startswith('Continue to main menu'), (last.id, last.prompt)
         app.push_screen(app.SCREENS['zones']())
         await pilot.pause()
         menu = app.screen.query_one('#actions')
