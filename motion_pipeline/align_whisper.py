@@ -87,12 +87,23 @@ def transcribe(cli, model, wav16k, language, prompt, progress_pct=None):
         rc = proc.wait(timeout=3600)
         if rc != 0:
             raise ValueError(f'whisper-cli failed ({rc}): {"".join(stderr_tail)[-300:]}')
-        data = load_json(base + '.ojf.json')
+        # -ojf output name changed upstream: whisper.cpp 1.9.6 writes <of>.json, older <of>.ojf.json
+        out = next((base + s for s in ('.json', '.ojf.json') if os.path.isfile(base + s)), None)
+        if out is None:
+            raise ValueError(f'whisper-cli wrote no JSON output ({base}.json / .ojf.json): '
+                             f'{"".join(stderr_tail)[-300:]}')
+        data = load_json(out)
     words = data.get('words')
     if words is None and isinstance(data.get('segments'), list):  # segment-word layouts
         words = [w for s in data['segments'] for w in s.get('words', [])]
+    if words is None and isinstance(data.get('transcription'), list):
+        # whisper.cpp 1.9.6: with -ml 1 one segment per word, offsets in ms; special tokens
+        # ([_BEG_] …) arrive as empty-text segments
+        words = [{'text': s['text'], 'start': s['offsets']['from'] / 1000.0,
+                  'end': s['offsets']['to'] / 1000.0}
+                 for s in data['transcription'] if str(s.get('text', '')).strip()]
     if not isinstance(words, list):
-        raise TypeError(f'whisper -ojf JSON has no word list (keys: {sorted(data)})')
+        raise ValueError(f'whisper -ojf JSON has no word list (keys: {sorted(data)})')  # noqa: TRY004 — ValueError = the CLI's readable 'error:' path, not a traceback
     return [{'text': str(w.get('text', w.get('word', ''))).strip(),
              'start': float(w['start']), 'end': float(w['end'])} for w in words]
 

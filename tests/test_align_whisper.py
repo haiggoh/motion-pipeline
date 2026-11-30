@@ -73,18 +73,48 @@ def test_bad_model_env_fails_loudly(tmp_path, monkeypatch):
         align_whisper.find_engine()
 
 
-def test_transcribe_parses_recorded_fixture(tmp_path):
-    """A fake whisper-cli writes the recorded -ojf fixture; the parser reads word times."""
+@pytest.mark.parametrize('suffix', ['.json', '.ojf.json'])  # whisper.cpp 1.9.6 writes <of>.json
+def test_transcribe_parses_recorded_fixture(tmp_path, suffix):
+    """A fake whisper-cli writes the recorded -ojf fixture; the parser reads word times. The
+    output name changed upstream (user 2026-11-30: 1.9.6 writes <of>.json, older <of>.ojf.json)."""
     fake = tmp_path / 'whisper-cli'
     fake.write_text('#!/bin/bash\n'
                     'base=""\n'
                     'while [ $# -gt 0 ]; do case "$1" in -of) base="$2"; break;; esac; shift; done\n'
-                    f'cp "{FIXTURE}" "$base.ojf.json"\n')
+                    f'cp "{FIXTURE}" "$base{suffix}"\n')
     fake.chmod(0o755)
     model = tmp_path / 'ggml-base.bin'
     model.write_bytes(b'x')
     rec = align_whisper.transcribe(str(fake), str(model), '/tmp/vo.wav', 'de', 'Das ist ein Test.')
     assert len(rec) == 7 and rec[0]['text'] == 'Das' and abs(rec[0]['start'] - 1.0) < 1e-6
+
+
+def test_transcribe_parses_whisper_196_transcription_layout(tmp_path):
+    """whisper.cpp 1.9.6 -ojf: one segment per word under 'transcription' (offsets in ms, special
+    tokens as empty-text segments). Fixture = REAL 1.9.6 output of `say "This is a test of the
+    timing."` (user 2026-11-30: 'exit 1' in Transcript + voiceover)."""
+    fixture = os.path.join(os.path.dirname(FIXTURE), 'whisper_196_transcription_sample.json')
+    fake = tmp_path / 'whisper-cli'
+    fake.write_text('#!/bin/bash\n'
+                    'while [ $# -gt 0 ]; do case "$1" in -of) base="$2"; break;; esac; shift; done\n'
+                    f'cp "{fixture}" "$base.json"\n')
+    fake.chmod(0o755)
+    model = tmp_path / 'ggml-base.bin'
+    model.write_bytes(b'x')
+    rec = align_whisper.transcribe(str(fake), str(model), '/tmp/vo.wav', 'en', 'x')
+    assert [w['text'] for w in rec] == ['This', 'is', 'our', 'test', 'of', 'the', 'timing.']
+    assert rec[0]['start'] == 0.0 and abs(rec[0]['end'] - 0.33) < 1e-9
+    assert abs(rec[-1]['start'] - 1.52) < 1e-9 and abs(rec[-1]['end'] - 2.0) < 1e-9
+
+
+def test_transcribe_without_output_file_raises_a_readable_error(tmp_path):
+    fake = tmp_path / 'whisper-cli'
+    fake.write_text('#!/bin/bash\necho "some whisper log line" >&2\n')   # rc 0, writes nothing
+    fake.chmod(0o755)
+    model = tmp_path / 'ggml-base.bin'
+    model.write_bytes(b'x')
+    with pytest.raises(ValueError, match='no JSON output'):
+        align_whisper.transcribe(str(fake), str(model), '/tmp/vo.wav', 'de', 'x')
 
 
 # ---- Task 18 (spec B4): the speech model installs itself (sha256-pinned, no network in tests) ----

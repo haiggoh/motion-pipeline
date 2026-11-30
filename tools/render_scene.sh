@@ -68,15 +68,17 @@ if [ $FRESH = 1 ]; then
   [ $DRY = 1 ] || rm -rf "$OUT"/work_* "$OUT"/.work_* "$OUT"/.stage_* "$OUT"/chunks_* "$OUT"/.chunks_* "$OUT"/.raw_* "$OUT"/.pl_* "$OUT"/.concat_* "$OUT"/.render_*.log "$OUT/render_info.json"
 fi
 
-# resume refusal: an existing render_info.json without the intermediate marker (or with
-# another value) must refuse — old 8-bit-pipeline intermediates would be spliced in as complete
-if [ -f "$OUT/render_info.json" ] && [ $DRY = 0 ] && [ $STAGE = 0 ]; then
-  "$PY" "$TOOLS/render_info.py" check --dir "$OUT" --rev "$VARIANT" --arm pinned --hf "${HFV:-0.8.31}" --intermediate "$INTERMEDIATE" || exit 4
-fi
-
 if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
   command -v hyperframes >/dev/null 2>&1 || { echo "hyperframes not on PATH (source tools/env.sh)" >&2; exit 3; }
   HFV="$(hyperframes --version 2>/dev/null | tail -1)"
+fi
+
+# resume refusal: an existing render_info.json without the intermediate marker (or with
+# another value) must refuse — old 8-bit-pipeline intermediates would be spliced in as complete.
+# Compared against the hyperframes that WILL render (HFV is set above; the old fallback
+# ${HFV:-0.8.31} ran before HFV existed and refused every 2nd render on another version).
+if [ -f "$OUT/render_info.json" ] && [ $DRY = 0 ] && [ $STAGE = 0 ]; then
+  "$PY" "$TOOLS/render_info.py" check --dir "$OUT" --rev "$VARIANT" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" || exit 4
 fi
 
 # Task 12: scene order comes from src/scenes.json (written by the generator), not the glob

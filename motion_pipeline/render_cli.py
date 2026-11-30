@@ -181,8 +181,11 @@ def preflight():
     hf = find_hyperframes()
     node = node_bin_dir()
     env = dict(os.environ)
-    env['PATH'] = os.pathsep.join([node, os.path.dirname(hf), os.path.dirname(ff),
+    # the PINNED hyperframes first: node's bin dir can hold a global one (hyperframes'
+    # auto-updater runs `npm install -g` there) that would shadow the pin (2026-11-30)
+    env['PATH'] = os.pathsep.join([os.path.dirname(hf), node, os.path.dirname(ff),
                                    env.get('PATH', '')])
+    env['HYPERFRAMES_NO_UPDATE_CHECK'] = '1'   # no self-update / npm -g during our renders
     chrome = chrome_path()
     lines = [f'hyperframes: {hf}', f'node: {node}', f'ffmpeg: {ff}']
     if os.path.isfile(chrome):
