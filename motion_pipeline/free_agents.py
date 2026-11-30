@@ -37,6 +37,14 @@ def _mk(root):
                       inventory_cmd=[os.path.join(root, 'bin', 'remote-session.sh'), '--inventory'])
 
 
+def _complete(root):
+    """A usable install has the manifest AND the scripts we run — a partial one (manifest only)
+    counts as not installed instead of crashing later (user 2026-11-30)."""
+    return all(os.path.isfile(os.path.join(root, *p)) for p in (
+        ('.claude-plugin', 'plugin.json'), ('bin', 'launch-remote-window.sh'),
+        ('bin', 'remote-session.sh')))
+
+
 def detect(env=None, home=None, path=None):
     env = os.environ if env is None else env
     home = os.path.expanduser('~') if home is None else home
@@ -58,8 +66,7 @@ def detect(env=None, home=None, path=None):
                 continue
             for ver in os.listdir(fad):
                 root = os.path.join(fad, ver)
-                if os.path.isfile(os.path.join(root, '.claude-plugin', 'plugin.json')) \
-                        and (best is None or _version_key(ver) > _version_key(best[0])):
+                if _complete(root) and (best is None or _version_key(ver) > _version_key(best[0])):
                     best = (ver, root)
     if best:
         return _mk(best[1])
@@ -69,7 +76,7 @@ def detect(env=None, home=None, path=None):
         cand = os.path.join(d, 'free-agents-resolve.sh')
         if os.path.isfile(cand):
             r = subprocess.run(['bash', cand], capture_output=True, text=True, check=False)
-            if r.returncode == 0 and r.stdout.strip():
+            if r.returncode == 0 and r.stdout.strip() and _complete(r.stdout.strip().splitlines()[0]):
                 return _mk(r.stdout.strip().splitlines()[0])
             break
     return None

@@ -196,6 +196,21 @@ def preflight():
     return env, lines
 
 
+def preflight_or_setup():
+    """preflight(); when the render toolchain is missing, install it (the --setup-render
+    installer) and check again — a first render installs instead of failing (user 2026-11-30:
+    brew does not ship hyperframes/node/chrome). A failed install raises Missing, no retry loop."""
+    try:
+        return preflight()
+    except Missing as e:
+        print(f'[render_cli] render toolchain missing ({e}) — installing it now '
+              '(first render only, a few hundred MB)…', flush=True)
+        rc = setup()
+        if rc:
+            raise Missing(f'render toolchain install failed (exit {rc}) — {e}') from e
+        return preflight()
+
+
 PROGRESS_STAGES = ('transcript', 'decode', 'align', 'snap', 'generate')
 _PROGRESS_RE = re.compile(r'^progress: (\d+)/(\d+) (\w+)$')
 
@@ -368,7 +383,7 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     # render(); AND the toolchain PATH from preflight, or render_scene.sh exits 3 with
     # "hyperframes not on PATH" when run standalone via --render-test (dogfood 2026-11-21)
     try:
-        pf_env, _ = preflight()
+        pf_env, _ = preflight_or_setup()
     except Missing:
         pf_env = dict(os.environ)
     rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable})
@@ -482,7 +497,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
     if full_master is not None:
         env['FULL_MASTER'] = '1' if full_master else '0'
     if not dry_run:
-        env, lines = preflight()
+        env, lines = preflight_or_setup()
         for line in lines:
             print(f'[render_cli] {line}', flush=True)
     # render_scene.sh's helper scripts (chroma gate, zone gate, audio mux) need THIS

@@ -30,8 +30,11 @@ class GraphicsScreen(SubmenuScreen):
         self._fa_error = ''
         try:
             self._fa = free_agents.detect()
-        except ValueError as e:
-            self._fa_error = str(e)
+            # a detected install whose inventory script fails must not crash the screen: fall
+            # back to the 'not installed' line WITH the reason (user 2026-11-30)
+            self._fa_models = free_agents.models(self._fa) if self._fa is not None else []
+        except (ValueError, RuntimeError, OSError) as e:
+            self._fa, self._fa_error = None, str(e)
         yield from super().compose()
 
     def compose_body(self):
@@ -43,7 +46,7 @@ class GraphicsScreen(SubmenuScreen):
         # Free-Agents route (recommended) first: dropdowns + launch directly beneath them
         yield Static('Free-Agents Route (recommended — runs on free inference):', classes='route-head')
         if self._fa is not None:
-            models = free_agents.models(self._fa)
+            models = self._fa_models
             top = models[0]['alias'] if models else Select.BLANK
             with Horizontal(id='fa-bar'):
                 yield Select([(m['display'], m['alias']) for m in models] or [('(no keyed models)', '')],
@@ -149,7 +152,7 @@ class GraphicsScreen(SubmenuScreen):
         if not alias:
             self.query_one('#error', Static).update('no keyed free model available — set its API key first')
             return
-        display = next((m['display'] for m in free_agents.models(fa) if m['alias'] == alias), alias)
+        display = next((m['display'] for m in self._fa_models if m['alias'] == alias), alias)
         try:
             free_agents.launch(fa, alias, effort, self.require_project(), self.playbook_path())
         except RuntimeError as e:

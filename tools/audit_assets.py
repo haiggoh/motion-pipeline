@@ -14,7 +14,10 @@ import re
 import subprocess
 import sys
 
-from motion_pipeline.util import read_text
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)  # runnable by any python3, like check_zone.py
+
+from motion_pipeline.util import read_text  # noqa: E402
 
 PATH_PATTERNS = [
     (re.compile(r'(?i)(logo|brand)[^/]*\.(png|svg|jpg|jpeg|mp3|wav|flac)$'), 'logo/brand asset file'),

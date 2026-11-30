@@ -6,8 +6,8 @@
 import json
 
 
-def read_text(path):
-    with open(path, encoding='utf-8') as f:
+def read_text(path, errors='strict'):
+    with open(path, encoding='utf-8', errors=errors) as f:
         return f.read()
 
 
