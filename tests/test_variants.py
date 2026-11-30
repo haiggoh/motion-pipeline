@@ -6,10 +6,11 @@ import os
 
 import pytest
 from projfix import DARK, make_project
-from textual.widgets import Checkbox, Input, Select
+from textual.widgets import Input, Select
 from tui_probe import choose
 
 from motion_pipeline import generate, scheme
+from motion_pipeline.tui.fonts_screen import CheckRow
 from motion_pipeline.tui.app import MenuApp
 
 
@@ -60,9 +61,9 @@ async def test_menu_checkbox_off_by_default_variant_saved_as_overlay(tmp_path):
     async with app.run_test(size=(80, 24)) as pilot:
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
         scr = app.screen
-        assert scr.query_one('#multi', Checkbox).value is False
+        assert scr.query_one('#multi', CheckRow).value is False
         assert not scr.query_one('#variant', Select).display
-        scr.query_one('#multi', Checkbox).value = True; await pilot.pause()
+        scr.query_one('#multi', CheckRow).value = True; await pilot.pause()
         scr.query_one('#variant', Select).value = '__new__'; await pilot.pause()
         scr.query_one('#variant-name', Input).value = 'warm'
         scr.query_one('#accent', Input).value = 'ff6a00'; await pilot.pause()

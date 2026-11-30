@@ -117,6 +117,10 @@ Checkbox { background: ansi_default; border: none; padding: 1 1 0 0; width: auto
 Checkbox:focus { border: none; color: ansi_bright_blue; }
 Checkbox > .toggle--button { background: ansi_default; color: ansi_bright_black; }
 Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
+/* 0.8.10: pinned bottom bar — a running render stays visible on EVERY screen (user report:
+   "progress bar should stay pinned at the bottom persistently until finished") */
+#render-pin { dock: bottom; height: 1; display: none; background: ansi_default; color: ansi_bright_cyan; }
+#render-pin.-on { display: block; }
 .variant-select { width: 22; }
 .variant-name { width: 24; }
 #preview, #error, #status { height: auto; }
@@ -231,6 +235,34 @@ class MenuAppBase(LoadingMixin, App):
         # self.get_driver_class()), so the Apple Terminal driver must come through the ctor.
         kwargs.setdefault('driver_class', get_driver_class())
         super().__init__(**kwargs)
+        self.render_job = None     # the running render Job (jobs.run_command), else None
+        self._pin_text = ''
+
+    # 0.8.10: the pinned bottom bar. The app owns the state so the bar survives leaving the
+    # render screen; every screen composes a #render-pin Static and syncs from here. The
+    # 0.5 s timer also catches screens PUSHED after the render started (they never saw a
+    # resume event), so no screen can show a silently-running render.
+    def pin_render(self, job, text):
+        self.render_job = job
+        self._pin_text = text
+        self._sync_pin()
+
+    def pin_update(self, text):
+        self._pin_text = text
+        self._sync_pin()
+
+    def pin_hide(self):
+        self.render_job = None
+        self._pin_text = ''
+        self._sync_pin()
+
+    def _sync_pin(self):
+        for scr in self.screen_stack:
+            pins = scr.query('#render-pin')
+            if pins:
+                w = pins.first()
+                w.update(self._pin_text)
+                w.set_class(bool(self._pin_text), '-on')
 
     def action_back(self):
         # only a SUBMENU goes back; on the main menu `b` does nothing (v0.4.x popped the main
@@ -240,7 +272,11 @@ class MenuAppBase(LoadingMixin, App):
             self.pop_screen()
 
     def action_quit_app(self):
-        self.exit()
+        # 0.8.10: a running render must not be quit away silently (user report)
+        if self.render_job:
+            self.push_screen(QuitConfirmScreen())
+        else:
+            self.exit()
 
 
 class ActionMenu(OptionList):
@@ -352,6 +388,7 @@ class SubmenuScreen(LoadingMixin, Screen):
             yield ActionMenu(self.ACTIONS + [self.trailing_action()], id='actions')
             yield from self.compose_after_actions()
             yield Static(self.hint_text(), classes='hint')
+        yield Static('', id='render-pin', classes='render-pin')
 
     def hint_text(self):
         """The key hint: a root-entry (launch) screen has nothing to go Back to."""
@@ -418,4 +455,41 @@ class SubmenuScreen(LoadingMixin, Screen):
             self.app.pop_screen()
 
     def action_quit_app(self):
-        self.app.exit()
+        if getattr(self.app, 'render_job', None):
+            self.app.push_screen(QuitConfirmScreen())
+        else:
+            self.app.exit()
+
+    def on_screen_resume(self):
+        self.app._sync_pin()   # 0.8.10: keep the pinned render bar truthful on every screen
+
+
+class QuitConfirmScreen(SubmenuScreen):
+    """0.8.10: quitting while a render runs asks first. 'Quit anyway' leaves the render
+    process running in its own session (jobs.run_command uses start_new_session), so the
+    render really does continue in the background; only 'cancel-quit' signals the whole
+    process group. Root screen — no Back to a menu behind it."""
+    TITLE = 'Quit while a render is still running?'
+    ACTIONS: ClassVar[list] = [('cancel-quit', 'Cancel the render and quit'),
+                               ('stay', 'Keep working (render continues)')]
+    root_entry = True
+
+    def compose_body(self):
+        yield Static('A render job is still running. Its progress stays pinned at the '
+                     'bottom of every screen until it finishes.', id='quit-note')
+
+    def trailing_action(self):
+        return ('quit-anyway', 'Quit anyway (render keeps running)')
+
+    def on_action(self, action_id):
+        if action_id == 'stay':
+            self.app.pop_screen()
+        elif action_id == 'cancel-quit':
+            job = getattr(self.app, 'render_job', None)
+            if job:
+                job.cancel()
+            self.app.pin_hide()
+            self.app.exit()
+        elif action_id == 'quit-anyway':
+            self.app.pin_hide()
+            self.app.exit()

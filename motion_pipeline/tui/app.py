@@ -44,6 +44,7 @@ class MenuScreen(Screen):
             with Vertical(classes='footer'):
                 yield Static('↑↓ move · Enter/click select · 0-8 step · q quit', classes='hint')
                 yield Static(f'motion-pipeline v{__version__}', classes='version')
+        yield Static('', id='render-pin', classes='render-pin')
 
     def subtitle(self):
         from .. import config
@@ -64,6 +65,7 @@ class MenuScreen(Screen):
     def on_screen_resume(self):
         self.query_one('#subtitle', Static).update(self.subtitle())
         self.refresh_gates()   # Task 5 (A5c): re-evaluate when returning from a submenu
+        self.app._sync_pin()
 
     def refresh_gates(self):
         """Enable/disable the graphics step and swap its label to say WHY when disabled."""
@@ -76,7 +78,7 @@ class MenuScreen(Screen):
 
     def on_action_menu_chosen(self, event):
         if event.action_id == 'quit':
-            self.app.exit()
+            self.app.action_quit_app()   # 0.8.10: asks first when a render is running
         else:
             self.app.push_screen(self.app.SCREENS[event.action_id]())
 
@@ -98,11 +100,11 @@ class _RenderScreenBase(SubmenuScreen):
     OUT_PLACEHOLDER = '<project>/renders/default'
 
     def compose_body(self):
-        from textual.widgets import Checkbox
+        from .fonts_screen import CheckRow
         yield Label('Output directory (drop a folder from Finder to paste its path)')
         yield PathInput(id='outdir', placeholder=self.OUT_PLACEHOLDER, accepts_dirs=True)
-        yield Checkbox('Also write one joined full-length master (doubles the disk space of the masters)',
-                       id='full-master')  # D2: opt-in, persisted per project
+        yield CheckRow('Also write one joined full-length master (doubles the disk space of the masters)',
+                       value=False, id='full-master')  # D2: opt-in, persisted per project
 
     def compose_after_actions(self):
         from textual.widgets import RichLog
@@ -123,10 +125,9 @@ class _RenderScreenBase(SubmenuScreen):
         pd = getattr(self.app, 'project_dir', None)
         if pd:
             try:
-                from textual.widgets import Checkbox
-
                 from .. import project as project_mod
-                self.query_one('#full-master', Checkbox).value = \
+                from .fonts_screen import CheckRow
+                self.query_one('#full-master', CheckRow).value = \
                     bool(project_mod.load(pd).get('full_master', False))
             except Exception:  # noqa: S110 — deliberate: an unreadable project.json falls back to defaults here
                 pass
@@ -148,13 +149,12 @@ class _RenderScreenBase(SubmenuScreen):
         if action_id == 'run':
             if self._job_running:
                 return  # one job at a time
-            from textual.widgets import Checkbox
-
             from .. import project as project_mod
+            from .fonts_screen import CheckRow
             pd = self.require_project()
             if os.path.isfile(os.path.join(pd, 'project.json')):
                 p = project_mod.load(pd)
-                p['full_master'] = bool(self.query_one('#full-master', Checkbox).value)  # D2 persist
+                p['full_master'] = bool(self.query_one('#full-master', CheckRow).value)  # D2 persist
                 project_mod.save(pd, p)
             cmd = self.command()
             if self.outdir():
@@ -167,6 +167,7 @@ class _RenderScreenBase(SubmenuScreen):
                                                  self.query_one('#status', Static)),
                                       on_finish=self.on_render_done)
             self.query_one('#status', Static).update('running…')
+            self.app.pin_render(self.worker, 'render running…')
         elif action_id == 'cancel':
             if self._job_running and getattr(self, 'worker', None):
                 self.worker.cancel()
@@ -174,6 +175,7 @@ class _RenderScreenBase(SubmenuScreen):
                 menu.set_enabled('run', True)
                 menu.set_enabled('cancel', False)
                 self.query_one('#status', Static).update('cancelled')
+                self.app.pin_hide()
         elif action_id == 'open':
             import subprocess
             subprocess.Popen(['open', self.open_target()])
@@ -248,6 +250,8 @@ class _RenderScreenBase(SubmenuScreen):
 
     def on_render_done(self, rc):
         from textual.widgets import RichLog
+        if self.app.render_job is getattr(self, 'worker', None):
+            self.app.pin_hide()    # 0.8.10: clear the pinned bar even on a popped screen
         if not self.query('#actions'):
             return                     # job-done on a removed screen (B2)
         self._job_running = False
@@ -331,10 +335,17 @@ class _RenderLog:
         from .. import render_cli
         self._log.write(line)
         parsed = render_cli.parse_frame_progress(line)
+        app = getattr(self._log, 'app', None)   # pin the progress on every screen (0.8.10)
+        pinned = app is not None and getattr(app, 'render_job', None)
         if parsed:
             done, total, scene, scenes = parsed
-            self._status.update(render_cli.render_status(done, total, scene, scenes,
-                                                         self._eta.update(done, total)))
+            text = render_cli.render_status(done, total, scene, scenes,
+                                            self._eta.update(done, total))
+            self._status.update(text)
+            if pinned:
+                app.pin_update(text)
+        elif pinned:
+            app.pin_update(line.rstrip()[:90])   # generate phase etc. — no frame lines yet
 
 
 class _ProgressLog:
@@ -700,7 +711,7 @@ class FirstRunScreen(SubmenuScreen):
 
     def on_action_menu_chosen(self, event):
         if event.action_id == 'quit':
-            self.app.exit()
+            self.app.action_quit_app()   # 0.8.10: asks first when a render is running
             return
         self._save()
 

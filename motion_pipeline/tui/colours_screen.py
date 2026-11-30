@@ -11,11 +11,12 @@ import os
 from typing import ClassVar
 
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Checkbox, Input, Label, Select, Static
+from textual.widgets import Input, Label, Select, Static
 
 from .. import project as project_mod
 from .. import scheme as scheme_mod
 from .base import ActionMenu, SubmenuScreen
+from .fonts_screen import CheckRow
 
 COLOUR_KEYS = scheme_mod.COLOUR_KEYS
 NEW_VARIANT = '__new__'
@@ -69,7 +70,7 @@ class ColoursScreen(SubmenuScreen):
                     yield Input(id=f'l-{key}', placeholder='L', classes='hsl',
                                 restrict='[0-9]*', max_length=3)
         with Horizontal(id='variant-bar'):
-            yield Checkbox('Multiple colour variants', id='multi')
+            yield CheckRow('Multiple colour variants', value=False, id='multi')
             yield Select([('default', 'default')], id='variant', value='default',
                          allow_blank=False, classes='variant-select')
             yield Input(id='variant-name', placeholder='new variant name', classes='variant-name')
@@ -88,7 +89,7 @@ class ColoursScreen(SubmenuScreen):
         pd = self.project_dir()
         variants = scheme_mod.list_variants(pd) if pd else ['default']
         multi = len(variants) > 1
-        self.query_one('#multi', Checkbox).value = multi
+        self.query_one('#multi', CheckRow).value = multi
         self._refresh_variant_options(variants, 'default')
         self._show_variant_bar(multi)
         self.query_one('#actions', ActionMenu).set_enabled('fix', False)
@@ -179,11 +180,11 @@ class ColoursScreen(SubmenuScreen):
         return {k: self.query_one(f'#{k}', Input).value.strip() for k in COLOUR_KEYS}
 
     # ---- events -----------------------------------------------------------------------
-    def on_checkbox_changed(self, event):
-        if event.checkbox.id == 'multi':
-            if not event.value:
+    def on_check_row_toggled(self, event):
+        if event.row.id == 'multi':
+            if not event.row.value:
                 self.query_one('#variant', Select).value = 'default'
-            self._show_variant_bar(event.value)
+            self._show_variant_bar(event.row.value)
 
     def on_select_changed(self, event):
         if event.select.id != 'variant':
@@ -297,7 +298,7 @@ class ColoursScreen(SubmenuScreen):
                 if warns:
                     err.update('\n'.join(warns))
             elif action_id in ('save', 'force'):
-                variant = self.current_variant() if self.query_one('#multi', Checkbox).value else 'default'
+                variant = self.current_variant() if self.query_one('#multi', CheckRow).value else 'default'
                 if variant == NEW_VARIANT:
                     variant = scheme_mod.check_variant_name(self.query_one('#variant-name', Input).value.strip())
                 if variant == 'default':
@@ -310,7 +311,7 @@ class ColoursScreen(SubmenuScreen):
                     msg = f'saved variant {variant!r} ({len(ov)} colour(s) differ from default)'
                 self._sync_project_variants(pd)
                 self._refresh_variant_options(scheme_mod.list_variants(pd), variant)
-                self._show_variant_bar(self.query_one('#multi', Checkbox).value)
+                self._show_variant_bar(self.query_one('#multi', CheckRow).value)
                 self.query_one('#preview', Static).update(msg)
         except ValueError as e:
             err.update(f'error: {e}')
