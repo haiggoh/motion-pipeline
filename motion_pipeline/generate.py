@@ -84,6 +84,8 @@ def place_text_block(lines, W, H, font_px, line_h, zones):
     candidates = [int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)]
     for y in candidates:
         block = (x, y, block_w, block_h)
+        if y + block_h > H:
+            continue  # the block must end inside the frame, not just avoid the zones
         if not any(_rects_intersect(block, z['rect']) for z in zones):
             return x, y
     # fall back: above the first zone
@@ -137,13 +139,16 @@ def page_spans(timing, pages, fps, tail=1.6):
 
 
 def _avoids_zones(lines, W, H, font_px, line_h, zones):
-    """True when some candidate y puts the text block inside 0.9*H and clear of the zones."""
+    """True when the block is at most 0.9*H tall and some candidate y keeps it inside the frame
+    (y + block height <= H) and clear of the zones."""
     x = int(W * 0.08)
     max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
     block_w = int(max_w * font_px * 0.52)
     if len(lines) * line_h > 0.9 * H:
         return False
     for y in (int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)):
+        if y + len(lines) * line_h > H:
+            continue  # a candidate whose block runs off the bottom of the frame does not fit
         if not any(_rects_intersect((x, y, block_w, len(lines) * line_h), z['rect']) for z in zones):
             return True
     return False
