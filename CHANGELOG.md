@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.11] — 2026-12-01 — in-app update notice
+
+- The menu checks GitHub's latest release **at most once a day** (cached in the config dir,
+  answered from cache without network; silent when offline) and shows
+  **`motion-pipeline X is available — run: brew update && brew upgrade motion-pipeline`**
+  when a newer version exists — so colleagues learn about upgrades without having to know
+  the tap-refresh rule.
+
 ## [0.8.10] — 2026-12-01 — pinned render progress on every screen; quit asks mid-render; [ ] checkboxes
 
 - **A running render stays visible**: the pinned bottom bar shows scene/frame/ETA and the
