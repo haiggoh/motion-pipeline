@@ -33,14 +33,15 @@ for t in "$TOOLS/render_scene.sh" "$TOOLS/check_chroma_steps.py" "$TOOLS/check_z
   ok "$(basename "$t") help/unknown-flag contract"
 done
 
-echo "== (n) render_info resume refusal: info without 'intermediate' -> exit 4 naming --fresh"
+echo "== (n) 0.8.13: resume refusal removed — render_info.py check is gone, render_scene.sh never exits 4 on stale info"
 tmp=$(mktemp -d)
 python3 - "$tmp" <<'PY' || true
 import json, sys
 json.dump({'rev': 'v', 'hf_arm': 'pinned', 'hf_version': '0.8.31'}, open(sys.argv[1] + '/render_info.json', 'w'))
 PY
 r=$(python3 "$TOOLS/render_info.py" check --dir "$tmp" --rev v --arm pinned --hf 0.8.31 --intermediate ffv1-bgr0 2>&1); rc=$?
-[ $rc = 4 ] && echo "$r" | grep -q -- '--fresh' && echo "$r" | grep -q intermediate && ok "old-info refusal (exit 4, --fresh, intermediate named)" || bad "resume refusal (rc=$rc): $r"
+[ $rc = 2 ] && echo "$r" | grep -q 'invalid choice' && ok "check subcommand gone (argparse exit 2, invalid choice)" || bad "check still accepted (rc=$rc): $r"
+grep -q 'render_info.py" check' "$TOOLS/render_scene.sh" && bad "render_scene.sh still calls the resume check" || ok "render_scene.sh no longer refuses on a stale render_info.json"
 rm -rf "$tmp"
 
 echo "== (o) render_scene.sh refuses unknown variant / missing src (exit 3), bad mode (exit 2)"

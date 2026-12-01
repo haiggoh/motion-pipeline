@@ -62,6 +62,9 @@ def test_resume_check_compares_against_the_hyperframes_that_will_render(tmp_path
     assert 'made differently' not in r.stderr, r.stderr[-500:]
 
 
-def test_resume_check_still_refuses_a_real_version_change(tmp_path):
+def test_version_change_no_longer_refuses_at_shell_level(tmp_path):
+    """0.8.13: the exit-4 resume refusal is deleted — a stored hf_version differing from the
+    toolchain no longer refuses in render_scene.sh ('made differently' moved one level up,
+    to render_cli + exports.py fingerprints)."""
     r = _render_scene(tmp_path, '9.9.9', stored='0.8.31')
-    assert r.returncode == 4 and 'made differently' in r.stderr, (r.returncode, r.stderr[-500:])
+    assert r.returncode != 4 and 'made differently' not in r.stderr, (r.returncode, r.stderr[-500:])

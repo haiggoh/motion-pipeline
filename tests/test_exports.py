@@ -132,3 +132,37 @@ def test_keep_both_bumps_existing_version(tmp_path):
     assert (new_dir, suf) == (os.path.join(d, 'renders', 'default_v4'), '_v4')
     assert os.path.isdir(os.path.join(d, 'renders', 'default_v1'))
     assert os.path.isdir(os.path.join(d, 'renders', 'default_v3'))
+
+
+# ---- Task 2b: test renders live under scratch/ and can be deleted safely ----
+
+def test_test_render_dirs_lists_non_empty_scratch_dirs(tmp_path):
+    d = make_project(tmp_path / 'p')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'12345')
+    os.makedirs(os.path.join(d, 'scratch', 'test-render', 'empty'))   # empty -> not listed
+    bg = os.path.join(d, 'scratch', 'bg-test')
+    os.makedirs(bg)
+    open(os.path.join(bg, 'x'), 'wb').write(b'12')
+    ai = os.path.join(d, 'scratch', 'ai-test')
+    os.makedirs(ai)
+    open(os.path.join(ai, 'y'), 'wb').write(b'1')
+    dirs = exports.test_render_dirs(d)
+    assert (tr, 5) in dirs and (bg, 2) in dirs and (ai, 1) in dirs, dirs
+    assert all('empty' not in p for p, _ in dirs)
+
+
+def test_delete_test_renders_refuses_symlink_escape(tmp_path):
+    d = make_project(tmp_path / 'p')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'x')
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    open(outside / 'keep.txt', 'w').write('keep')
+    os.symlink(str(outside), os.path.join(d, 'scratch', 'test-render', 'evil'))
+    removed = exports.delete_test_renders(d)
+    assert removed == [tr], removed
+    assert not os.path.exists(tr)
+    assert (outside / 'keep.txt').exists(), 'symlink target outside scratch/ must not be touched'
