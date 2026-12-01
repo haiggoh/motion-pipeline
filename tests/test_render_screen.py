@@ -212,6 +212,7 @@ async def test_changed_export_opens_overlay_with_labels(tmp_path):
         assert isinstance(app.screen, ExportChoiceScreen), type(app.screen)
         text = _overlay_text(app.screen)
         assert 'rendered before 0.8.13' in text and 'default_v1' in text, text
+        assert 're-link it in Premiere' in text, text   # the broken-NLE-links warning is shown
 
 
 @pytest.mark.asyncio

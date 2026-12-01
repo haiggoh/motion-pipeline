@@ -440,10 +440,11 @@ def _capture_calls(monkeypatch, write_info=False):
     return calls
 
 
-def _legacy_export(d, variant='default'):
+def _legacy_export(d, variant='default', with_masters=True):
     out = os.path.join(d, 'renders', variant)
     os.makedirs(out, exist_ok=True)
-    open(os.path.join(out, 'scene_00_a.mov'), 'wb').write(b'fake master')
+    if with_masters:
+        open(os.path.join(out, 'scene_00_a.mov'), 'wb').write(b'fake master')
     with open(os.path.join(out, 'render_info.json'), 'w') as f:
         json.dump({'rev': variant}, f)   # no fingerprint -> "made differently"
     return out
@@ -458,7 +459,7 @@ def test_render_info_check_subcommand_is_gone():
 
 def test_render_scene_suffix_validation(tmp_path):
     from motion_pipeline import generate
-    pd = make_project(tmp_path / 'p')
+    pd = make_project(tmp_path / 'pro ject')   # spaced path must survive --suffix through bash too
     generate.generate(pd)
     r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
                         '--variant', 'default', '--mode', 'test', '--out', str(tmp_path / 'o'),
@@ -543,3 +544,31 @@ def test_clean_test_renders_needs_yes(tmp_path, capsys):
     assert 'test-render' in capsys.readouterr().out
     r = render_cli.main(['--project', d, '--clean-test-renders', '--yes'])
     assert r == 0 and not os.path.exists(tr)
+
+
+def test_explicit_out_bypasses_versioning(tmp_path, monkeypatch, capsys):
+    """M1 finding: an explicit --out DIR is a custom target — no versioning, no prompt, even
+    when renders/default holds a changed export (Decision b)."""
+    d = make_project(tmp_path / 'p')
+    out = _legacy_export(d)
+    calls = _capture_calls(monkeypatch)
+    custom = str(tmp_path / 'custom-out')
+    rc = render_cli.render(d, 'full', out=custom, dry_run=True)
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == custom and cmd[cmd.index('--suffix') + 1] == ''
+    assert os.path.isdir(out) and not os.path.exists(os.path.join(d, 'renders', 'default_v1'))
+    assert 'made differently' not in capsys.readouterr().out
+
+
+def test_orphaned_info_no_masters_renders_into_same_dir(tmp_path, monkeypatch, capsys):
+    """M1 finding, Review Focus 3 end-to-end: render_info.json without masters -> no keep-both,
+    the render proceeds into renders/default with no suffix."""
+    d = make_project(tmp_path / 'p')
+    out = _legacy_export(d, with_masters=False)
+    calls = _capture_calls(monkeypatch)
+    rc = render_cli.render(d, 'full', dry_run=True)
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == out and cmd[cmd.index('--suffix') + 1] == ''
+    assert 'made differently' not in capsys.readouterr().out

@@ -166,3 +166,17 @@ def test_delete_test_renders_refuses_symlink_escape(tmp_path):
     assert removed == [tr], removed
     assert not os.path.exists(tr)
     assert (outside / 'keep.txt').exists(), 'symlink target outside scratch/ must not be touched'
+
+
+def test_delete_test_renders_refuses_symlinked_bg_test(tmp_path):
+    """bg-test/ai-test are listed WITHOUT an islink filter, so delete's own realpath guard is
+    the only thing between a symlinked bg-test and an outside dir (M1 finding)."""
+    d = make_project(tmp_path / 'p')
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    open(outside / 'keep.txt', 'w').write('keep')
+    os.makedirs(os.path.join(d, 'scratch'))
+    os.symlink(str(outside), os.path.join(d, 'scratch', 'bg-test'))
+    removed = exports.delete_test_renders(d)
+    assert removed == [], removed
+    assert (outside / 'keep.txt').exists(), 'symlinked bg-test must be refused by the realpath guard'
