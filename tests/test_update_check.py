@@ -163,6 +163,47 @@ async def test_menu_rechecks_on_resume_so_overnight_releases_are_seen(tmp_path, 
         assert not app.screen.query_one('#update-note').display
 
 
+async def test_update_check_never_stacks_workers(tmp_path, monkeypatch):
+    """Review finding 2026-12-01: Mount+Resume both fire on first show and every resume
+    spawns a worker — one fetch in flight at a time, no pileup."""
+    import threading
+
+    from motion_pipeline import __version__
+    from motion_pipeline import scheme as scheme_mod
+    from motion_pipeline import update_check as uc
+    from motion_pipeline.tui.app import MenuApp
+    cfg = tmp_path / 'cfg'
+    cfg.mkdir()
+    monkeypatch.setenv('MP_CONFIG_DIR', str(cfg))
+    scheme_mod.save_scheme(str(tmp_path / 'scheme.json'),
+                           {'name': 't', 'background_dark': '#0b1a4c', 'background_light': '#1251a6',
+                            'accent': '#ffb400', 'text': '#f5f7ff'})
+    calls = []
+    release = threading.Event()
+
+    def fake(**kw):
+        calls.append(1)
+        release.wait(10)   # stay in flight while we toggle screens
+        return 'v' + __version__
+
+    monkeypatch.setattr(uc, 'latest_release', fake)
+    app = MenuApp()
+    app.project_dir = str(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['menu']())
+        await pilot.pause()
+        app.push_screen(app.SCREENS['colours']())
+        await pilot.pause()
+        app.pop_screen()   # resume -> would spawn a second worker without the guard
+        await pilot.pause()
+        app.push_screen(app.SCREENS['colours']())
+        await pilot.pause()
+        app.pop_screen()
+        await pilot.pause()
+        assert len(calls) == 1, f'stacked workers: {len(calls)} fetches in flight'
+        release.set()
+
+
 async def test_menu_hides_the_notice_when_not_newer(tmp_path, monkeypatch):
     from motion_pipeline import __version__
     from motion_pipeline import update_check as uc

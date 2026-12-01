@@ -66,16 +66,24 @@ class MenuScreen(Screen):
 
     def _start_update_check(self):
         # 0.8.12: also on resume — an app left open overnight re-checks when the menu is
-        # shown again (the 1 h cache makes the no-op case a plain file read, no network)
+        # shown again (the 1 h cache makes the no-op case a plain file read, no network).
+        # One fetch in flight at a time: Mount+Resume both fire on first show, and rapid
+        # menu toggles must not stack workers (review finding 2026-12-01).
+        if getattr(self, '_update_check_running', False):
+            return
+        self._update_check_running = True
         self.run_worker(self._fetch_update(), thread=True, name='update-check', exclusive=False)
 
     async def _fetch_update(self):
-        """0.8.11: check GitHub's latest release (cached at most once a day) off the UI
-        thread; show the approved notice when it is newer than the running version."""
+        """0.8.11: check GitHub's latest release (cached) off the UI thread; show the
+        approved notice when it is newer than the running version."""
         import asyncio
 
         from .. import __version__, update_check
-        tag = await asyncio.to_thread(update_check.latest_release)
+        try:
+            tag = await asyncio.to_thread(update_check.latest_release)
+        finally:
+            self._update_check_running = False
         if tag and update_check.is_newer(tag, __version__):
             self._show_update_note(tag)   # async worker: already on the app's event loop
 
