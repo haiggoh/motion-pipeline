@@ -83,10 +83,10 @@ set -u
 # tests never run in the parallel gate — the pty skip was exactly that load symptom).
 pr=$("$PY" -m pytest "$ROOT/tests" -q -ra -n 12 -m 'not flaky' --deselect tests/test_sample_e2e.py::test_real_test_render_and_chroma_gate 2>&1); prc=$?
 echo "$pr" | tail -1 | sed 's/^/  /'
-[ "$prc" -eq 0 ] || bad "fast suite RED (pytest rc=$prc) — FAILED lines above"
+if [ "$prc" -ne 0 ]; then echo "$pr" | grep -E '^(FAILED|ERROR)' || true; bad "fast suite RED (pytest rc=$prc) — FAILED lines listed above"; fi
 prf=$("$PY" -m pytest "$ROOT/tests" -q -ra -m 'flaky' 2>&1); prfc=$?
 echo "$prf" | tail -1 | sed 's/^/  /'
-[ "$prfc" -eq 0 ] || bad "flaky shard RED (pytest rc=$prfc) — FAILED lines above"
+if [ "$prfc" -ne 0 ]; then echo "$prf" | grep -E '^(FAILED|ERROR)' || true; bad "flaky shard RED (pytest rc=$prfc) — FAILED lines listed above"; fi
 # only the two per-machine probes may skip; any other SKIPPED/XFAIL line fails the gate
 if { echo "$pr"; echo "$prf"; } | python3 "$TOOLS/check_unexpected_skips.py"; then ok "0 unexpected skips"; else bad "unexpected skip/xfail in fast suite (listed above)"; fi
 
