@@ -7,4 +7,7 @@
 set -euo pipefail
 top="$(git rev-parse --show-toplevel)"
 cd "$top"
+# 0.8.13: the hyperframes pin must be at npm latest before anything ships
+# (tools/check_hf_latest.py; MP_HF_PIN_HOLD names the one version being skipped)
+.venv/bin/python tools/check_hf_latest.py || exit 1
 .venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rs   # serial: PTY/process tests are load-fragile
