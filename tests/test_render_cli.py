@@ -242,18 +242,30 @@ async def test_background_test_real_render_shows_image_below_actions(tmp_path):
     async with app.run_test(size=(100, 40)) as pilot:
         app.push_screen(app.SCREENS['bgtest']()); await pilot.pause()
         from tui_probe import choose
-        await choose(pilot, app.screen, 'run')
+        scr = app.screen
+        await choose(pilot, scr, 'run')
         for _ in range(3600):                     # up to ~6 min (render window was too tight under gate load)
             await pilot.pause(0.1)
-            if 'exit' in str(app.screen.query_one('#status').render()):
+            # 0.8.13: after success a delete-test-renders modal may sit on top — poll the bgtest screen
+            if 'exit' in str(scr.query_one('#status').render()):
                 break
-        scr = app.screen
         log = '\n'.join(str(l) for l in scr.query_one('#log').lines)
         assert 'done (exit 0)' in str(scr.query_one('#status').render()), log[-1500:]
+        # 0.8.13: after a successful test render a delete-test-renders prompt sits on top —
+        # dismiss it (Keep) before probing what the user sees
+        from motion_pipeline.tui.app import TestRendersScreen
+        for _ in range(50):   # wait for the prompt to mount and compose its buttons
+            await pilot.pause(0.1)
+            if isinstance(app.screen, TestRendersScreen) and app.screen.query('Button'):
+                break
+        if isinstance(app.screen, TestRendersScreen):
+            keep = next(b for b in app.screen.query('Button') if str(b.label) == 'Keep')
+            keep.press()
+            await pilot.pause(0.4)
         img = scr.query_one('#image')
         assert img.region.height >= 5 and on_screen(app, img), img.region
         assert img.region.y > scr.query_one('#actions').region.y   # below the actions
-        assert os.path.isfile(os.path.join(pd, 'renders', 'default', '_test_frame.png'))
+        assert os.path.isfile(os.path.join(pd, 'scratch', 'test-render', 'default', '_test_frame.png'))
 
 
 def test_render_scene_stage_only_survives_spaced_project_path(tmp_path):
@@ -408,3 +420,126 @@ def test_ensure_toolchain_bins_downloads_into_cache(tmp_path, monkeypatch):
     assert any(b.endswith(os.path.join('node', f'v{render_cli.NODE_PIN}', 'bin')) for b in bins)
     ff_dir = [b for b in bins if 'ffmpeg' in b][0]  # noqa: RUF015
     assert os.access(os.path.join(ff_dir, 'ffmpeg'), os.X_OK)
+
+
+# ---- 0.8.13: versioned exports + test renders under scratch/ (plan …-0.8.13-export-versioning.md) ----
+
+def _capture_calls(monkeypatch, write_info=False):
+    calls = []
+
+    def fake_call(cmd, env=None, **kw):
+        calls.append(cmd)
+        if write_info:
+            out = cmd[cmd.index('--out') + 1]
+            os.makedirs(out, exist_ok=True)
+            with open(os.path.join(out, 'render_info.json'), 'w') as f:
+                json.dump({'rev': 'default'}, f)
+        return 0
+
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    return calls
+
+
+def _legacy_export(d, variant='default'):
+    out = os.path.join(d, 'renders', variant)
+    os.makedirs(out, exist_ok=True)
+    open(os.path.join(out, 'scene_00_a.mov'), 'wb').write(b'fake master')
+    with open(os.path.join(out, 'render_info.json'), 'w') as f:
+        json.dump({'rev': variant}, f)   # no fingerprint -> "made differently"
+    return out
+
+
+def test_render_info_check_subcommand_is_gone():
+    r = subprocess.run([PY, os.path.join(ROOT, 'tools', 'render_info.py'), 'check', '--dir', '/tmp',
+                        '--rev', 'v', '--arm', 'a', '--hf', '0', '--intermediate', 'x'],
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and 'invalid choice' in r.stderr, (r.returncode, r.stderr[-200:])
+
+
+def test_render_scene_suffix_validation(tmp_path):
+    from motion_pipeline import generate
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
+                        '--variant', 'default', '--mode', 'test', '--out', str(tmp_path / 'o'),
+                        '--suffix', '../x'], capture_output=True, text=True)
+    assert r.returncode == 2 and '--suffix' in r.stderr, (r.returncode, r.stderr[-200:])
+    # positive control: a valid suffix is ACCEPTED and lands in the dry-run plan
+    r2 = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
+                         '--variant', 'default', '--mode', 'test', '--out', str(tmp_path / 'o2'),
+                         '--suffix', '_v2', '--dry-run'], capture_output=True, text=True)
+    assert r2.returncode == 0 and '_v2.mov' in r2.stdout, (r2.returncode, r2.stdout[-300:])
+
+
+def test_render_keep_both_default_on_changed_export(tmp_path, monkeypatch, capsys):
+    d = make_project(tmp_path / 'p')
+    out = _legacy_export(d)
+    calls = _capture_calls(monkeypatch)
+    rc = render_cli.render(d, 'full', dry_run=True)
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == os.path.join(d, 'renders', 'default_v2'), cmd
+    assert cmd[cmd.index('--suffix') + 1] == '_v2', cmd
+    assert not os.path.exists(out) and os.path.isdir(os.path.join(d, 'renders', 'default_v1'))
+    assert 'made differently' in capsys.readouterr().out
+
+
+def test_render_overwrite_keeps_dir(tmp_path, monkeypatch):
+    d = make_project(tmp_path / 'p')
+    out = _legacy_export(d)
+    calls = _capture_calls(monkeypatch)
+    rc = render_cli.render(d, 'full', dry_run=True, on_existing='overwrite')
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == out, cmd
+    assert cmd[cmd.index('--suffix') + 1] == '', cmd
+    assert os.path.isdir(out) and not os.path.exists(os.path.join(d, 'renders', 'default_v1'))
+
+
+def test_render_unchanged_export_no_prompt(tmp_path, monkeypatch, capsys):
+    from motion_pipeline import exports
+    d = make_project(tmp_path / 'p')
+    render_cli.prepare_inputs(d)   # a real render prepares inputs before fingerprinting
+    out = _legacy_export(d)
+    info = json.load(open(os.path.join(out, 'render_info.json')))
+    info['fingerprint'] = exports.fingerprint(d)
+    json.dump(info, open(os.path.join(out, 'render_info.json'), 'w'))
+    calls = _capture_calls(monkeypatch)
+    rc = render_cli.render(d, 'full', dry_run=True)
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == out and cmd[cmd.index('--suffix') + 1] == ''
+    assert 'made differently' not in capsys.readouterr().out
+
+
+def test_render_writes_fingerprint_on_success(tmp_path, monkeypatch):
+    from motion_pipeline import exports
+    d = make_project(tmp_path / 'p')
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: (dict(os.environ), []))
+    _capture_calls(monkeypatch, write_info=True)
+    rc = render_cli.render(d, 'full')
+    assert rc == 0
+    info = json.load(open(os.path.join(d, 'renders', 'default', 'render_info.json')))
+    assert info['fingerprint'] == exports.fingerprint(d)
+
+
+def test_test_render_goes_to_scratch(tmp_path, monkeypatch):
+    d = make_project(tmp_path / 'p')
+    calls = _capture_calls(monkeypatch)
+    rc = render_cli.render(d, 'test', dry_run=True)
+    assert rc == 0
+    cmd = calls[-1]
+    assert cmd[cmd.index('--out') + 1] == os.path.join(d, 'scratch', 'test-render', 'default'), cmd
+    assert cmd[cmd.index('--suffix') + 1] == ''
+
+
+def test_clean_test_renders_needs_yes(tmp_path, capsys):
+    d = make_project(tmp_path / 'p')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'x')
+    r = render_cli.main(['--project', d, '--clean-test-renders'])
+    assert r == 0 and os.path.isdir(tr), 'without --yes: list prints, nothing deleted'
+    assert 'test-render' in capsys.readouterr().out
+    r = render_cli.main(['--project', d, '--clean-test-renders', '--yes'])
+    assert r == 0 and not os.path.exists(tr)

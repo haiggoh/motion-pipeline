@@ -7,9 +7,10 @@ in a Log — the menu stays responsive and jobs can be cancelled (G2).
 import os
 from typing import ClassVar
 
-from textual.containers import Vertical
-from textual.screen import Screen
-from textual.widgets import Label, Static
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Button, Label, Static
 
 from ..util import load_json
 from .ansi_image import render_ansi_image
@@ -28,6 +29,19 @@ STEPS = [
     ('graphics', 'Add motion graphics'),   # Task 23 / M5 — gated on fresh saved timings
     ('render', 'Render'),
 ]
+
+# 0.8.13 overlays (modelled on get-haiggoh's RunReportScreen): the screen below dims itself
+# while a ModalScreen is up (its ansi background is transparent); the box floats near the top.
+OVERLAY_CSS = """
+Screen.dimmed { text-style: dim; }
+Screen.dimmed * { color: ansi_bright_black; }
+ExportChoiceScreen, TestRendersScreen { background: transparent; align: center top; }
+#overlay-box { width: auto; max-width: 60; height: auto; border: round ansi_bright_black;
+               background: ansi_default; padding: 0 1; margin-top: 8; }
+#overlay-title { text-style: bold; }
+#overlay-buttons { height: auto; }
+#overlay-box Button { padding: 0; min-width: 0; }
+"""
 
 
 class MenuScreen(Screen):
@@ -177,25 +191,39 @@ class _RenderScreenBase(SubmenuScreen):
     def open_target(self):
         return self.outdir() or self.app.default_out()
 
+    def on_screen_suspend(self):
+        # a modal (export choice / delete prompt) owns the attention — dim this screen behind it
+        self.set_class(True, 'dimmed')
+
+    def on_screen_resume(self):
+        self.set_class(False, 'dimmed')
+
+    def _check_export_choice(self, cmd):
+        """Hook: return False when a modal was pushed and will start the job on dismiss."""
+        return True
+
+    def _start_job(self, cmd):
+        from textual.widgets import RichLog
+        menu = self.query_one('#actions', ActionMenu)
+        self._job_running = True
+        menu.set_enabled('run', False)
+        menu.set_enabled('cancel', True)
+        self.worker = run_command(self.app, cmd,
+                                  _RenderLog(self.query_one('#log', RichLog),
+                                             self.query_one('#status', Static)),
+                                  on_finish=self.on_render_done)
+        self.query_one('#status', Static).update('running…')
+        self.app.pin_render(self.worker, 'render running…')
+
     def on_action(self, action_id):
         from textual.widgets import RichLog
         menu = self.query_one('#actions', ActionMenu)
-        if action_id in ('run', 'fresh'):
+        if action_id == 'run':
             if self._job_running:
                 return  # one job at a time
             from .. import project as project_mod
             from .fonts_screen import CheckRow
             pd = self.require_project()
-            if action_id == 'fresh':
-                # exit-4 recovery: the resume check refuses while old masters/info exist —
-                # move the renders folder aside (never delete) and render from scratch
-                import time
-                renders = os.path.join(pd, 'renders')
-                if os.path.isdir(renders):
-                    aside = f'{renders}.old-{int(time.time())}'
-                    os.rename(renders, aside)
-                    self.query_one('#status', Static).update(
-                        f'moved old renders aside → {os.path.basename(aside)}; rendering fresh…')
             if os.path.isfile(os.path.join(pd, 'project.json')):
                 p = project_mod.load(pd)
                 p['full_master'] = bool(self.query_one('#full-master', CheckRow).value)  # D2 persist
@@ -203,15 +231,9 @@ class _RenderScreenBase(SubmenuScreen):
             cmd = self.command()
             if self.outdir():
                 cmd += ['--out', self.outdir()]
-            self._job_running = True
-            menu.set_enabled('run', False)
-            menu.set_enabled('cancel', True)
-            self.worker = run_command(self.app, cmd,
-                                      _RenderLog(self.query_one('#log', RichLog),
-                                                 self.query_one('#status', Static)),
-                                      on_finish=self.on_render_done)
-            self.query_one('#status', Static).update('running…')
-            self.app.pin_render(self.worker, 'render running…')
+            if not self._check_export_choice(cmd):
+                return
+            self._start_job(cmd)
         elif action_id == 'cancel':
             if self._job_running and getattr(self, 'worker', None):
                 self.worker.cancel()
@@ -313,8 +335,6 @@ class _RenderScreenBase(SubmenuScreen):
                         if x.startswith(('missing dependency', 'error', 'disk guard', 'no '))), '')
             self.query_one('#status', Static).update(
                 f'failed (exit {rc})' + (f' — {why}' if why else '') + ' — see the log below')
-            if rc == 4 and any(o.id == 'fresh' for o in menu.options):
-                menu.set_enabled('fresh', True)   # stale-resume refusal: offer Start fresh
             return
         self.query_one('#status', Static).update(f'done (exit {rc})')
         self.query_one('#actions', ActionMenu).set_enabled('open', True)
@@ -333,13 +353,36 @@ class BgTestScreen(_RenderScreenBase):
     def command(self):
         return self.app.test_render_cmd()
 
+    def test_out(self):
+        """0.8.13 Task 2b: test renders live under scratch/, never in renders/."""
+        return os.path.join(self.app.project_dir or '.', 'scratch', 'test-render', 'default')
+
+    def open_target(self):
+        return self.outdir() or self.test_out()
+
+    def _maybe_prompt_delete(self):
+        """Offer to delete scratch test renders after a test render and when leaving the screen."""
+        if getattr(self, '_delete_prompt_shown', False):
+            return
+        from .. import exports
+        pd = self.app.project_dir
+        if not pd or not exports.test_render_dirs(pd):
+            return
+        self._delete_prompt_shown = True
+        self.app.push_screen(TestRendersScreen(pd),
+                             callback=lambda _r: setattr(self, '_delete_prompt_shown', False))
+
+    def on_screen_suspend(self):
+        super().on_screen_suspend()
+        self._maybe_prompt_delete()
+
     def on_render_done(self, rc):
         import glob
         import subprocess
         if not self.query('#image'):
             return                     # job-done on a removed screen (B2)
         super().on_render_done(rc)
-        out = self.outdir() or self.app.default_out()
+        out = self.outdir() or self.test_out()
         # show the rendered test frame inside the terminal (Rich ANSI half-block image)
         # Task 15: masters are .mov — the old .mp4-only glob went stale; fixtures may use .mp4
         masters = sorted(glob.glob(os.path.join(out, 'scene_*.mov'))
@@ -355,6 +398,71 @@ class BgTestScreen(_RenderScreenBase):
                 top = self.query_one('#link', Static).region.bottom + 1
                 rows = max(5, h - top - 2)
                 img.update(render_ansi_image(png, max_w=max(20, w - 4), max_h=rows))
+        if rc == 0:
+            self._maybe_prompt_delete()
+
+
+class ExportChoiceScreen(ModalScreen):
+    """0.8.13: the export dir holds masters made differently — Overwrite / Keep both / Cancel.
+    Dismisses with 'overwrite' | 'keep-both' | None (escape = Cancel)."""
+    BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Cancel', show=False)]
+
+    def __init__(self, variant, version, labels):
+        super().__init__()
+        self.variant = variant
+        self.version = version
+        self.labels = list(labels)
+
+    def compose(self):
+        next_n = (self.version or 0) + 1
+        with Vertical(id='overlay-box'):
+            yield Static('Export already exists — made differently', id='overlay-title')
+            lines = '\n'.join(f'• {l}' for l in self.labels)
+            if self.version is None:
+                lines += (f'\nKeep both renames the old export to {self.variant}_v1 '
+                          '(re-link it in Premiere if already imported)')
+            yield Static(lines, id='overlay-text')
+            with Horizontal(id='overlay-buttons'):
+                yield Button('Overwrite', id='btn-overwrite')
+                yield Button(f'Keep both (→ {self.variant}_v{next_n})', id='btn-keep')
+                yield Button('Cancel', id='btn-cancel')
+
+    def on_button_pressed(self, event):
+        self.dismiss({'btn-overwrite': 'overwrite', 'btn-keep': 'keep-both'}.get(event.button.id))
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
+class TestRendersScreen(ModalScreen):
+    """0.8.13 Task 2b: after a test render, offer to delete the scratch test renders."""
+    BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Keep', show=False)]
+
+    def __init__(self, project_dir):
+        super().__init__()
+        self.project_dir = project_dir
+
+    def compose(self):
+        from .. import exports
+        dirs = exports.test_render_dirs(self.project_dir)
+        total = sum(s for _, s in dirs)
+        with Vertical(id='overlay-box'):
+            yield Static(f'Delete test renders ({total} bytes)?', id='overlay-title')
+            yield Static('\n'.join(d for d, _ in dirs), id='overlay-text')
+            with Horizontal(id='overlay-buttons'):
+                yield Button('Delete', id='btn-delete')
+                yield Button('Keep', id='btn-keep')
+
+    def on_button_pressed(self, event):
+        if event.button.id == 'btn-delete':
+            from .. import exports
+            exports.delete_test_renders(self.project_dir)
+            self.dismiss('deleted')
+        else:
+            self.dismiss('kept')
+
+    def action_cancel(self):
+        self.dismiss('kept')
 
 
 class _RenderLog:
@@ -694,16 +802,43 @@ class InputsScreen(SubmenuScreen):
 class RenderScreen(_RenderScreenBase):
     TITLE = 'Full render (all variants)'
     ACTIONS: ClassVar[list] = [('run', 'Render'), ('cancel', 'Cancel'), ('open', 'Open output in Finder'),
-               ('setup', 'Install render toolchain'), ('fresh', 'Start fresh (move old renders aside)'),
-               ('remux', 'Re-mux audio (no re-render)')]
+               ('setup', 'Install render toolchain'), ('remux', 'Re-mux audio (no re-render)')]
     OUT_PLACEHOLDER = '<project>/renders/<variant>'
 
     def command(self):
         return self.app.full_render_cmd()
 
+    def _check_export_choice(self, cmd):
+        """0.8.13: masters made differently -> ask Overwrite / Keep both before starting."""
+        from .. import exports
+        from .. import project as project_mod
+        pd = self.app.project_dir
+        try:
+            variants = project_mod.load(pd)['variants']
+        except Exception:
+            variants = ['default']
+        labels, version, variant = [], None, 'default'
+        for v in variants:
+            st = exports.state(pd, v)
+            if st.has_masters and st.changed:
+                variant, version = v, st.version
+                for l in st.changed:
+                    if l not in labels:
+                        labels.append(l)
+        if not labels:
+            return True
+        self._pending_cmd = list(cmd)
+        self.app.push_screen(ExportChoiceScreen(variant, version, labels),
+                             callback=self._on_export_choice)
+        return False
+
+    def _on_export_choice(self, choice):
+        if choice:
+            self._start_job(self._pending_cmd + ['--' + choice])
+
     def open_target(self):
         """Multiple variants render into <project>/renders/<variant>/ — open the renders ROOT;
-        a single variant opens its own folder."""
+        a single variant opens its own (latest _vN) folder."""
         if self.outdir():
             return self.outdir()
         pd = self.app.project_dir
@@ -715,7 +850,8 @@ class RenderScreen(_RenderScreenBase):
         renders = os.path.join(pd, 'renders')
         if len(variants) > 1:
             return renders
-        return os.path.join(renders, variants[0] if variants else 'default')
+        from .. import exports
+        return exports.latest(pd, variants[0] if variants else 'default')[0]
 
 
 class FirstRunScreen(SubmenuScreen):
@@ -780,6 +916,7 @@ class FirstRunScreen(SubmenuScreen):
 
 
 class MenuApp(MenuAppBase):
+    CSS = MenuAppBase.CSS + OVERLAY_CSS   # 0.8.13: dimmed screen + overlay boxes
     SCREENS: ClassVar[dict] = {}  # filled in on_mount to avoid import cycles
 
     def graphics_step_enabled(self):
@@ -850,7 +987,8 @@ class MenuApp(MenuAppBase):
         return list(self._full_cmd) if self._full_cmd else self._cli('full')
 
     def default_out(self):
-        return os.path.join(self.project_dir or '.', 'renders', 'default')
+        from .. import exports
+        return exports.latest(self.project_dir or '.', 'default')[0]
 
     def on_mount(self) -> None:
         from .. import config

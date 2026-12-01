@@ -48,7 +48,7 @@ def _tree_hash(project_dir: str, *subs: str, exclude=None) -> str:
             dirnames.sort()
             for fn in sorted(filenames):
                 rel = os.path.join(sub, os.path.relpath(os.path.join(dirpath, fn), base))
-                if exclude and exclude(os.path.basename(rel)):
+                if exclude and exclude(rel):
                     continue
                 seen = True
                 h.update(rel.encode('utf-8', 'surrogateescape'))
@@ -58,9 +58,14 @@ def _tree_hash(project_dir: str, *subs: str, exclude=None) -> str:
     return h.hexdigest() if seen else ''
 
 
-def _generated(basename: str) -> bool:
-    """src/ files the generator rewrites on every run: scene_*.html pages and scenes.json."""
-    return basename == 'scenes.json' or re.fullmatch(r'scene_\d+.*\.html', basename) is not None
+def _generated_src(rel: str) -> bool:
+    """src/ entries the generator rewrites on every run: scene pages, scenes.json,
+    element_ids.json, and the copied fonts/ + ai_graphics/ trees (those two are hashed
+    at the project root instead, so a generate never moves the fingerprint)."""
+    base = os.path.basename(rel)
+    return (base in ('scenes.json', 'element_ids.json')
+            or re.fullmatch(r'scene_\d+.*\.html', base) is not None
+            or rel.startswith(('src/fonts/', 'src/ai_graphics/')))
 
 
 def fingerprint(project_dir: str) -> dict:
@@ -83,9 +88,9 @@ def fingerprint(project_dir: str) -> dict:
     for name in ('transcript_model.json', 'timing.json', 'scheme.json'):
         path = os.path.join(project_dir, name)
         fp[f'file:{name}'] = _hash_file(path) if os.path.isfile(path) else ''
-    fp['tree:src'] = _tree_hash(project_dir, 'src', exclude=_generated)
-    fp['tree:fonts'] = _tree_hash(project_dir, 'fonts', 'src/fonts')
-    fp['tree:ai_graphics'] = _tree_hash(project_dir, 'ai_graphics', 'src/ai_graphics')
+    fp['tree:src'] = _tree_hash(project_dir, 'src', exclude=_generated_src)
+    fp['tree:fonts'] = _tree_hash(project_dir, 'fonts')
+    fp['tree:ai_graphics'] = _tree_hash(project_dir, 'ai_graphics')
     with open(os.path.join(PKG_ROOT, 'VERSION')) as f:
         fp['app_version'] = f.read().strip()
     fp['hyperframes'] = render_cli.hf_pin()
@@ -207,3 +212,47 @@ def _version_dir_contents(d, variant, suf):
         if isinstance(j.get('parts'), list):
             j['parts'] = [p + suf if isinstance(p, str) else p for p in j['parts']]
         _atomic_json(info, j)
+
+
+def _dir_size(path):
+    total = 0
+    for dirpath, _dirs, files in os.walk(path):
+        for fn in files:
+            total += os.path.getsize(os.path.join(dirpath, fn))
+    return total
+
+
+def test_render_dirs(project_dir):
+    """(dir, bytes) for every non-empty scratch/test-render/* plus scratch/bg-test and
+    scratch/ai-test — the only dirs the delete-test-renders protocol may remove (Task 2b)."""
+    out = []
+    scratch = os.path.join(project_dir, 'scratch')
+    tr = os.path.join(scratch, 'test-render')
+    if os.path.isdir(tr):
+        for name in sorted(os.listdir(tr)):
+            p = os.path.join(tr, name)
+            if os.path.isdir(p) and not os.path.islink(p):
+                s = _dir_size(p)
+                if s > 0:
+                    out.append((p, s))
+    for name in ('bg-test', 'ai-test'):
+        p = os.path.join(scratch, name)
+        if os.path.isdir(p):
+            s = _dir_size(p)
+            if s > 0:
+                out.append((p, s))
+    return out
+
+
+def delete_test_renders(project_dir):
+    """rmtree exactly the dirs test_render_dirs() returns; each is verified (realpath) to live
+    under <project>/scratch/ first — a symlink pointing outside is refused, not followed."""
+    import shutil
+    scratch = os.path.realpath(os.path.join(project_dir, 'scratch'))
+    removed = []
+    for d, _size in test_render_dirs(project_dir):
+        if not os.path.realpath(d).startswith(scratch + os.sep):
+            continue
+        shutil.rmtree(d)
+        removed.append(d)
+    return removed

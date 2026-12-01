@@ -172,16 +172,19 @@ async def test_refresh_picker_twice_does_not_raise_duplicate_ids(tmp_path):
             f'picker rows after double refresh: {[c.id for c in lv.children]}'
 
 
-async def test_exit4_offers_start_fresh_and_moves_renders_aside(tmp_path, monkeypatch):
-    """User report 2026-12-01: a render refused with exit 4 (stale resume) must offer a
-    'Start fresh' action that moves renders/ aside (never deletes) and re-runs."""
+async def test_no_start_fresh_but_changed_export_asks(tmp_path, monkeypatch):
+    """0.8.13: exit-4 / 'Start fresh' is retired — a changed export opens the Overwrite /
+    Keep-both overlay instead, no job starts before a choice, renders/ is never moved aside."""
     from projfix import make_project
+
+    from motion_pipeline.tui.app import ExportChoiceScreen
     cap = _install_fake_run_command(monkeypatch)
     pd = tmp_path / 'p'
     make_project(pd, 'p')
     out = pd / 'renders' / 'default'
     out.mkdir(parents=True)
     (out / 'scene_00_default-1.mov').write_bytes(b'x')
+    (out / 'render_info.json').write_text('{"rev": "default"}')   # no fingerprint -> changed
     app = MenuApp()
     app.project_dir = str(pd)
     async with app.run_test(size=(100, 30)) as pilot:
@@ -189,17 +192,9 @@ async def test_exit4_offers_start_fresh_and_moves_renders_aside(tmp_path, monkey
         await pilot.pause()
         scr = app.screen
         menu = scr.query_one('#actions')
-        assert menu.get_option('fresh').disabled, 'fresh enabled before any failure'
+        assert all(o.id != 'fresh' for o in menu.options), 'Start fresh must be retired'
         scr.run_action('run')
         await pilot.pause()
-        first_cmd = cap['cmd']
-        cap['on_finish'](4)   # stale-resume refusal
-        await pilot.pause()
-        assert not menu.get_option('fresh').disabled, 'exit 4 must offer Start fresh'
-        scr.run_action('fresh')
-        await pilot.pause()
-        assert not (pd / 'renders').exists(), 'renders/ must be moved aside'
-        aside = [d for d in os.listdir(pd) if d.startswith('renders.old-')]
-        assert len(aside) == 1 and (pd / aside[0] / 'default' / 'scene_00_default-1.mov').is_file(), \
-            f'old masters must survive in the aside folder, got: {aside}'
-        assert cap['cmd'] == first_cmd, 'fresh re-runs the same command'
+        assert isinstance(app.screen, ExportChoiceScreen), type(app.screen)
+        assert 'job' not in cap, 'no job may start before a choice'
+        assert (pd / 'renders').exists(), 'renders/ is never moved aside'
