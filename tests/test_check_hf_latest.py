@@ -64,3 +64,18 @@ def test_stale_hold_exits_1_naming_it(tmp_path):
 def test_help_exit_0_unknown_flag_exit_2():
     assert subprocess.run([sys.executable, SCRIPT, '--help']).returncode == 0
     assert subprocess.run([sys.executable, SCRIPT, '--bogus'], capture_output=True).returncode == 2
+
+
+def test_npm_missing_from_path_exits_1_unreachable(tmp_path):
+    """M3: npm absent from PATH (FileNotFoundError path), not just npm exiting non-zero."""
+    env = dict(os.environ, PATH='/usr/bin:/bin')
+    env.pop('MP_HF_PIN_HOLD', None)
+    r = subprocess.run([sys.executable, SCRIPT, '--lock', _lock(tmp_path, '0.10.6')],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 1 and 'unreachable' in r.stderr, (r.returncode, r.stderr[-200:])
+
+
+def test_preflight_wires_the_gate():
+    """M3: .rtc/pre-flight.sh actually invokes check_hf_latest.py (wiring pin)."""
+    text = open(os.path.join(ROOT, '.rtc', 'pre-flight.sh')).read()
+    assert 'check_hf_latest.py' in text
