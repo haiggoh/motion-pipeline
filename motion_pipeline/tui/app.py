@@ -62,6 +62,11 @@ class MenuScreen(Screen):
 
     def on_mount(self):
         self.refresh_gates()
+        self._start_update_check()
+
+    def _start_update_check(self):
+        # 0.8.12: also on resume — an app left open overnight re-checks when the menu is
+        # shown again (the 1 h cache makes the no-op case a plain file read, no network)
         self.run_worker(self._fetch_update(), thread=True, name='update-check', exclusive=False)
 
     async def _fetch_update(self):
@@ -84,6 +89,7 @@ class MenuScreen(Screen):
         self.query_one('#subtitle', Static).update(self.subtitle())
         self.refresh_gates()   # Task 5 (A5c): re-evaluate when returning from a submenu
         self.app._sync_pin()
+        self._start_update_check()   # 0.8.12: re-check on resume (cached -> no network)
 
     def refresh_gates(self):
         """Enable/disable the graphics step and swap its label to say WHY when disabled."""

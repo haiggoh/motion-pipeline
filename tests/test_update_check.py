@@ -5,6 +5,8 @@ import json
 import os
 import time
 
+import pytest
+
 from motion_pipeline import update_check
 
 
@@ -30,20 +32,39 @@ def test_fresh_cache_is_used_without_any_network_call(tmp_path, monkeypatch):
     assert update_check.latest_release(fetch=boom) == 'v9.9.9'
 
 
+def test_ttl_defaults_to_one_hour_and_env_overrides(monkeypatch):
+    """0.8.12: default TTL is 1 h; MP_UPDATE_CHECK_TTL (seconds) overrides it."""
+    monkeypatch.delenv('MP_UPDATE_CHECK_TTL', raising=False)
+    assert update_check.ttl_seconds() == 3600
+    monkeypatch.setenv('MP_UPDATE_CHECK_TTL', '60')
+    assert update_check.ttl_seconds() == 60
+
+
+def test_invalid_ttl_env_fails_loudly(monkeypatch):
+    """An env override that is SET but invalid must raise naming the var — never a silent default."""
+    for bad in ('abc', '0', '-5', '1.5'):
+        monkeypatch.setenv('MP_UPDATE_CHECK_TTL', bad)
+        with pytest.raises(ValueError, match='MP_UPDATE_CHECK_TTL'):
+            update_check.ttl_seconds()
+        with pytest.raises(ValueError, match='MP_UPDATE_CHECK_TTL'):
+            update_check.latest_release(fetch=lambda: 'v1.0.0')
+
+
 def test_cache_ttl_boundary(tmp_path, monkeypatch):
     """Inside the TTL -> cached, no fetch; one second past it -> fetch."""
     monkeypatch.setenv('MP_CONFIG_DIR', str(tmp_path))
+    monkeypatch.setenv('MP_UPDATE_CHECK_TTL', '60')
     p = os.path.join(str(tmp_path), 'update-check.json')
     now = 1_800_000_000.0
     with open(p, 'w', encoding='utf-8') as f:
-        json.dump({'ts': now - update_check.CACHE_TTL + 1, 'tag': 'v1.0.0'}, f)
+        json.dump({'ts': now - 60 + 1, 'tag': 'v1.0.0'}, f)
 
     def boom():
         raise AssertionError('fetched although inside the TTL')
 
     assert update_check.latest_release(now=now, fetch=boom) == 'v1.0.0'
     with open(p, 'w', encoding='utf-8') as f:
-        json.dump({'ts': now - update_check.CACHE_TTL - 1, 'tag': 'v1.0.0'}, f)
+        json.dump({'ts': now - 60 - 1, 'tag': 'v1.0.0'}, f)
     assert update_check.latest_release(now=now, fetch=lambda: 'v2.0.0') == 'v2.0.0'
 
 
@@ -99,6 +120,47 @@ async def test_menu_shows_the_notice_when_a_newer_release_exists(tmp_path, monke
         text = text_of(note)
         assert 'motion-pipeline 99.0.0 is available' in text, text
         assert 'brew update && brew upgrade motion-pipeline' in text, text
+
+
+async def test_menu_rechecks_on_resume_so_overnight_releases_are_seen(tmp_path, monkeypatch):
+    """0.8.12: returning to the menu re-runs the check (cache may have gone stale while the
+    app was open), so a release published overnight is noticed without an app restart."""
+    from motion_pipeline import __version__
+    from motion_pipeline import scheme as scheme_mod
+    from motion_pipeline import update_check as uc
+    from motion_pipeline.tui.app import MenuApp
+    cfg = tmp_path / 'cfg'
+    cfg.mkdir()
+    monkeypatch.setenv('MP_CONFIG_DIR', str(cfg))
+    scheme_mod.save_scheme(str(tmp_path / 'scheme.json'),
+                           {'name': 't', 'background_dark': '#0b1a4c', 'background_light': '#1251a6',
+                            'accent': '#ffb400', 'text': '#f5f7ff'})
+    calls = []
+
+    def fake(**kw):
+        calls.append(1)
+        return 'v' + __version__   # current version -> notice stays hidden
+
+    monkeypatch.setattr(uc, 'latest_release', fake)
+    app = MenuApp()
+    app.project_dir = str(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['menu']())
+        await pilot.pause()
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if calls:
+                break
+        assert calls, 'no check on mount'
+        app.push_screen(app.SCREENS['colours']())   # leave the menu
+        await pilot.pause()
+        app.pop_screen()                            # resume the menu
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if len(calls) >= 2:
+                break
+        assert len(calls) >= 2, 'no re-check when the menu is resumed'
+        assert not app.screen.query_one('#update-note').display
 
 
 async def test_menu_hides_the_notice_when_not_newer(tmp_path, monkeypatch):
