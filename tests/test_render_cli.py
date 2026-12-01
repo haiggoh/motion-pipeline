@@ -101,8 +101,8 @@ def test_test_render_first_section_only_and_real_project_untouched(tmp_path, cap
 
 @pytest.mark.slow
 def test_test_render_real_produces_a_master(tmp_path):
-    """A4(d): a real test render (toolchain present) writes scene_*.mov into the project's
-    renders dir. Skips when hyperframes is absent (same rule as the other render tests)."""
+    """A4(d): a real test render (toolchain present) writes scene_*.mov — 0.8.13 Task 2b: under
+    scratch/test-render/, never into renders/. Skips when hyperframes is absent."""
     import shutil
     if not (shutil.which('hyperframes') or os.environ.get('MP_HYPERFRAMES')):
         pytest.skip('hyperframes render toolchain not installed')
@@ -113,9 +113,9 @@ def test_test_render_real_produces_a_master(tmp_path):
             os.remove(p)
     rc = render_cli.render(d, 'test')
     assert rc == 0
-    masters = [f for f in os.listdir(os.path.join(d, 'renders', 'default'))
-               if f.startswith('scene_') and f.endswith('.mov')]
-    assert masters, os.listdir(os.path.join(d, 'renders', 'default'))
+    out = os.path.join(d, 'scratch', 'test-render', 'default')
+    masters = [f for f in os.listdir(out) if f.startswith('scene_') and f.endswith('.mov')]
+    assert masters, os.listdir(out)
 
 
 def test_setup_dry_run_runs_nothing(tmp_path, monkeypatch, capsys):
