@@ -73,18 +73,38 @@ def chrome_path():
     return os.path.join(chrome_root(), CHROME_SUBPATH)
 
 
+def _hf_version(base):
+    """The version of the hyperframes install under <base>/node_modules, or None."""
+    pj = os.path.join(base, 'node_modules', 'hyperframes', 'package.json')
+    try:
+        with open(pj) as f:
+            return json.load(f).get('version')
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def find_hyperframes():
     env = os.environ.get('MP_HYPERFRAMES')
     if env:
         if not os.access(env, os.X_OK):
             raise ValueError(f'MP_HYPERFRAMES is set but is not an executable: {env}')
         return env
+    pin = hf_pin()
+    stale = None
     for base in (PKG_ROOT, toolchain_dir()):
+        # 0.8.13: a candidate counts only at the pin — a stale cache must reinstall, not render
         p = os.path.join(base, 'node_modules', '.bin', 'hyperframes')
         if os.access(p, os.X_OK):
-            return p
+            found = _hf_version(base)
+            if found == pin:
+                return p
+            if stale is None:
+                stale = (found, base)
+    if stale:
+        raise Missing(f'hyperframes {stale[0]} in {stale[1]} ≠ pin {pin} — reinstalling '
+                      f'(motion-pipeline --setup-render)')
     raise Missing('hyperframes — run: motion-pipeline --setup-render  '
-                  f'(installs hyperframes@{hf_pin()} into {toolchain_dir()})')
+                  f'(installs hyperframes@{pin} into {toolchain_dir()})')
 
 
 def node_bin_dir():

@@ -5,6 +5,7 @@ auto-updater ran `npm install -g hyperframes@0.9.16` into fnm's node) shadowed t
 so any non-0.8.31 hyperframes refused the SECOND render. RED pre-fix."""
 import json
 import os
+import pytest
 import shutil
 import stat
 import subprocess
@@ -68,3 +69,44 @@ def test_version_change_no_longer_refuses_at_shell_level(tmp_path):
     to render_cli + exports.py fingerprints)."""
     r = _render_scene(tmp_path, '9.9.9', stored='0.8.31')
     assert r.returncode != 4 and 'made differently' not in r.stderr, (r.returncode, r.stderr[-500:])
+
+
+# ---- 0.8.13 Task 4: a toolchain cache counts only at the pinned version (Review Focus 5) ----
+
+def _toolchain(tmp_path, version):
+    tc = tmp_path / 'toolchain'
+    hf_dir = tc / 'node_modules' / 'hyperframes'
+    hf_dir.mkdir(parents=True)
+    (hf_dir / 'package.json').write_text(json.dumps({'name': 'hyperframes', 'version': version}))
+    bin_dir = tc / 'node_modules' / '.bin'
+    bin_dir.mkdir()
+    hf = bin_dir / 'hyperframes'
+    hf.write_text(f'#!/bin/sh\necho {version}\n')
+    hf.chmod(hf.stat().st_mode | stat.S_IEXEC)
+    return tc, hf
+
+
+def _isolate_toolchain(monkeypatch, tmp_path, tc):
+    monkeypatch.setenv('MP_TOOLCHAIN_DIR', str(tc))
+    monkeypatch.delenv('MP_HYPERFRAMES', raising=False)
+    pin = render_cli.hf_pin()
+    pkg = tmp_path / 'pkg'                       # fake package root: no dev node_modules,
+    (pkg / 'tools').mkdir(parents=True)           # but a versions.lock.json so hf_pin() works
+    (pkg / 'tools' / 'versions.lock.json').write_text(json.dumps({'hyperframes': pin}))
+    monkeypatch.setattr(render_cli, 'PKG_ROOT', str(pkg))
+
+
+def test_toolchain_at_pin_is_used(tmp_path, monkeypatch):
+    tc, hf = _toolchain(tmp_path, render_cli.hf_pin())
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    assert render_cli.find_hyperframes() == str(hf)
+
+
+def test_stale_toolchain_version_triggers_reinstall(tmp_path, monkeypatch):
+    """A cache whose hyperframes != the pin is NOT a candidate: Missing names found and pin,
+    so preflight_or_setup() reinstalls instead of rendering on the stale version."""
+    tc, _hf = _toolchain(tmp_path, '0.8.31')
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    with pytest.raises(render_cli.Missing) as ei:
+        render_cli.find_hyperframes()
+    assert '0.8.31' in str(ei.value) and render_cli.hf_pin() in str(ei.value), str(ei.value)
