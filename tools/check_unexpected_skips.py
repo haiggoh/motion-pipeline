@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_unexpected_skips.py — classify `pytest -q -rs` output read from stdin.
+"""check_unexpected_skips.py — classify `pytest -q -ra` output read from stdin.
 
 Prints every SKIPPED/XFAIL summary line whose reason is NOT one of the EXPECTED per-machine
 probes below, and exits 1 if any such line exists, 0 otherwise. tools/test_portability.sh
@@ -8,7 +8,7 @@ reason fails the gate, while the two optional per-machine probes may skip: their
 from MP_TAP_FORMULA / MP_PG_DRAWSVG, supplied per machine and never hardcoded.
 
 Usage:
-  pytest tests -q -rs ... | python3 tools/check_unexpected_skips.py   (exit 1 = unexpected skip)
+  pytest tests -q -ra ... | python3 tools/check_unexpected_skips.py   (exit 1 = unexpected skip)
   python3 tools/check_unexpected_skips.py --help                      this text, exit 0
   any other argument -> usage on stderr, exit 2
 """

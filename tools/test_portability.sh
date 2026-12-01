@@ -76,11 +76,19 @@ source "$TOOLS/env.sh"
 env_rc=$?
 set -u
 [ $env_rc = 0 ] || bad "tools/env.sh not provisioned on this machine (its message above names what is missing)"
-pr=$("$PY" -m pytest "$ROOT/tests" -q -rs -n 12 --deselect tests/test_sample_e2e.py::test_real_test_render_and_chroma_gate 2>&1)
+# 2026-12-01 gate fix: the old `grep -qE '[0-9]+ passed'` judged green even when pytest's own
+# rc was nonzero ("1 failed, 568 passed" contains "passed"), and -rs replaced the default -rf
+# so failure names were never printed. Now: pytest's rc is authoritative, -ra names failures
+# AND skips, and the flaky shard runs serially like .rtc/pre-flight.sh (pyproject: flaky
+# tests never run in the parallel gate — the pty skip was exactly that load symptom).
+pr=$("$PY" -m pytest "$ROOT/tests" -q -ra -n 12 -m 'not flaky' --deselect tests/test_sample_e2e.py::test_real_test_render_and_chroma_gate 2>&1); prc=$?
 echo "$pr" | tail -1 | sed 's/^/  /'
-echo "$pr" | grep -qE '[0-9]+ passed' || bad "pytest fast suite not green"
+[ "$prc" -eq 0 ] || bad "fast suite RED (pytest rc=$prc) — FAILED lines above"
+prf=$("$PY" -m pytest "$ROOT/tests" -q -ra -m 'flaky' 2>&1); prfc=$?
+echo "$prf" | tail -1 | sed 's/^/  /'
+[ "$prfc" -eq 0 ] || bad "flaky shard RED (pytest rc=$prfc) — FAILED lines above"
 # only the two per-machine probes may skip; any other SKIPPED/XFAIL line fails the gate
-if echo "$pr" | python3 "$TOOLS/check_unexpected_skips.py"; then ok "0 unexpected skips"; else bad "unexpected skip/xfail in fast suite (listed above)"; fi
+if { echo "$pr"; echo "$prf"; } | python3 "$TOOLS/check_unexpected_skips.py"; then ok "0 unexpected skips"; else bad "unexpected skip/xfail in fast suite (listed above)"; fi
 
 echo "== (r) README structure (approved direction): CI inputs + VO timing lead, 10-bit section, output options, free-agents link"
 rmiss=0
