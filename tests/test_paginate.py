@@ -406,3 +406,19 @@ def test_ai_layer_accepts_chapter_and_page_names(tmp_path):
         json.dump(manifest('nope'), f)
     with pytest.raises(ValueError, match='unknown section'):
         ai_layer.load_manifest(d, words, extra_names=['default 2'])
+
+
+def test_text_block_never_runs_off_the_bottom_of_the_frame(tmp_path):
+    """RED on 0.8.12: _avoids_zones/place_text_block only checked the 0.9*H height cap and the
+    zones, never y + block height <= H. With no zones a 7-line chapter at the 90 px base font
+    (block 7*112 = 784 px) was accepted at y = 0.55*H = 594 and ended at 1378 px, so the last
+    lines were never on screen and pagination never triggered. Every line of every page must
+    now end inside the frame."""
+    d, tr, timing = mk(tmp_path / 'p', '# S\n' + 'wort ' * 45 + '\n')
+    generate.generate(d)
+    for s in scenes_json(d):
+        html = open(os.path.join(d, 'src', s['file'])).read()
+        rows = re.findall(r'class="line"[^>]*top:(\d+)px;font-size:(\d+)px', html)
+        assert rows, s
+        for top, fs in rows:
+            assert int(top) + int(int(fs) * 1.25) <= 1080, (s['name'], top, fs)
