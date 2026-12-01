@@ -579,8 +579,8 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
     return rc
 
 
-def _write_sequence(project_dir, p, vout, variant):
-    """Write <variant>_sequence.xml (FCP 7 XML) next to timeline.json (Task 15c)."""
+def _write_sequence(project_dir, p, vout, variant, suffix=''):
+    """Write <variant><suffix>_sequence.xml (FCP 7 XML) next to timeline.json (Task 15c)."""
     from . import premiere_xml
     tl_path = os.path.join(vout, 'timeline.json')
     if not os.path.isfile(tl_path):
@@ -588,8 +588,8 @@ def _write_sequence(project_dir, p, vout, variant):
     scenes = load_json(tl_path)
     for s in scenes:
         s['file'] = os.path.join(vout, s['file'])  # absolute paths (Premiere relinks if moved)
-    full = os.path.join(vout, f'{variant}_full.mov')
-    premiere_xml.write_sequence(os.path.join(vout, f'{variant}_sequence.xml'),
+    full = os.path.join(vout, f'{variant}{suffix}_full.mov')
+    premiere_xml.write_sequence(os.path.join(vout, f'{variant}{suffix}_sequence.xml'),
                                 f"{p['name']} – {variant}", scenes, p['fps'],
                                 p['resolution'][0], p['resolution'][1],
                                 full_master=full if (p.get('full_master') and os.path.isfile(full))
