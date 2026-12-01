@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.12] — 2026-12-01 — update notice checks hourly and re-checks on menu resume
+
+- The update-notice cache TTL is now **1 hour** (was 24 h), and the menu **re-checks when
+  resumed**, so a release published overnight is noticed on the next menu view even if the
+  app was left open. The check is still off the UI thread, cached (a fresh cache = a file
+  read, no network), and silent when offline. `MP_UPDATE_CHECK_TTL=<seconds>` overrides the
+  TTL per machine; an invalid value raises an error naming the variable.
+
 ## [0.8.11] — 2026-12-01 — in-app update notice
 
 - The menu checks GitHub's latest release **at most once a day** (cached in the config dir,
