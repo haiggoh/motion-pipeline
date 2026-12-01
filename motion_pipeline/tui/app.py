@@ -39,6 +39,7 @@ class MenuScreen(Screen):
         with Vertical(classes='panel'):
             yield Static('motion-pipeline — Project Menu', classes='title')
             yield Static(self.subtitle(), classes='subtitle', id='subtitle')
+            yield Static('', id='update-note', classes='update-note')   # 0.8.11: update notice
             menu = ActionMenu(STEPS + [('quit', 'Quit')], spaced=True, first_number=0, nav_gap=0, id='actions')  # Quit is not a nav row
             yield menu
             with Vertical(classes='footer'):
@@ -61,6 +62,23 @@ class MenuScreen(Screen):
 
     def on_mount(self):
         self.refresh_gates()
+        self.run_worker(self._fetch_update(), thread=True, name='update-check', exclusive=False)
+
+    async def _fetch_update(self):
+        """0.8.11: check GitHub's latest release (cached at most once a day) off the UI
+        thread; show the approved notice when it is newer than the running version."""
+        import asyncio
+
+        from .. import __version__, update_check
+        tag = await asyncio.to_thread(update_check.latest_release)
+        if tag and update_check.is_newer(tag, __version__):
+            self._show_update_note(tag)   # async worker: already on the app's event loop
+
+    def _show_update_note(self, tag):
+        note = self.query_one('#update-note', Static)
+        note.update(f'motion-pipeline {str(tag).lstrip("v")} is available — '
+                    'run: brew update && brew upgrade motion-pipeline')
+        note.display = True
 
     def on_screen_resume(self):
         self.query_one('#subtitle', Static).update(self.subtitle())

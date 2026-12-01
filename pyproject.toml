@@ -37,8 +37,9 @@ markers = [
 "motion_pipeline/tui/**" = ["BLE001"]
 # boundary guards that deliberately catch Exception (probes must not crash; menu must not die):
 # align.py (probe fallback), playbook.py (parse fallback), projects_list.py, render_cli.py (node probe),
-# free_agents.py
+# free_agents.py, update_check.py (offline update check is silent by design)
 "motion_pipeline/align.py" = ["BLE001"]
+"motion_pipeline/update_check.py" = ["BLE001"]
 "motion_pipeline/playbook.py" = ["BLE001"]
 "motion_pipeline/projects_list.py" = ["BLE001"]
 "motion_pipeline/render_cli.py" = ["BLE001"]

@@ -121,6 +121,8 @@ Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
    "progress bar should stay pinned at the bottom persistently until finished") */
 #render-pin { dock: bottom; height: 1; display: none; background: ansi_default; color: ansi_bright_cyan; }
 #render-pin.-on { display: block; }
+/* 0.8.11: update notice under the menu subtitle, hidden unless a newer release exists */
+#update-note { display: none; color: ansi_bright_yellow; }
 .variant-select { width: 22; }
 .variant-name { width: 24; }
 #preview, #error, #status { height: auto; }
