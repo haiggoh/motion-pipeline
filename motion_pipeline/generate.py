@@ -344,7 +344,7 @@ def generate(project_path, variant='default', max_seconds=None):
         tj = json.dumps({w['id']: rel[w['id']] for w in words})  # scene-relative (Task 12)
         duration = end - start
         # D1': chapter/topic-anchored graphics render on every page of the chapter
-        mine = [g for g in ai if g['section'] in (sec_name, chapter, topic)]
+        mine = [g for g in ai if g.get('all_sections') or g['section'] in (sec_name, chapter, topic)]
         ai_html = ''.join(
             f'<div class="ai-graphic ai-{g["layer"]}" data-ai-id="{g["id"]}" data-anchor="{g["element"]}">'
             + (read_text(os.path.join(project_path, ai_layer.DIR, g['file']))

@@ -300,6 +300,17 @@ def test_no_start_fresh_action():
     assert all(a != 'fresh' for a, _ in RenderScreen.ACTIONS)
 
 
+async def _button(pilot, screen, label, timeout=10.0):
+    """0.8.15: wait for the modal's button to MOUNT — under load (load average ~10) the screen is
+    already pushed while its buttons are not composed yet, and next(...) raised StopIteration."""
+    for _ in range(int(timeout / 0.05)):
+        hit = [b for b in screen.query('Button') if str(b.label) == label]
+        if hit:
+            return hit[0]
+        await pilot.pause(0.05)
+    raise AssertionError(f'no {label!r} button on {type(screen).__name__} after {timeout}s')
+
+
 @pytest.mark.asyncio
 async def test_delete_prompt_after_test_render(tmp_path):
     from motion_pipeline.tui.app import TestRendersScreen
@@ -320,7 +331,7 @@ async def test_delete_prompt_after_test_render(tmp_path):
         assert isinstance(app.screen, TestRendersScreen), type(app.screen)
         text = _overlay_text(app.screen)
         assert '100' in text, text   # the size is shown
-        delete = next(b for b in app.screen.query('Button') if str(b.label) == 'Delete')
+        delete = await _button(pilot, app.screen, 'Delete')
         delete.press()
         await pilot.pause(0.4)
         assert not os.path.exists(tr), 'Delete removes the listed test-render dirs'
@@ -344,7 +355,7 @@ async def test_keep_leaves_test_renders(tmp_path):
             if isinstance(app.screen, TestRendersScreen):
                 break
         assert isinstance(app.screen, TestRendersScreen)
-        keep = next(b for b in app.screen.query('Button') if str(b.label) == 'Keep')
+        keep = await _button(pilot, app.screen, 'Keep')
         keep.press()
         await pilot.pause(0.4)
         assert os.path.isdir(tr), 'Keep leaves the test renders in place'

@@ -38,6 +38,13 @@ def load_manifest(project_dir, words, extra_names=None):
     path = os.path.join(project_dir, MANIFEST)
     if not os.path.isfile(path):
         return []
+    # 0.8.15: read here — the one function every caller passes through — not passed by each of
+    # them: former [tag] token ids, from the model written next to the manifest every render
+    tag_words = {}
+    mp = os.path.join(project_dir, 'transcript_model.json')
+    if os.path.isfile(mp):
+        with open(mp) as f:
+            tag_words = json.load(f).get('tag_words') or {}
     with open(path) as f:
         try:
             m = json.load(f)
@@ -103,12 +110,21 @@ def load_manifest(project_dir, words, extra_names=None):
         anchor = g.get('anchor')
         if not isinstance(anchor, dict) or len(anchor) != 1 or set(anchor) - {'word', 'section'}:
             raise ValueError(f'{where}: anchor must have exactly one of "word" or "section"')
-        if 'word' in anchor:
+        if 'word' in anchor and anchor['word'] in tag_words:
+            # 0.8.15: the id was a [tag] token before tags became sections — the anchor means
+            # the start of that tag's section (AI-owned files are never rewritten by the app)
+            section = tag_words[anchor['word']]
+            element = f'card-{section}'
+        elif 'word' in anchor:
             if anchor['word'] not in word_section:
                 raise ValueError(f'{where}: unknown word id {anchor["word"]!r}')
             section, element = word_section[anchor['word']], f'el-{anchor["word"]}'
         else:
-            if anchor['section'] not in sections:
+            # 0.8.15: before [lyric tags] became sections, a heading-less transcript had ONE
+            # section 'default' (= the whole transcript). Anchors to it live in AI-owned files the
+            # app never rewrites — so the name stays valid and covers every scene.
+            legacy_all = anchor['section'] == 'default' and 'default' not in sections
+            if anchor['section'] not in sections and not legacy_all:
                 raise ValueError(f'{where}: unknown section {anchor["section"]!r}')
             section, element = anchor['section'], f'card-{anchor["section"]}'
         layer = g.get('layer', 'above')
@@ -144,7 +160,9 @@ def load_manifest(project_dir, words, extra_names=None):
                 raise ValueError(f'{cwhere}: gain_db must be -60..12, got {gd!r}')
             cues.append({'file': cf, 'offset': float(off), 'gain_db': float(gd)})
         entry = {'id': gid, 'section': section, 'element': element,
-                 'anchor': anchor, 'layer': layer, 'sfx': cues}
+                 'anchor': anchor, 'layer': layer, 'sfx': cues,
+                 'all_sections': 'section' in anchor and anchor['section'] == 'default'
+                                 and 'default' not in sections}
         if fname is not None:
             entry['file'] = fname
         else:

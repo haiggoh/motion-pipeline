@@ -27,6 +27,8 @@ def parse(text):
     pos = 0
     first_heading_line = None
     seen = {}
+    nid = 0   # word id counter — NOT len(words): see the tag branch
+    tag_words = {}
     for lineno, line in enumerate(text.splitlines(), 1):
         m = SECTION_RE.match(line)
         if m:
@@ -50,15 +52,21 @@ def parse(text):
                 first_heading_line = lineno
             seen[section] = lineno
             sections.append({'name': section, 'char_start': pos, 'line': lineno, 'raw': line})
+            # the tag's tokens were words before 0.8.15: keep consuming their ids, so every
+            # later word keeps its id and AI-owned anchors (manifest word ids) never move
+            for k in range(len(WORD_RE.findall(line))):
+                tag_words[f'w{nid + k}'] = section   # an anchor on a former tag token = this section
+            nid += len(WORD_RE.findall(line))
             pos += len(line) + 1
             continue
         for wm in WORD_RE.finditer(line):
             if wm.group(1) is not None:
-                words.append({'id': f'w{len(words)}', 'text': wm.group(1),
+                words.append({'id': f'w{nid}', 'text': wm.group(1),
                               'section': section, 'emphasized': True, 'line': lineno})
             else:
-                words.append({'id': f'w{len(words)}', 'text': wm.group(2),
+                words.append({'id': f'w{nid}', 'text': wm.group(2),
                               'section': section, 'emphasized': False, 'line': lineno})
+            nid += 1
         pos += len(line) + 1
     # malformed markup check: any leftover '*' that is not part of a *word* pair
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -76,7 +84,10 @@ def parse(text):
         sections.append({'name': 'default', 'char_start': 0})
     if not words:
         raise ValueError('transcript has no words')
-    return {'sections': sections, 'words': words}
+    model: dict = {'sections': sections, 'words': words}
+    if tag_words:
+        model['tag_words'] = tag_words   # only when present: tag-free models stay byte-identical
+    return model
 
 
 def serialize(model):
