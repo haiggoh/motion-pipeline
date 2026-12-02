@@ -58,6 +58,20 @@ if sys.argv[2] not in p.get('variants', []):
     sys.exit(1)
 PY
 
+# 0.8.14 master quality (project.json master_qpmax, render_cli.MASTER_QUALITY): one source for the
+# allowed set; a value outside it (e.g. a hand-edited 20, which brings banding back) refuses
+QPMAX=$("$PY" - "$PROJECT/project.json" "$ROOT" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from motion_pipeline.render_cli import MASTER_QUALITY, MASTER_QUALITY_DEFAULT
+q = json.load(open(sys.argv[1])).get('master_qpmax', MASTER_QUALITY_DEFAULT)
+ok = [v for v, _ in MASTER_QUALITY]
+if q not in ok:
+    sys.exit(f"master_qpmax {q} not allowed (allowed: {', '.join(map(str, ok))}) — lower quality brings chroma banding back")
+print(q)
+PY
+) || exit 2
+
 OUT="${OUT:-$PROJECT/renders/$VARIANT}"   # --out DIR: custom render output directory
 [ $DRY = 1 ] || mkdir -p "$OUT"   # 0.8.4: --dry-run prints the plan only — no filesystem changes
 
@@ -246,12 +260,12 @@ for scene in "${SCENES[@]}"; do
     *) s="${FRAMES%-*}"; e="${FRAMES#*-}"; trimvf="trim=start_frame=$s:end_frame=$((e + 1)),setpts=PTS-STARTPTS," ;;
   esac
   # Task 15: the video-only encode is TEMPORARY ($work) — it is muxed into the .mov and deleted
-  # 0.8.14 qpmax=16: on easy content the 49M ABR undershot (1.3 MB/s) and flattened steep chroma
+  # 0.8.14 qpmax (default 18): on easy content the 49M ABR undershot (1.3 MB/s) and flattened steep chroma
   # gradients inside 8x8 blocks (gate 2.37 vs 1.0 lossless); the cap keeps the lossless value
   ffmpeg -v error -y -i "$work/raw.mkv" \
     -vf "${trimvf}scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le" \
     -an -c:v libx264 -preset veryfast -tune grain -profile:v high422 -pix_fmt yuv422p10le \
-    -b:v 49M -maxrate 60M -bufsize 60M -x264-params qpmax=16 \
+    -b:v 49M -maxrate 60M -bufsize 60M -x264-params "qpmax=$QPMAX" \
     -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
     -metadata title="$name" "$work/video.mp4" || exit 1
   # Task 15: mux VO+SFX into the scene master .mov (video stream copied bit-exact, E9)

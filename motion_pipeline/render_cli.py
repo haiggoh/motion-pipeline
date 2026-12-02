@@ -232,6 +232,13 @@ def preflight_or_setup():
         return preflight()
 
 
+# 0.8.14 master encode quality (project.json 'master_qpmax'): x264 quantiser ceiling. Labels =
+# measured bitrate on a 1080p60 scene rounded UP to the next 0/5 (122 / 157 / 200 Mbit/s); 20 and
+# above are not offered — 20 measured 1.93 against the 2.0 chroma gate, 0.8.13's uncapped 2.37
+MASTER_QUALITY = [(18, 'Balanced · ~125 Mbit/s'), (16, 'High · ~160 Mbit/s'),
+                  (14, 'Highest · ~200 Mbit/s')]
+MASTER_QUALITY_DEFAULT = 18
+
 PROGRESS_STAGES = ('transcript', 'decode', 'align', 'snap', 'generate')
 _PROGRESS_RE = re.compile(r'^progress: (\d+)/(\d+) (\w+)$')
 

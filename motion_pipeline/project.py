@@ -27,7 +27,8 @@ REQUIRED_KEYS = ('name', 'aspect', 'resolution', 'fps', 'variants')
 # every key the menu owns in project.json. Anything else is refused by validate(): AI
 # additions belong in ai_graphics/ (ai_layer.py), never in the menu's files (0.5.0 Task 4d).
 OWNED_KEYS = REQUIRED_KEYS + ('zones', 'fonts', 'transcript', 'vo', 'graphics', 'wpm', 'language',
-                             'aligner', 'full_master', 'text_style')
+                             'aligner', 'full_master', 'text_style',
+                             'master_qpmax')   # 0.8.14: render-screen master quality
 AGENTS_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'project_AGENTS.md')
 
 

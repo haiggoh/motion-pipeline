@@ -159,6 +159,12 @@ class _RenderScreenBase(SubmenuScreen):
         yield PathInput(id='outdir', placeholder=self.OUT_PLACEHOLDER, accepts_dirs=True)
         yield CheckRow('Also write one joined full-length master (doubles the disk space of the masters)',
                        value=False, id='full-master')  # D2: opt-in, persisted per project
+        from textual.widgets import Select
+
+        from .. import render_cli
+        yield Label('Master quality')
+        yield Select([(label, q) for q, label in render_cli.MASTER_QUALITY], id='master-quality',
+                     value=render_cli.MASTER_QUALITY_DEFAULT, allow_blank=False)   # 0.8.14, per project
 
     def compose_after_actions(self):
         from textual.widgets import ProgressBar, RichLog
@@ -188,6 +194,12 @@ class _RenderScreenBase(SubmenuScreen):
                 from .fonts_screen import CheckRow
                 self.query_one('#full-master', CheckRow).value = \
                     bool(project_mod.load(pd).get('full_master', False))
+                from textual.widgets import Select
+
+                from .. import render_cli
+                q = project_mod.load(pd).get('master_qpmax', render_cli.MASTER_QUALITY_DEFAULT)
+                if q in dict(render_cli.MASTER_QUALITY):
+                    self.query_one('#master-quality', Select).value = q
             except Exception:  # noqa: S110 — deliberate: an unreadable project.json falls back to defaults here
                 pass
 
@@ -241,6 +253,11 @@ class _RenderScreenBase(SubmenuScreen):
             if os.path.isfile(os.path.join(pd, 'project.json')):
                 p = project_mod.load(pd)
                 p['full_master'] = bool(self.query_one('#full-master', CheckRow).value)  # D2 persist
+                from textual.widgets import Select
+                q = self.query_one('#master-quality', Select).value                     # 0.8.14 persist
+                from .. import render_cli
+                if q != render_cli.MASTER_QUALITY_DEFAULT or 'master_qpmax' in p:   # an untouched
+                    p['master_qpmax'] = q   # default must not change the fingerprint ('made differently')
                 project_mod.save(pd, p)
             cmd = self.command()
             if self.outdir():

@@ -18,6 +18,7 @@ PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LABELS = (
     ('resolution', 'resolution'), ('aspect', 'aspect ratio'), ('fps', 'frame rate'),
     ('text_style', 'text animation'), ('zones', 'keep-out zones'), ('fonts', 'fonts'),
+    ('master_qpmax', 'master quality'),
     ('tree:fonts', 'fonts'), ('tree:ai_graphics', 'motion graphics'),
     ('tree:src', 'motion graphics'), ('file:scheme.json', 'colour scheme'),
     ('file:timing.json', 'timing / transcript'),
