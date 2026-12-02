@@ -171,7 +171,9 @@ async def test_brew_launcher_runs_menu_and_fonts_without_crash(tmp_path):
     imported_dists = {(packages_distributions().get(m) or [m.lower()])[0] for m in imported}
     assert imported_dists <= dists, f'menu imports {imported_dists - dists} not in pyproject dependencies {sorted(dists)}'
     code = (
-        "import asyncio\n"
+        "import asyncio, os\n"
+        "import motion_pipeline.font_index as fi\n"
+        "fi.default_dirs = lambda: [os.environ['MP_FONT_DIRS']]  # hermetic: ONLY the fixture fonts\n"
         "from motion_pipeline.tui.app import MenuApp\n"
         "async def go():\n"
         "    app = MenuApp()\n"
@@ -181,7 +183,7 @@ async def test_brew_launcher_runs_menu_and_fonts_without_crash(tmp_path):
         "        await pilot.pause()\n"
         "        lv = app.screen.query_one('#fonts')\n"
         "        for _ in range(150):\n"  # scan is a background worker — poll the condition
-        "            if len(lv.children) > 20:\n"   # (one bare pause() measures mid-scan)
+        "            if len(lv.children) > 0:\n"   # (one bare pause() measures mid-scan)
         "                break\n"
         "            await pilot.pause(0.1)\n"
         "        print('FONTS_OK', len(lv.children) > 0)  # pinned mini cache: list populated = pass; the >20 count was machine-dependent\n"
@@ -214,10 +216,10 @@ async def test_brew_launcher_runs_menu_and_fonts_without_crash(tmp_path):
     r = subprocess.run([str(venv / 'bin' / 'python'), '-c', code],
                        capture_output=True, text=True, timeout=120, env=env)
     assert r.returncode == 0, r.stderr[-800:]  # the hard guard: menu runs without crash
-    if 'FONTS_OK True' not in r.stdout:
-        # font list stays empty under some environments (load, font dirs) — loud skip,
-        # not a failure (2026-11-21: FONTS_OK False on a loaded box, deps guard is static)
-        pytest.skip('fonts list empty under this environment; deps coverage is the static pyproject check')
+    # 2026-12-02: this used to SKIP every run — MP_FONT_DIRS ADDS to the system dirs, so the
+    # child scanned ~1500 real fonts and the list was still empty at the poll limit. The child
+    # now scans ONLY the fixture dir (above), so an empty list is a real failure, never a skip.
+    assert 'FONTS_OK True' in r.stdout, r.stdout[-800:] + r.stderr[-800:]
 
 
 @pytest.mark.asyncio
