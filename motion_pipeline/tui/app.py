@@ -161,8 +161,11 @@ class _RenderScreenBase(SubmenuScreen):
                        value=False, id='full-master')  # D2: opt-in, persisted per project
 
     def compose_after_actions(self):
-        from textual.widgets import RichLog
+        from textual.widgets import ProgressBar, RichLog
         yield Static('', id='status', classes='feedback')
+        bar = ProgressBar(id='render-progress', total=100, show_eta=False)
+        bar.display = False                     # 0.8.14: real frame progress, shown while rendering
+        yield bar
         yield Static('', id='link')
         yield Static('', id='image')
         yield RichLog(id='log', wrap=True, markup=False, classes='joblog', min_width=0)
@@ -211,14 +214,17 @@ class _RenderScreenBase(SubmenuScreen):
         return True
 
     def _start_job(self, cmd):
-        from textual.widgets import RichLog
+        from textual.widgets import ProgressBar, RichLog
         menu = self.query_one('#actions', ActionMenu)
         self._job_running = True
         menu.set_enabled('run', False)
         menu.set_enabled('cancel', True)
+        bar = self.query_one('#render-progress', ProgressBar)
+        bar.update(total=100, progress=0)
+        bar.display = False                     # shown by the first progress line
         self.worker = run_command(self.app, cmd,
                                   _RenderLog(self.query_one('#log', RichLog),
-                                             self.query_one('#status', Static)),
+                                             self.query_one('#status', Static), bar=bar),
                                   on_finish=self.on_render_done)
         self.query_one('#status', Static).update('running…')
         self.app.pin_render(self.worker, 'render running…')
@@ -397,8 +403,9 @@ class BgTestScreen(_RenderScreenBase):
                          + glob.glob(os.path.join(out, 'scene_*.mp4')))
         if masters:
             png = os.path.join(out, '_test_frame.png')
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', masters[0],
-                            '-frames:v', '1', png], check=False)
+            # 0.8.14: the LAST frame — frame 0 is empty before the text/card fade in
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-sseof', '-0.25', '-i', masters[0],
+                            '-update', '1', png], check=False)
             if os.path.isfile(png):
                 img = self.query_one('#image', Static)
                 # fit the space left below the actions (half-block = 2 pixel rows per cell)
@@ -478,10 +485,11 @@ class _RenderLog:
     lines (render_scene.sh) update the status line with an ETA (user 2026-11-30). run_command
     calls write() on the UI thread, so updating widgets here is safe."""
 
-    def __init__(self, log, status, eta=None):
+    def __init__(self, log, status, eta=None, bar=None):
         from .. import render_cli
-        self._log, self._status = log, status
+        self._log, self._status, self._bar = log, status, bar
         self._eta = eta or render_cli.RenderEta()
+        self._last = None
 
     # run_command keeps the UNWRAPPED lines on log.source_lines and on_render_done reads them
     # from the RichLog (0.8.3 whole-error-line fix) — store them THERE, not on this wrapper
@@ -495,8 +503,13 @@ class _RenderLog:
 
     def write(self, line):
         from .. import render_cli
-        self._log.write(line)
         parsed = render_cli.parse_frame_progress(line)
+        # 0.8.14 (user: 'duplicate lines should be skipped and actual progress needs to be
+        # visible'): progress moves the bar + status line and never lands in the log; any other
+        # line is skipped when it repeats the previous one
+        if not parsed and line != self._last:
+            self._log.write(line)
+            self._last = line
         app = getattr(self._log, 'app', None)   # pin the progress on every screen (0.8.10)
         pinned = app is not None and getattr(app, 'render_job', None)
         if parsed:
@@ -504,6 +517,9 @@ class _RenderLog:
             text = render_cli.render_status(done, total, scene, scenes,
                                             self._eta.update(done, total))
             self._status.update(text)
+            if self._bar is not None:
+                self._bar.display = True
+                self._bar.update(total=max(1, total), progress=done)
             if pinned:
                 app.pin_update(text)
         elif pinned:

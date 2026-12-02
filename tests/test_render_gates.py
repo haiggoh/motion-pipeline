@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENV_BIN = os.path.join(ROOT, '.venv', 'bin')
@@ -19,11 +20,28 @@ for a in "$@"; do
   prev="$a"
 done
 mkdir -p "$out"
+# HF_FAKE_PROGRESS=1: behave like hyperframes 0.10 — '@hf-progress' capture lines over time
+# (each repeated, as the real log repeats a value), PNGs written only at the very END
+if [ "${HF_FAKE_PROGRESS:-0}" = "1" ]; then
+  for i in 1 2 3; do
+    echo "@hf-progress {\"code\":\"capture\",\"done\":$i,\"total\":3,\"pct\":$((25 + i * 15))}"
+    echo "@hf-progress {\"code\":\"capture\",\"done\":$i,\"total\":3,\"pct\":$((25 + i * 15))}"
+    sleep 1.3
+  done
+fi
 python3 - "$out" <<'PY'
 import os, sys
 from PIL import Image
 out = sys.argv[1]
 banded = os.path.exists(os.path.join(os.getcwd(), 'index.html')) and '__BANDED' in open(os.path.join(os.getcwd(), 'index.html')).read()
+strip = os.environ.get('HF_FAKE_STRIP')   # a REAL background strip (1920x80) on top of an
+if strip:                                 # otherwise flat frame: easy content, as in the real one
+    s = Image.open(strip).convert('RGB')
+    img = Image.new('RGB', (1920, 1080), (0, 0, 84))
+    img.paste(s, (0, 0))
+    for i in range(1, 61):                # 60 frames at the project's 60 fps: x264's per-frame
+        img.save(os.path.join(out, f'frame_{i:06d}.png'))   # bit budget as in the real render
+    sys.exit(0)
 for i in range(1, 4):
     img = Image.new('RGB', (1920, 1080))  # the project's real resolution
     px = img.load()
@@ -45,10 +63,10 @@ exit 0
 FAKE_DF = '#!/usr/bin/env bash\necho "Filesystem 1K-blocks Used Available Capacity Mounted on"\necho "disk 1000000000 1000000 1048576 1% /"\n'  # 1 GB free
 
 
-def make_project(tmp_path, duration=2.0, zones=None, banded=False):
+def make_project(tmp_path, duration=2.0, zones=None, banded=False, fps=25):
     p = tmp_path / 'proj'
     (p / 'src').mkdir(parents=True)
-    proj = {'name': 'g', 'aspect': '16:9', 'resolution': [1920, 1080], 'fps': 25,
+    proj = {'name': 'g', 'aspect': '16:9', 'resolution': [1920, 1080], 'fps': fps,
             'variants': ['default'], 'zones': zones or [], 'fonts': {'family': 'Montserrat'},
             'transcript': 'transcript.txt', 'vo': None}
     (p / 'project.json').write_text(json.dumps(proj))
@@ -226,3 +244,45 @@ def test_stale_render_info_no_longer_refuses(tmp_path):
     assert r.returncode == 0, (r.returncode, r.stderr[-300:])
     info = json.loads((out / 'render_info.json').read_text())
     assert info.get('rev') == 'default', info
+
+
+def test_steep_real_background_survives_the_master_encode(tmp_path):
+    """0.8.14: the lossless intermediate of the user's background measures ~1.0 on the chroma
+    gate, but the libx264 master encode undershot its bitrate on easy content and flattened the
+    chroma inside 8x8 blocks (2.37 > 2.0). The gate never saw it: frame 0 used to be empty.
+    A real background strip (fixture) must pass the gate through the REAL encode."""
+    p = make_project(tmp_path / 'steep', duration=1.0, fps=60)
+    b, _calls = make_bin(tmp_path)
+    fixture = os.path.join(ROOT, 'tests', 'fixtures', 'bg_strip_steep_gradient.png')
+    r = run_render(p, bin_dir=b, extra_env={'HF_FAKE_STRIP': fixture})
+    assert r.returncode == 0, (r.returncode, r.stdout[-400:], r.stderr[-400:])
+    assert 'chroma gate skipped' not in r.stdout
+
+
+def test_gate_refuses_an_empty_frame_instead_of_passing(tmp_path):
+    """0.8.14: frame 0 used to be transparent (black), the strip was perfectly flat, and the
+    gate reported 'no staircase' for every render — it measured nothing. A perfectly flat strip
+    (a painted, dithered background never is) must FAIL, naming why."""
+    v = str(tmp_path / 'black.mp4')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=black:s=1920x1080:d=0.2',
+                    '-pix_fmt', 'yuv422p10le', '-c:v', 'libx264', '-profile:v', 'high422', v], check=True)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'), '--video', v,
+                        '--frame', '0', '--strip', '96,1824,21,64'], capture_output=True, text=True)
+    assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
+    assert 'nothing to measure' in (r.stdout + r.stderr), r.stdout + r.stderr
+
+
+def test_rerender_into_a_finished_render_dir_succeeds(tmp_path):
+    """0.8.14: the legacy-.mp4-master refusal globbed *.mp4, which matches the render's own
+    <variant>_preview.mp4 — every second render into the same folder rendered everything and
+    then failed with exit 3. Only old scene_*.mp4 masters may be refused."""
+    p = make_project(tmp_path / 'again')
+    b, _calls = make_bin(tmp_path)
+    r1 = run_render(p, bin_dir=b)
+    assert r1.returncode == 0, r1.stderr[-400:]
+    assert os.path.isfile(os.path.join(p, 'renders', 'default', 'default_preview.mp4'))
+    r2 = run_render(p, bin_dir=b)
+    assert r2.returncode == 0, (r2.returncode, r2.stderr[-400:])
+    open(os.path.join(p, 'renders', 'default', 'scene_00_s.mp4'), 'w').close()   # a real legacy master
+    r3 = run_render(p, bin_dir=b)
+    assert r3.returncode == 3 and 'old .mp4 masters' in r3.stderr, (r3.returncode, r3.stderr[-300:])

@@ -104,3 +104,27 @@ def test_jobs_on_finish_fires(tmp_path):
                     break
             assert got == [3], got
     asyncio.run(go())
+
+
+@pytest.mark.asyncio
+async def test_bgtest_preview_shows_the_last_frame_not_frame_0(tmp_path):
+    """0.8.14 (user: 'all background test renders only ever showed me a single black frame'):
+    the preview took frame 0, which is empty before the text/card fade in. It must show the
+    test clip's LAST frame. Fixture: black for 0.5 s, then white."""
+    from PIL import Image
+    app = MenuApp()
+    async with app.run_test() as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        screen = app.screen
+        out = tmp_path / 'out'
+        out.mkdir()
+        screen.query_one('#outdir', Input).value = str(out)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:d=0.5:r=30',
+                        '-f', 'lavfi', '-i', 'color=c=white:s=320x180:d=0.5:r=30',
+                        '-filter_complex', '[0][1]concat=n=2:v=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                        str(out / 'scene_Test.mp4')], check=True)
+        screen.on_render_done(0)
+        await pilot.pause()
+    px = Image.open(out / '_test_frame.png').convert('L').getpixel((160, 90))
+    assert px > 200, px          # white = the last frame; frame 0 would be ~16

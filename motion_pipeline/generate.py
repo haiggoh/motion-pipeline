@@ -289,9 +289,8 @@ def generate(project_path, variant='default', max_seconds=None):
                 f"colors: {{ocean0: '{palette['background_light']}', ocean1: '{palette['background_dark']}', "
                 f"land: '{palette['particle_colour']}', coast: '{palette['label_tint']}'}}}}); "
                 'document.getElementById("globe").appendChild(G.el); '
-                'const gt = () => G.draw(performance.now() / 1000 * 12); '
-                'if (window.gsap && gsap.ticker) { gsap.ticker.add(gt); } '
-                'else { const loop = () => { gt(); requestAnimationFrame(loop); }; loop(); }</script>\n')
+                'const gt = () => G.draw(tl.time() * 12); gt(); '   # 0.8.14: timeline time, painted now
+                'if (window.gsap && gsap.ticker) { gsap.ticker.add(gt); }</script>\n')
     for sp in scenes:
         sec_name = sp['name']
         chapter = sp['chapter']

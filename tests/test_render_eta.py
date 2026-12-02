@@ -86,3 +86,48 @@ async def test_render_screens_hand_the_eta_log_to_the_job(tmp_path, monkeypatch)
         a.screen.on_action('run')
         await pilot.pause()
     assert seen and isinstance(seen[0], app_mod._RenderLog), seen
+
+
+def test_progress_follows_hyperframes_capture_and_never_repeats(tmp_path):
+    """0.8.14 (user: 'it kept adding lines saying 0/60 until the last line suddenly drew as
+    60/60'): hyperframes writes its PNGs only at the END, so counting files said 0 for the
+    whole capture. Progress comes from hyperframes' own '@hf-progress' capture lines, and a
+    line is printed only when the value changes."""
+    p = make_project(tmp_path / 'hfp')
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b, extra_env={'HF_FAKE_PROGRESS': '1'})
+    assert r.returncode == 0, r.stderr[-600:]
+    raw = [x for x in r.stdout.splitlines() if x.startswith('progress: frame')]
+    done = [render_cli.parse_frame_progress(x)[0] for x in raw]
+    assert len(raw) == len(set(raw)), raw                  # no duplicate progress lines
+    assert done == sorted(done), done                      # monotonic
+    total = render_cli.parse_frame_progress(raw[-1])[1]
+    assert any(0 < d < total for d in done), done          # real intermediate progress was shown
+
+
+@pytest.mark.asyncio
+async def test_render_log_shows_a_bar_and_keeps_progress_out_of_the_log(tmp_path):
+    """0.8.14: progress lines move a ProgressBar + the status line; they are NOT appended to the
+    log, and a repeated identical log line is written once."""
+    from textual.widgets import ProgressBar, RichLog
+    from motion_pipeline.tui.app import MenuApp, _RenderLog
+    app = MenuApp()
+    app.project_dir = str(tmp_path)
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        scr = app.screen
+        bar = scr.query_one('#render-progress', ProgressBar)
+        rl = scr.query_one('#log', RichLog)
+        log = _RenderLog(rl, scr.query_one('#status', Static), bar=bar)
+        log.write('[render_scene] scene_00 mode=test frames=0-59')
+        log.write('progress: frame 12/60 scene 1/1')
+        log.write('progress: frame 30/60 scene 1/1')
+        log.write('same line')
+        log.write('same line')
+        await pilot.pause()
+        assert bar.display and bar.total == 60 and bar.progress == 30
+        assert bar.region.height > 0 and bar.region.y < app.size.height   # on screen
+        text = [str(x.text) if hasattr(x, 'text') else str(x) for x in rl.lines]
+        assert not any('progress: frame' in t for t in text), text
+        assert sum('same line' in t for t in text) == 1, text

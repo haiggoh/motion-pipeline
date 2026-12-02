@@ -117,8 +117,10 @@ function paintBg(T){
         R=Y+1.5748*(BCR[bi]-128); G=Y-0.1873*(BCB[bi]-128)-0.4681*(BCR[bi]-128); B=Y+1.8556*(BCB[bi]-128); }
       img.data[q]=R; img.data[q+1]=G; img.data[q+2]=B; img.data[q+3]=255; } }
   ctx.putImageData(img,0,0); }
-function bgTick(){ paintBg(performance.now()/1000); }
-if (window.gsap && gsap.ticker) { gsap.ticker.add(bgTick); } else { const loop=()=>{ bgTick(); requestAnimationFrame(loop); }; loop(); }
+// 0.8.14: paint NOW (frame 0 was captured before the first tick: transparent = black) and
+// from the timeline's own time, which hyperframes seeks per frame (no wall clock / raw rAF)
+paintBg(0);
+if (window.gsap && gsap.ticker) { gsap.ticker.add(() => paintBg(tl.time())); }
 
 const card = document.getElementById('card-welcome');
 tl.to(card, {duration: 0.6, opacity: 1, ease: 'power2.out'}, 0);

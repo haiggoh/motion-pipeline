@@ -166,3 +166,34 @@ def test_generate_without_fonts_falls_back_to_bundled_default(tmp_path, capsys):
     out = capsys.readouterr().out
     assert 'no fonts config' in out and 'Montserrat' in out, out
     assert os.path.isdir(os.path.join(d, 'src', 'fonts'))
+
+
+def test_pages_drive_animation_from_timeline_time_not_wall_clock(tmp_path):
+    """0.8.14: the background (and globe) painted from performance.now() on gsap.ticker with a
+    requestAnimationFrame fallback, so hyperframes captured frame 0 before the first tick
+    (a transparent = black first frame in every master) and forced screenshot capture mode.
+    Every page must paint at once and from the timeline's own (seeked) time."""
+    import glob
+    import shutil as _sh
+
+    from projfix import DARK
+    d = str(tmp_path / 'p')
+    _sh.copytree('samples/globe', d, dirs_exist_ok=True)
+    p = project.default_project('demo')
+    p['fonts'] = {}
+    project.save(d, p)
+    save_scheme(os.path.join(d, 'scheme.json'), DARK)
+    tr = transcript.load(os.path.join(d, 'transcript.txt'))
+    open(os.path.join(d, 'transcript_model.json'), 'w').write(json.dumps(tr))
+    align.save_timing(os.path.join(d, 'timing.json'), align.estimate_timings(tr, wpm=140))
+    generate.generate(d)
+    pages = sorted(glob.glob(os.path.join(d, 'src', 'scene_*.html')))
+    assert pages
+    for f in pages:
+        html = open(f).read()
+        assert not re.search(r'\brequestAnimationFrame\s*\(', html), f
+        assert 'performance.now' not in html, f
+        assert 'paintBg(0)' in html, f                      # painted before the first capture
+        assert 'paintBg(tl.time())' in html, f
+        if 'G.draw(' in html:
+            assert 'G.draw(tl.time() * 12)' in html, f
