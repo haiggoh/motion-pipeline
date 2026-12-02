@@ -198,7 +198,7 @@ class _RenderScreenBase(SubmenuScreen):
     def on_screen_resume(self):
         self.set_class(False, 'dimmed')
 
-    def _check_export_choice(self, cmd):
+    def _check_export_choice(self, cmd) -> bool:
         """Hook: return False when a modal was pushed and will start the job on dismiss."""
         return True
 

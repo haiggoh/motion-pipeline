@@ -81,8 +81,7 @@ def fingerprint(project_dir: str) -> dict:
     vo = pj.get('vo')
     vo_path = os.path.join(project_dir, vo) if (vo and not os.path.isabs(vo)) else vo
     if vo_path and os.path.isfile(vo_path):
-        st = os.stat(vo_path)
-        fp['vo_file'] = f'{st.st_size}:{st.st_mtime_ns}'
+        fp['vo_file'] = _hash_file(vo_path)   # content hash: an mtime touch is not a change
     else:
         fp['vo_file'] = ''
     for name in ('transcript_model.json', 'timing.json', 'scheme.json'):

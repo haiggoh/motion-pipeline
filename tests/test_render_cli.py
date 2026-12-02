@@ -617,3 +617,31 @@ def test_suffixed_render_xml_and_timeline_reference_existing_masters(tmp_path, m
     assert urls, 'no file elements in the sequence XML'
     for u in urls:
         assert os.path.isfile(unquote(u.replace('file://localhost', ''))), (u, os.listdir(v2))
+
+
+def test_remux_refreshes_fingerprint(tmp_path, monkeypatch):
+    """M4: remux rewrites audio from the CURRENT inputs — the stored fingerprint must be
+    refreshed too, else the next full render prompts spuriously ('voice-over changed')."""
+    from motion_pipeline import audio_mux, exports, generate
+    d = make_project(tmp_path / 'p')
+    generate.generate(d, 'default')
+    scenes = json.load(open(os.path.join(d, 'src', 'scenes.json')))
+    out = _legacy_export(d)
+    for s in scenes:
+        open(os.path.join(out, s['file'][:-5] + '.mov'), 'wb').write(b'x')
+    info = json.load(open(os.path.join(out, 'render_info.json')))
+    info['scenes'] = [{'file': s['file'], 'start': s['start'], 'end': s['end']} for s in scenes]
+    json.dump(info, open(os.path.join(out, 'render_info.json'), 'w'))
+
+    def fake_remux(mov, tmp, *a, **k):
+        open(tmp, 'wb').write(b'x')
+        return True
+
+    monkeypatch.setattr(audio_mux, 'remux_scene', fake_remux)
+    monkeypatch.setattr(audio_mux, 'preview', lambda *a, **k: None)
+    monkeypatch.setattr(audio_mux, 'write_timeline', lambda *a, **k: None)
+    monkeypatch.setattr(audio_mux, 'join', lambda *a, **k: (True, 0))
+    rc = render_cli.remux(d)
+    assert rc == 0
+    info = json.load(open(os.path.join(out, 'render_info.json')))
+    assert info['fingerprint'] == exports.fingerprint(d)
