@@ -572,3 +572,48 @@ def test_orphaned_info_no_masters_renders_into_same_dir(tmp_path, monkeypatch, c
     cmd = calls[-1]
     assert cmd[cmd.index('--out') + 1] == out and cmd[cmd.index('--suffix') + 1] == ''
     assert 'made differently' not in capsys.readouterr().out
+
+
+def test_write_timeline_suffix_names(tmp_path):
+    from motion_pipeline import audio_mux
+    scenes = [{'name': 'S', 'file': 'scene_00_s.html', 'start': 0.0, 'end': 1.0}]
+    out = str(tmp_path / 'tl.json')
+    audio_mux.write_timeline(out, scenes, 25, suffix='_v2')
+    assert json.load(open(out))[0]['file'] == 'scene_00_s_v2.mov'
+
+
+def test_suffixed_render_xml_and_timeline_reference_existing_masters(tmp_path, monkeypatch):
+    """Peer finding (bra0002h-17): with --suffix _v2, timeline.json and the sequence XML must
+    reference the suffixed masters that exist on disk — otherwise Premiere opens offline media."""
+    import xml.etree.ElementTree as ET
+    from urllib.parse import unquote
+
+    from motion_pipeline import generate
+    d = make_project(tmp_path / 'p')
+    _legacy_export(d)                      # changed export -> keep-both -> default_v2 / _v2
+    generate.generate(d, 'default')
+    scenes = json.load(open(os.path.join(d, 'src', 'scenes.json')))
+
+    def fake_call(cmd, env=None, **kw):
+        out = cmd[cmd.index('--out') + 1]
+        suf = cmd[cmd.index('--suffix') + 1]
+        os.makedirs(out, exist_ok=True)
+        for s in scenes:
+            open(os.path.join(out, s['file'][:-5] + suf + '.mov'), 'wb').write(b'x')
+        with open(os.path.join(out, 'render_info.json'), 'w') as f:
+            json.dump({'rev': 'default'}, f)
+        return 0
+
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: (dict(os.environ), []))
+    rc = render_cli.render(d, 'full')
+    assert rc == 0
+    v2 = os.path.join(d, 'renders', 'default_v2')
+    tl = json.load(open(os.path.join(v2, 'timeline.json')))
+    assert all(f['file'].endswith('_v2.mov') for f in tl), tl
+    assert all(os.path.isfile(os.path.join(v2, f['file'])) for f in tl), (tl, os.listdir(v2))
+    root = ET.parse(os.path.join(v2, 'default_v2_sequence.xml')).getroot()
+    urls = [f.find('pathurl').text for f in root.iter('file') if f.find('pathurl') is not None]
+    assert urls, 'no file elements in the sequence XML'
+    for u in urls:
+        assert os.path.isfile(unquote(u.replace('file://localhost', ''))), (u, os.listdir(v2))

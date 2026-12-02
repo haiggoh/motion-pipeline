@@ -316,7 +316,7 @@ p = pm.load(proj_dir)
 fps = p['fps']
 scenes = json.load(open(os.path.join(proj_dir, 'src', 'scenes.json')))
 movs = [os.path.join(out, s['file'][:-5] + suffix + '.mov') for s in scenes]
-audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, fps)
+audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, fps, suffix)
 audio_mux.preview(movs, os.path.join(out, f'{variant}{suffix}_preview.mp4'))
 timing = json.load(open(os.path.join(proj_dir, 'timing.json')))
 model = json.load(open(os.path.join(proj_dir, 'transcript_model.json')))

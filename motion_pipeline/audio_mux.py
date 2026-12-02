@@ -160,9 +160,11 @@ def preview(scene_movs, out_mp4):
     os.remove(lst)
 
 
-def write_timeline(out_json, scenes, fps):
-    """timeline.json — machine-readable placement for tools and the AI stage."""
-    data = [{'scene': s['name'], 'file': s['file'].replace('.html', '.mov'),
+def write_timeline(out_json, scenes, fps, suffix=''):
+    """timeline.json — machine-readable placement for tools and the AI stage.
+    suffix ('_vN') names the versioned masters on disk, so the XML built from this
+    never references offline media."""
+    data = [{'scene': s['name'], 'file': s['file'].replace('.html', suffix + '.mov'),
              'start': s['start'], 'end': s['end'],
              'start_frame': round(s['start'] * fps), 'end_frame': round(s['end'] * fps)}
             for s in scenes]
