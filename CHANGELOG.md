@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.13] — 2026-12-02 — renders never refuse on stale state; versioned exports; hyperframes 0.10.6
+## [0.8.13] — 2026-12-02 — renders never refuse on stale state; versioned exports; hyperframes 0.10.7
 
 - The exit-4 "made differently" refusal is gone (nothing is ever resumed — every scene is
   re-rendered from scratch per run, so a splice cannot happen). A full render whose target
@@ -14,7 +14,7 @@
 - Test renders now write to `scratch/test-render/<variant>` and never into `renders/`; after a
   test render (and when leaving the screen) the app offers **Delete test renders (<size>)?**
   (deletion is realpath-verified under `scratch/`); CLI: `--clean-test-renders [--yes]`.
-- hyperframes pinned to **0.10.6** (npm latest): a stale toolchain cache reinstalls instead of
+- hyperframes pinned to **0.10.7** (npm latest at gate time; the gate itself moved 0.10.6→0.10.7 overnight): a stale toolchain cache reinstalls instead of
   rendering on the old version, and the ship pre-flight fails while the pin is behind npm
   latest (`tools/check_hf_latest.py`; `MP_HF_PIN_HOLD` names the one skipped version and
   expires when a newer one is published).

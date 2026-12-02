@@ -22,7 +22,7 @@ Usage:
   bash  tools/env.sh <other>   usage on stderr, exit 2
 
 Sets when sourced:
-  PATH                     node 24.19.0, repo .venv, node_modules/.bin (hyperframes 0.10.6 pinned)
+  PATH                     node 24.19.0, repo .venv, node_modules/.bin (hyperframes 0.10.7 pinned)
   HYPERFRAMES_BROWSER_PATH $MP_CHROME_DIR/chrome-headless-shell/mac_arm-156.0.8078.4/chrome-headless-shell-mac-arm64/chrome-headless-shell
   HF_DIST                  node_modules/hyperframes/dist (seek helpers)
 
