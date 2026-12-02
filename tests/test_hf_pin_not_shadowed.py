@@ -5,6 +5,7 @@ auto-updater ran `npm install -g hyperframes@0.9.16` into fnm's node) shadowed t
 so any non-0.8.31 hyperframes refused the SECOND render. RED pre-fix."""
 import json
 import os
+import pytest
 import shutil
 import stat
 import subprocess
@@ -62,6 +63,114 @@ def test_resume_check_compares_against_the_hyperframes_that_will_render(tmp_path
     assert 'made differently' not in r.stderr, r.stderr[-500:]
 
 
-def test_resume_check_still_refuses_a_real_version_change(tmp_path):
+def test_version_change_no_longer_refuses_at_shell_level(tmp_path):
+    """0.8.13: the exit-4 resume refusal is deleted — a stored hf_version differing from the
+    toolchain no longer refuses in render_scene.sh ('made differently' moved one level up,
+    to render_cli + exports.py fingerprints)."""
     r = _render_scene(tmp_path, '9.9.9', stored='0.8.31')
-    assert r.returncode == 4 and 'made differently' in r.stderr, (r.returncode, r.stderr[-500:])
+    assert r.returncode != 4 and 'made differently' not in r.stderr, (r.returncode, r.stderr[-500:])
+
+
+# ---- 0.8.13 Task 4: a toolchain cache counts only at the pinned version (Review Focus 5) ----
+
+def _toolchain(base, version):
+    """An npm-shaped hyperframes install under <base>/node_modules; returns (base, bin path)."""
+    hf_dir = base / 'node_modules' / 'hyperframes'
+    hf_dir.mkdir(parents=True, exist_ok=True)
+    (hf_dir / 'package.json').write_text(json.dumps({'name': 'hyperframes', 'version': version}))
+    bin_dir = base / 'node_modules' / '.bin'
+    bin_dir.mkdir(exist_ok=True)
+    hf = bin_dir / 'hyperframes'
+    hf.write_text(f'#!/bin/sh\necho {version}\n')
+    hf.chmod(hf.stat().st_mode | stat.S_IEXEC)
+    return base, hf
+
+
+def _isolate_toolchain(monkeypatch, tmp_path, tc):
+    monkeypatch.setenv('MP_TOOLCHAIN_DIR', str(tc))
+    monkeypatch.delenv('MP_HYPERFRAMES', raising=False)
+    pin = render_cli.hf_pin()
+    pkg = tmp_path / 'pkg'                       # fake package root: no dev node_modules,
+    (pkg / 'tools').mkdir(parents=True)           # but a versions.lock.json so hf_pin() works
+    (pkg / 'tools' / 'versions.lock.json').write_text(json.dumps({'hyperframes': pin}))
+    monkeypatch.setattr(render_cli, 'PKG_ROOT', str(pkg))
+
+
+def test_toolchain_at_pin_is_used(tmp_path, monkeypatch):
+    tc, hf = _toolchain(tmp_path / 'toolchain',render_cli.hf_pin())
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    assert render_cli.find_hyperframes() == str(hf)
+
+
+def test_stale_toolchain_version_triggers_reinstall(tmp_path, monkeypatch):
+    """A cache whose hyperframes != the pin is NOT a candidate: Missing names found and pin,
+    so preflight_or_setup() reinstalls instead of rendering on the stale version."""
+    tc, _hf = _toolchain(tmp_path / 'toolchain','0.8.31')
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    with pytest.raises(render_cli.Missing) as ei:
+        render_cli.find_hyperframes()
+    assert '0.8.31' in str(ei.value) and render_cli.hf_pin() in str(ei.value), str(ei.value)
+
+
+def test_toolchain_without_package_json_is_not_a_candidate(tmp_path, monkeypatch):
+    """M3: an executable .bin/hyperframes with a missing/corrupt package.json (found=None)
+    must NOT count as a candidate — it goes to Missing, not to a render."""
+    tc = tmp_path / 'toolchain'
+    bin_dir = tc / 'node_modules' / '.bin'
+    bin_dir.mkdir(parents=True)
+    hf = bin_dir / 'hyperframes'
+    hf.write_text('#!/bin/sh\n')
+    hf.chmod(0o755)
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    with pytest.raises(render_cli.Missing):
+        render_cli.find_hyperframes()
+
+
+def test_dev_checkout_at_pin_is_used(tmp_path, monkeypatch):
+    """M3: the pin rule applies to BOTH bases — a dev checkout (PKG_ROOT) at the pin is used."""
+    pin = render_cli.hf_pin()
+    pkg = tmp_path / 'pkg'
+    _toolchain(pkg, pin)   # builds pkg/node_modules at the pin
+    (pkg / 'tools').mkdir(parents=True)
+    (pkg / 'tools' / 'versions.lock.json').write_text(json.dumps({'hyperframes': pin}))
+    monkeypatch.setattr(render_cli, 'PKG_ROOT', str(pkg))
+    monkeypatch.setenv('MP_TOOLCHAIN_DIR', str(tmp_path / 'empty-tc'))
+    monkeypatch.delenv('MP_HYPERFRAMES', raising=False)
+    assert render_cli.find_hyperframes() == str(pkg / 'node_modules' / '.bin' / 'hyperframes')
+
+
+def test_mp_hyperframes_env_stays_authoritative(tmp_path, monkeypatch):
+    """M3: MP_HYPERFRAMES wins even when the only toolchain candidate is stale."""
+    tc, _hf = _toolchain(tmp_path / 'toolchain','0.8.31')
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    env_hf = tmp_path / 'hf-env'
+    env_hf.write_text('#!/bin/sh\n')
+    env_hf.chmod(0o755)
+    monkeypatch.setenv('MP_HYPERFRAMES', str(env_hf))
+    assert render_cli.find_hyperframes() == str(env_hf)
+
+
+def test_mp_hyperframes_set_but_not_executable_is_named(tmp_path, monkeypatch):
+    _isolate_toolchain(monkeypatch, tmp_path, tmp_path / 'tc')
+    monkeypatch.setenv('MP_HYPERFRAMES', str(tmp_path / 'nope'))
+    with pytest.raises(ValueError, match='MP_HYPERFRAMES'):
+        render_cli.find_hyperframes()
+
+
+def test_preflight_or_setup_reinstalls_a_stale_toolchain(tmp_path, monkeypatch):
+    """M3: the reinstall wiring is real — preflight_or_setup() calls setup() when the only
+    candidate is stale, then preflight succeeds on the reinstalled pin."""
+    tc, _hf = _toolchain(tmp_path / 'toolchain','0.8.31')
+    _isolate_toolchain(monkeypatch, tmp_path, tc)
+    calls = []
+
+    def fake_setup(dry_run=False):
+        calls.append(1)
+        _toolchain(tmp_path / 'toolchain',render_cli.hf_pin())   # 'reinstall' at the pin into the same dir
+        return 0
+
+    monkeypatch.setattr(render_cli, 'setup', fake_setup)
+    monkeypatch.setattr(render_cli, 'ffmpeg_bin', lambda: '/bin/true')
+    monkeypatch.setattr(render_cli, 'node_bin_dir', lambda: '/bin')
+    _env, _lines = render_cli.preflight_or_setup()
+    assert calls, 'preflight_or_setup must reinstall when the only candidate is stale'

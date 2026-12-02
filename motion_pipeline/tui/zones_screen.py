@@ -64,6 +64,9 @@ class ZonesScreen(SubmenuScreen):
         if not pd:
             return None
         hits = glob.glob(os.path.join(pd, 'renders', '**', '_test_frame.png'), recursive=True)
+        # 0.8.13 Task 2b: test renders live under scratch/test-render/
+        hits += glob.glob(os.path.join(pd, 'scratch', 'test-render', '**', '_test_frame.png'),
+                          recursive=True)
         return max(hits, key=os.path.getmtime) if hits else None
 
     def _active_zones(self):

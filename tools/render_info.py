@@ -2,10 +2,6 @@
 """render_info.py — the render_info.json beside each revision's masters (renders/<rev>/<colour>/).
 
 usage:
-  render_info.py check  --dir DIR --rev ID --arm ARM --hf VERSION --intermediate TAG
-        exit 4 if DIR/render_info.json exists and its rev, hf_arm, hf_version or intermediate differ
-        (a resumed render would splice two revisions/renderers/intermediate formats: chunks are
-        skipped by name, so 8-bit-pipeline chunks would silently join a 10-bit run)
   render_info.py start  --dir DIR --rev ID --colour C --parts "A B" --arm ARM --hf VERSION
                         --intermediate TAG --content ABS_PATH [--node VERSION]
         write/refresh the file at the start of a render; keeps 'started' while that run is unfinished
@@ -13,7 +9,9 @@ usage:
   render_info.py finish --dir DIR --verify VERIFIED|FAILED [--verify-only]
         stamp 'finished' + 'verify'; with --verify-only only 'verify' + 'verified_at' (the render time stays)
         (no-op with a note if the file does not exist)
-exit: 0 ok, 2 bad arguments, 4 mismatch
+exit: 0 ok, 2 bad arguments
+(0.8.13: the 'check' resume-refusal subcommand is deleted — nothing is ever resumed, so a stale
+ render_info.json no longer blocks a render; versioned exports live in motion_pipeline/exports.py)
 """
 import argparse
 import datetime
@@ -57,18 +55,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='render_info.py', description=doc.split('\n')[0],
                                  epilog=doc.split('\n', 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    c = sub.add_parser('check')
     s = sub.add_parser('start')
     f = sub.add_parser('finish')
-    for p in (c, s, f):
+    for p in (s, f):
         p.add_argument('--dir', required=True)
-    for p in (c, s):
-        p.add_argument('--rev', required=True)
-        p.add_argument('--arm', required=True)
-        p.add_argument('--hf', required=True)
-        p.add_argument('--intermediate', required=True,
-                       help='intermediate format tag, e.g. ffv1-bgr0 (10-bit pipeline); '
-                            'an existing render_info.json without it or with another value refuses (exit 4)')
+    s.add_argument('--rev', required=True)
+    s.add_argument('--arm', required=True)
+    s.add_argument('--hf', required=True)
+    s.add_argument('--intermediate', required=True,
+                   help='intermediate format tag, e.g. ffv1-bgr0 (10-bit pipeline)')
     s.add_argument('--colour', required=True)
     s.add_argument('--parts', required=True)
     s.add_argument('--content', required=True)
@@ -81,17 +76,6 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     old = read(a.dir)
-    if a.cmd == 'check':
-        if old:
-            bad = [(k, old.get(k), v) for k, v in (('rev', a.rev), ('hf_arm', a.arm), ('hf_version', a.hf),
-                                                   ('intermediate', a.intermediate))
-                   if old.get(k) != v and not (k == 'hf_version' and v == '')]  # '' = toolchain absent, unknown
-            if bad:
-                diff = '; '.join(f'{k}: existing {o!r} vs now {n!r}' for k, o, n in bad)
-                print(f'render_info: {a.dir} holds a render made differently ({diff}). Resuming would mix '
-                      f'them. Move those masters away, then re-run with --fresh.', file=sys.stderr)
-                return 4
-        return 0
     if a.cmd == 'start':
         top = git('rev-parse', '--show-toplevel', cwd=a.content)
         rel = os.path.relpath(a.content, top) if top else None

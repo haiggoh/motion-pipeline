@@ -2,8 +2,9 @@
 # render_scene.sh — generic 10-bit render backend (Task 9): one config-driven backend for
 # every project. Renders the generated scene pages (src/scene_*.html) of a project+variant.
 #
-#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--dry-run] [--stage-only] [--fresh]
+#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh]
 #   --out DIR: custom render output directory (default <project>/renders/<variant>/)
+#   --suffix S: '' or _v<N> (validated ^(_v[0-9]+)?$), appended to master/preview/full/XML names
 #
 #   --project DIR    project folder (holds project.json, src/, renders/)
 #   --variant NAME   scheme variant name (must be in project.json variants[])
@@ -18,10 +19,9 @@
 # (lossless RGB capture, 1-based frame_%06d.png — naming pinned by a file-exists check) ->
 # FFV1 -pix_fmt bgr0 .mkv (lossless packed RGB) -> master encode libx264 High 4:2:2
 # yuv422p10le with scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le
-# as the ONLY RGB->YUV conversion. render_info.json records intermediate=ffv1-bgr0; a resume
-# over an info without it or with another value refuses (exit 4, names --fresh).
+# as the ONLY RGB->YUV conversion. render_info.json records intermediate=ffv1-bgr0.
 #
-# Exit: 0 ok, 2 bad args, 3 setup, 4 resume mismatch. Every flag: --help prints usage exit 0,
+# Exit: 0 ok, 2 bad args, 3 setup, 4 --fresh while masters exist. Every flag: --help prints usage exit 0,
 # unknown flag -> usage on stderr exit 2.
 set -euo pipefail
 
@@ -31,21 +31,23 @@ INTERMEDIATE="ffv1-bgr0"
 # helper scripts run under the caller's python (has numpy/PIL), not the system one
 PY="${MP_PYTHON:-python3}"
 
-PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; OUT=""; STAGE=0
+PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; OUT=""; STAGE=0; SUFFIX=""
 while [ $# -gt 0 ]; do case "$1" in
   --project) PROJECT="${2:?}"; shift 2;; --project=*) PROJECT="${1#*=}"; shift;;
   --variant) VARIANT="${2:?}"; shift 2;; --variant=*) VARIANT="${1#*=}"; shift;;
   --mode) MODE="${2:?}"; shift 2;; --mode=*) MODE="${1#*=}"; shift;;
   --frames) FRAMES="${2:?}"; shift 2;; --frames=*) FRAMES="${1#*=}"; shift;;
   --out) OUT="${2:?}"; shift 2;; --out=*) OUT="${1#*=}"; shift;;
+  --suffix) SUFFIX="${2-}"; if [ $# -ge 2 ]; then shift 2; else shift; fi;; --suffix=*) SUFFIX="${1#*=}"; shift;;
   --dry-run) DRY=1; shift;; --fresh) FRESH=1; shift;;
   --banded) BANDED=1; shift;;  # known-bad mode for the chroma gate's discriminant (tests only)
   --stage-only) STAGE=1; shift;;  # stage each scene's site dir, print 'site: DIR', render nothing
   -h|--help) sed -n '2,24p' "$0"; exit 0;;
-  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--dry-run] [--stage-only] [--fresh] [--banded]  (unknown: $1)" >&2; exit 2;;
+  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--banded]  (unknown: $1)" >&2; exit 2;;
 esac; done
-[ -n "$PROJECT" ] && [ -n "$VARIANT" ] && [ -n "$MODE" ] || { echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--dry-run] [--fresh]  (missing --project/--variant/--mode)" >&2; exit 2; }
+[ -n "$PROJECT" ] && [ -n "$VARIANT" ] && [ -n "$MODE" ] || { echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--fresh]  (missing --project/--variant/--mode)" >&2; exit 2; }
 case "$MODE" in test|full) ;; *) echo "bad --mode $MODE (want test|full)" >&2; exit 2;; esac
+re='^(_v[0-9]+)?$'; [[ "$SUFFIX" =~ $re ]] || { echo "bad --suffix '$SUFFIX' (want '' or _v<N>)" >&2; exit 2; }
 [ -f "$PROJECT/project.json" ] || { echo "no project.json in $PROJECT" >&2; exit 3; }
 [ -d "$PROJECT/src" ] || { echo "no src/ in $PROJECT — run the generator first (motion_pipeline generate)" >&2; exit 3; }
 "$PY" - "$PROJECT/project.json" "$VARIANT" <<'PY' || exit 3
@@ -59,9 +61,8 @@ PY
 OUT="${OUT:-$PROJECT/renders/$VARIANT}"   # --out DIR: custom render output directory
 [ $DRY = 1 ] || mkdir -p "$OUT"   # 0.8.4: --dry-run prints the plan only — no filesystem changes
 
-# 0.8.4: --fresh runs FIRST (before the toolchain probe and the resume check) — its cleanup
-# removes a stale render_info.json, so the resume refusal can no longer block the fresh run
-# that would fix it. Masters are .mov since Task 15, so the guard checks *.mov (old .mp4
+# 0.8.4: --fresh runs FIRST (before the toolchain probe) — its cleanup removes a stale
+# render_info.json. Masters are .mov since Task 15, so the guard checks *.mov (old .mp4
 # masters are still refused further below).
 if [ $FRESH = 1 ]; then
   if ls "$OUT"/*.mov >/dev/null 2>&1; then echo "--fresh: masters exist in $OUT — move them away first (never deleted here)" >&2; exit 4; fi
@@ -73,14 +74,9 @@ if [ $DRY = 0 ] && [ $STAGE = 0 ] && command -v hyperframes >/dev/null 2>&1; the
   HFV="$(hyperframes --version 2>/dev/null | tail -1)"
 fi
 
-# resume refusal: an existing render_info.json without the intermediate marker (or with
-# another value) must refuse — old 8-bit-pipeline intermediates would be spliced in as complete.
-# Compared against the hyperframes that WILL render (HFV is set above; the old fallback
-# ${HFV:-0.8.31} ran before HFV existed and refused every 2nd render on another version).
-if [ -f "$OUT/render_info.json" ] && [ $DRY = 0 ] && [ $STAGE = 0 ]; then
-  "$PY" "$TOOLS/render_info.py" check --dir "$OUT" --rev "$VARIANT" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" || exit 4
-fi
-# a stale state is refused (exit 4 above) even without a toolchain; only then the toolchain probe
+# 0.8.13: the resume refusal (exit 4) is deleted — every scene is re-rendered from scratch
+# on every run (rm -rf "$work" below), so nothing is ever resumed and nothing can be mixed.
+# Changed exports are versioned aside by the caller (motion_pipeline/exports.py keep_both).
 if [ $DRY = 0 ] && [ $STAGE = 0 ] && ! command -v hyperframes >/dev/null 2>&1; then
   echo "hyperframes not on PATH (source tools/env.sh)" >&2; exit 3
 fi
@@ -183,10 +179,10 @@ for scene in "${SCENES[@]}"; do
   [ $DRY = 1 ] || { rm -rf "$work"; mkdir -p "$work/frames"; }   # 0.8.4: dry-run touches nothing
   echo "[render_scene] $name mode=$MODE frames=$FRAMES"
   if [ $DRY = 1 ]; then
-    echo "  would: hyperframes render $scene --format png-sequence -> $work/frames -> FFV1 bgr0 $work/raw.mkv -> master $OUT/$name.mov (yuv422p10le bt709)"
+    echo "  would: hyperframes render $scene --format png-sequence -> $work/frames -> FFV1 bgr0 $work/raw.mkv -> master $OUT/$name$SUFFIX.mov (yuv422p10le bt709)"
     continue
   fi
-  [ $STAGE = 1 ] || "$PY" "$TOOLS/render_info.py" start --dir "$OUT" --rev "$VARIANT" --colour blue --parts "$name" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" --content "$PROJECT" >/dev/null
+  [ $STAGE = 1 ] || "$PY" "$TOOLS/render_info.py" start --dir "$OUT" --rev "$VARIANT" --colour blue --parts "$name$SUFFIX" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" --content "$PROJECT" >/dev/null
   # stage the scene as a site directory (hyperframes renders a directory, not a file)
   site="$work/site"; mkdir -p "$site"
   cp "$scene" "$site/index.html"
@@ -248,16 +244,19 @@ for scene in "${SCENES[@]}"; do
     -b:v 49M -maxrate 60M -bufsize 60M -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
     -metadata title="$name" "$work/video.mp4" || exit 1
   # Task 15: mux VO+SFX into the scene master .mov (video stream copied bit-exact, E9)
-  "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name.mov" "$ROOT" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
+  "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name$SUFFIX.mov" "$ROOT" "$SUFFIX" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
 import json, os, sys
-proj_dir, video, out_mov, root = sys.argv[1:5]
+proj_dir, video, out_mov, root, suffix = sys.argv[1:6]
 sys.path.insert(0, root)
 from motion_pipeline import audio_mux, project as pm
 p = pm.load(proj_dir)
 timing = json.load(open(os.path.join(proj_dir, 'timing.json')))
 model = json.load(open(os.path.join(proj_dir, 'transcript_model.json')))
 scenes = json.load(open(os.path.join(proj_dir, 'src', 'scenes.json')))
-scene = next(s for s in scenes if s['file'] == os.path.basename(out_mov)[:-4] + '.html')
+base = os.path.basename(out_mov)[:-4]
+if suffix and base.endswith(suffix):
+    base = base[:-len(suffix)]
+scene = next(s for s in scenes if s['file'] == base + '.html')
 vo = p.get('vo')
 if vo and not os.path.isabs(vo):
     vo = os.path.join(proj_dir, vo)
@@ -289,7 +288,7 @@ PY
     if [ -n "$overlap" ]; then
       echo "chroma gate skipped: strip overlaps zone/AI graphic ($overlap)"
       DIAG_GATES="$DIAG_GATES; chroma $name: skipped (strip overlap)"
-    elif ! "$PY" "$TOOLS/check_chroma_steps.py" --video "$OUT/$name.mov" --frame 0 --strip "$strip" --max-step 2.0; then
+    elif ! "$PY" "$TOOLS/check_chroma_steps.py" --video "$OUT/$name$SUFFIX.mov" --frame 0 --strip "$strip" --max-step 2.0; then
       echo "chroma gate FAILED for $name (strip $strip) — master kept in $OUT, render_info not VERIFIED (exit 6)" >&2
       DIAG_ERR="chroma gate FAILED for $name"
       exit 6
@@ -298,7 +297,7 @@ PY
     fi
   fi
   rm -rf "$work"  # no video-only copy is ever kept (user 2026-11-16)
-  echo "[render_scene] $name ok: $got fr -> $OUT/$name.mov"
+  echo "[render_scene] $name ok: $got fr -> $OUT/$name$SUFFIX.mov"
 done
 # old .mp4 masters are refused (masters are .mov now)
 if [ $DRY = 0 ] && [ $STAGE = 0 ] && ls "$OUT"/*.mp4 >/dev/null 2>&1; then
@@ -308,17 +307,17 @@ fi
 # Task 15 outputs after all scenes: timeline.json, preview, optional joined master, info fields
 [ $DRY = 1 ] && { echo "[render_scene] dry run complete"; exit 0; }
 [ $STAGE = 1 ] && { echo "[render_scene] staged sites only"; exit 0; }
-"$PY" - "$PROJECT" "$VARIANT" "$OUT" "$ROOT" <<'PY'
+"$PY" - "$PROJECT" "$VARIANT" "$OUT" "$ROOT" "$SUFFIX" <<'PY'
 import json, os, sys
-proj_dir, variant, out, root = sys.argv[1:5]
+proj_dir, variant, out, root, suffix = sys.argv[1:6]
 sys.path.insert(0, root)
 from motion_pipeline import audio_mux, project as pm
 p = pm.load(proj_dir)
 fps = p['fps']
 scenes = json.load(open(os.path.join(proj_dir, 'src', 'scenes.json')))
-movs = [os.path.join(out, s['file'][:-5] + '.mov') for s in scenes]
-audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, fps)
-audio_mux.preview(movs, os.path.join(out, f'{variant}_preview.mp4'))
+movs = [os.path.join(out, s['file'][:-5] + suffix + '.mov') for s in scenes]
+audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, fps, suffix)
+audio_mux.preview(movs, os.path.join(out, f'{variant}{suffix}_preview.mp4'))
 timing = json.load(open(os.path.join(proj_dir, 'timing.json')))
 model = json.load(open(os.path.join(proj_dir, 'transcript_model.json')))
 vo = p.get('vo')
@@ -328,7 +327,7 @@ cues = audio_mux.sfx_cues(proj_dir, timing, model)
 full = os.environ.get('FULL_MASTER') or ('1' if p.get('full_master') else '0')
 if full == '1':
     ok, frames = audio_mux.join([dict(s, file=m) for s, m in zip(scenes, movs)],
-                                os.path.join(out, f'{variant}_full.mov'), vo, cues)
+                                os.path.join(out, f'{variant}{suffix}_full.mov'), vo, cues)
     want = sum(round((s['end'] - s['start']) * fps) for s in scenes)
     if not ok or frames != want:
         print(f'[render_scene] joined master SKIPPED: concat frames {frames} != {want} (re-encode is forbidden, D2)')

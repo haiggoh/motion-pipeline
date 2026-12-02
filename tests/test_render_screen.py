@@ -163,3 +163,188 @@ async def test_full_render_open_targets_renders_root_or_variant(tmp_path, monkey
         await choose(pilot, scr, 'open')
         await pilot.pause()
         assert opened and opened[0] == ['open', os.path.join(d2, 'renders', 'solo')], opened
+
+
+# ---- 0.8.13: export-choice overlay + delete-test-renders prompt (plan …-export-versioning.md) ----
+
+def _legacy_masters(d, variant='default', fingerprint=None):
+    import json
+    out = os.path.join(d, 'renders', variant)
+    os.makedirs(out, exist_ok=True)
+    open(os.path.join(out, 'scene_00_a.mov'), 'wb').write(b'x')
+    info = {'rev': variant}
+    if fingerprint is not None:
+        info['fingerprint'] = fingerprint
+    with open(os.path.join(out, 'render_info.json'), 'w') as f:
+        json.dump(info, f)
+    return out
+
+
+def _overlay_text(screen):
+    return ' '.join(str(s.render()) for s in screen.query(Static))
+
+
+def _capture_starts(monkeypatch):
+    import motion_pipeline.tui.app as appmod
+    started = []
+    real = appmod.run_command
+
+    def fake(app, cmd, log, on_finish=None, **kw):
+        started.append(list(cmd))
+        return real(app, cmd, log, on_finish=on_finish, **kw)
+
+    monkeypatch.setattr(appmod, 'run_command', fake)
+    return started
+
+
+@pytest.mark.asyncio
+async def test_changed_export_opens_overlay_with_labels(tmp_path):
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        assert isinstance(app.screen, ExportChoiceScreen), type(app.screen)
+        text = _overlay_text(app.screen)
+        assert 'rendered before 0.8.13' in text and 'default_v1' in text, text
+        assert 're-link it in Premiere' in text, text   # the broken-NLE-links warning is shown
+
+
+@pytest.mark.asyncio
+async def test_overlay_dims_screen_behind(tmp_path):
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        scr = app.screen
+        undimmed = scr.query_one('.title').styles.color
+        await choose(pilot, scr, 'run')
+        await pilot.pause(0.4)
+        assert isinstance(app.screen, ExportChoiceScreen)
+        assert scr.has_class('dimmed')
+        assert scr.query_one('.title').styles.color != undimmed   # computed style changed
+
+
+@pytest.mark.asyncio
+async def test_keep_both_runs_with_flag(tmp_path, monkeypatch):
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    started = _capture_starts(monkeypatch)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        modal = app.screen
+        assert isinstance(modal, ExportChoiceScreen) and not started
+        keep = next(b for b in modal.query('Button') if 'Keep both' in str(b.label))
+        keep.press()
+        await pilot.pause(0.4)
+        assert started and started[0][-1] == '--keep-both', started
+
+
+@pytest.mark.asyncio
+async def test_cancel_starts_nothing(tmp_path, monkeypatch):
+    from motion_pipeline.tui.app import ExportChoiceScreen, RenderScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    started = _capture_starts(monkeypatch)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        modal = app.screen
+        assert isinstance(modal, ExportChoiceScreen)
+        cancel = next(b for b in modal.query('Button') if str(b.label) == 'Cancel')
+        cancel.press()
+        await pilot.pause(0.4)
+        assert not started
+        assert isinstance(app.screen, RenderScreen)
+
+
+@pytest.mark.asyncio
+async def test_unchanged_export_no_overlay(tmp_path, monkeypatch):
+    from motion_pipeline import exports
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d, fingerprint=exports.fingerprint(d))
+    started = _capture_starts(monkeypatch)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        assert not isinstance(app.screen, ExportChoiceScreen)
+        assert started and '--keep-both' not in started[0] and '--overwrite' not in started[0]
+
+
+def test_no_start_fresh_action():
+    from motion_pipeline.tui.app import RenderScreen
+    assert all(a != 'fresh' for a, _ in RenderScreen.ACTIONS)
+
+
+@pytest.mark.asyncio
+async def test_delete_prompt_after_test_render(tmp_path):
+    from motion_pipeline.tui.app import TestRendersScreen
+    d = mk(tmp_path / 'proj')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'x' * 100)
+    app = MenuApp(test_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        for _ in range(100):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, TestRendersScreen):
+                break
+        assert isinstance(app.screen, TestRendersScreen), type(app.screen)
+        text = _overlay_text(app.screen)
+        assert '100' in text, text   # the size is shown
+        delete = next(b for b in app.screen.query('Button') if str(b.label) == 'Delete')
+        delete.press()
+        await pilot.pause(0.4)
+        assert not os.path.exists(tr), 'Delete removes the listed test-render dirs'
+
+
+@pytest.mark.asyncio
+async def test_keep_leaves_test_renders(tmp_path):
+    from motion_pipeline.tui.app import TestRendersScreen
+    d = mk(tmp_path / 'proj')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'x')
+    app = MenuApp(test_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        for _ in range(100):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, TestRendersScreen):
+                break
+        assert isinstance(app.screen, TestRendersScreen)
+        keep = next(b for b in app.screen.query('Button') if str(b.label) == 'Keep')
+        keep.press()
+        await pilot.pause(0.4)
+        assert os.path.isdir(tr), 'Keep leaves the test renders in place'

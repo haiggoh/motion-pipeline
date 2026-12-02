@@ -2,6 +2,6 @@
   "name": "motion-pipeline-tools",
   "private": true,
   "dependencies": {
-    "hyperframes": "0.8.31"
+    "hyperframes": "^0.10.7"
   }
 }

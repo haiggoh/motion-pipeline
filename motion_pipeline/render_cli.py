@@ -73,18 +73,38 @@ def chrome_path():
     return os.path.join(chrome_root(), CHROME_SUBPATH)
 
 
+def _hf_version(base):
+    """The version of the hyperframes install under <base>/node_modules, or None."""
+    pj = os.path.join(base, 'node_modules', 'hyperframes', 'package.json')
+    try:
+        with open(pj) as f:
+            return json.load(f).get('version')
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def find_hyperframes():
     env = os.environ.get('MP_HYPERFRAMES')
     if env:
         if not os.access(env, os.X_OK):
             raise ValueError(f'MP_HYPERFRAMES is set but is not an executable: {env}')
         return env
+    pin = hf_pin()
+    stale = None
     for base in (PKG_ROOT, toolchain_dir()):
+        # 0.8.13: a candidate counts only at the pin — a stale cache must reinstall, not render
         p = os.path.join(base, 'node_modules', '.bin', 'hyperframes')
         if os.access(p, os.X_OK):
-            return p
+            found = _hf_version(base)
+            if found == pin:
+                return p
+            if stale is None:
+                stale = (found, base)
+    if stale:
+        raise Missing(f'hyperframes {stale[0]} in {stale[1]} ≠ pin {pin} — reinstalling '
+                      f'(motion-pipeline --setup-render)')
     raise Missing('hyperframes — run: motion-pipeline --setup-render  '
-                  f'(installs hyperframes@{hf_pin()} into {toolchain_dir()})')
+                  f'(installs hyperframes@{pin} into {toolchain_dir()})')
 
 
 def node_bin_dir():
@@ -435,11 +455,15 @@ def remux(project_dir, variant=None, out=None):
     """--mode remux (Task 15): re-mux every scene .mov with the CURRENT VO/SFX, reading the video
     stream from the existing .mov (bit-exact copy). Refuses when spans changed or a .mov is
     missing (exit 3); a video-hash mismatch leaves the original untouched (exit 7)."""
-    from . import audio_mux
+    from . import audio_mux, exports
     from . import project as pm
     p = pm.load(project_dir)
     variant = variant or 'default'
-    out = out or os.path.join(project_dir, 'renders', variant)
+    if out is None:
+        out, version = exports.latest(project_dir, variant)
+        suf = exports.suffix(version)
+    else:
+        suf = ''
     scenes = load_json(os.path.join(project_dir, 'src', 'scenes.json'))
     info_path = os.path.join(out, 'render_info.json')
     if os.path.isfile(info_path):
@@ -456,7 +480,7 @@ def remux(project_dir, variant=None, out=None):
     model = load_json(os.path.join(project_dir, 'transcript_model.json'))
     cues = audio_mux.sfx_cues(project_dir, timing, model)
     for s in scenes:
-        mov = os.path.join(out, s['file'][:-5] + '.mov')
+        mov = os.path.join(out, s['file'][:-5] + suf + '.mov')
         if not os.path.isfile(mov):
             print(f'remux refused: {mov} missing — re-render needed (exit 3)', file=sys.stderr)
             return 3
@@ -467,17 +491,25 @@ def remux(project_dir, variant=None, out=None):
                   file=sys.stderr)
             return 7
         os.replace(tmp, mov)
-    movs = [os.path.join(out, s['file'][:-5] + '.mov') for s in scenes]
-    audio_mux.preview(movs, os.path.join(out, f'{variant}_preview.mp4'))
-    audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, p['fps'])
-    _write_sequence(project_dir, p, out, variant)  # remux rewrites the sequence too
+    movs = [os.path.join(out, s['file'][:-5] + suf + '.mov') for s in scenes]
+    audio_mux.preview(movs, os.path.join(out, f'{variant}{suf}_preview.mp4'))
+    audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, p['fps'], suffix=suf)
+    _write_sequence(project_dir, p, out, variant, suffix=suf)  # remux rewrites the sequence too
     if p.get('full_master'):
         ok, frames = audio_mux.join([dict(s, file=m) for s, m in zip(scenes, movs, strict=True)],
-                                    os.path.join(out, f'{variant}_full.mov'), vo, cues)
+                                    os.path.join(out, f'{variant}{suf}_full.mov'), vo, cues)
         want = sum(round((s['end'] - s['start']) * p['fps']) for s in scenes)
         if not ok or frames != want:
             print(f'[render_cli] joined master SKIPPED: concat frames {frames} != {want} '
                   '(re-encode is forbidden, D2)', file=sys.stderr)
+    if os.path.isfile(info_path):   # remux re-muxes from the CURRENT inputs — refresh the fingerprint
+        info = load_json(info_path)
+        info['fingerprint'] = exports.fingerprint(project_dir)
+        tmp = info_path + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(info, f, indent=2)
+            f.write('\n')
+        os.replace(tmp, info_path)
     return 0
 
 
@@ -532,8 +564,9 @@ def prepare_test_project(project_dir):
     return scratch
 
 
-def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None):
-    from . import audio_mux, generate, project
+def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None,
+           on_existing=None):
+    from . import audio_mux, exports, generate, project
     env = dict(os.environ)
     if full_master is not None:
         env['FULL_MASTER'] = '1' if full_master else '0'
@@ -561,10 +594,24 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
         print(f'[render_cli] generate variant {v}', flush=True)
         # Task 12 test_frames mode: a test render caps every scene at 60 frames (E7)
         generate.generate(work, v, max_seconds=(60 / p['fps']) if mode == 'test' else None)
-        vout = (out if len(variants) == 1 else os.path.join(out, v)) if out \
-            else os.path.join(project_dir, 'renders', v)
+        if out:
+            vout = out if len(variants) == 1 else os.path.join(out, v)
+            suf = ''                       # explicit --out bypasses versioning
+        elif mode == 'test':
+            # 0.8.13 Task 2b: test renders go to scratch/test-render/, never into renders/
+            vout = os.path.join(project_dir, 'scratch', 'test-render', v)
+            suf = ''
+        else:
+            st = exports.state(project_dir, v)
+            vout, suf = st.dir, exports.suffix(st.version)
+            if st.has_masters and st.changed:
+                choice = on_existing or 'keep-both'
+                print(f'[render_cli] export made differently ({", ".join(st.changed)}) -> {choice}',
+                      flush=True)
+                if choice == 'keep-both':
+                    vout, suf = exports.keep_both(project_dir, v)
         cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', work,
-               '--variant', v, '--mode', mode, '--out', vout]
+               '--variant', v, '--mode', mode, '--out', vout, '--suffix', suf]
         if dry_run:
             cmd.append('--dry-run')
         print('[render_cli] ' + ' '.join(cmd), flush=True)
@@ -574,13 +621,22 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
         if dry_run:
             continue   # 0.8.4: a dry run writes NO artifacts (render_scene printed the plan only)
         scenes = load_json(os.path.join(work, 'src', 'scenes.json'))
-        audio_mux.write_timeline(os.path.join(vout, 'timeline.json'), scenes, p['fps'])
-        _write_sequence(project_dir, p, vout, v)  # Task 15c: Premiere-importable FCP 7 XML
+        audio_mux.write_timeline(os.path.join(vout, 'timeline.json'), scenes, p['fps'], suffix=suf)
+        _write_sequence(project_dir, p, vout, v, suffix=suf)  # Task 15c: Premiere-importable FCP 7 XML
+        info_path = os.path.join(vout, 'render_info.json')
+        if os.path.isfile(info_path):   # 0.8.13: record the inputs this render was made from
+            info = load_json(info_path)
+            info['fingerprint'] = exports.fingerprint(project_dir)
+            tmp = info_path + '.tmp'
+            with open(tmp, 'w') as f:
+                json.dump(info, f, indent=2)
+                f.write('\n')
+            os.replace(tmp, info_path)
     return rc
 
 
-def _write_sequence(project_dir, p, vout, variant):
-    """Write <variant>_sequence.xml (FCP 7 XML) next to timeline.json (Task 15c)."""
+def _write_sequence(project_dir, p, vout, variant, suffix=''):
+    """Write <variant><suffix>_sequence.xml (FCP 7 XML) next to timeline.json (Task 15c)."""
     from . import premiere_xml
     tl_path = os.path.join(vout, 'timeline.json')
     if not os.path.isfile(tl_path):
@@ -588,8 +644,8 @@ def _write_sequence(project_dir, p, vout, variant):
     scenes = load_json(tl_path)
     for s in scenes:
         s['file'] = os.path.join(vout, s['file'])  # absolute paths (Premiere relinks if moved)
-    full = os.path.join(vout, f'{variant}_full.mov')
-    premiere_xml.write_sequence(os.path.join(vout, f'{variant}_sequence.xml'),
+    full = os.path.join(vout, f'{variant}{suffix}_full.mov')
+    premiere_xml.write_sequence(os.path.join(vout, f'{variant}{suffix}_sequence.xml'),
                                 f"{p['name']} – {variant}", scenes, p['fps'],
                                 p['resolution'][0], p['resolution'][1],
                                 full_master=full if (p.get('full_master') and os.path.isfile(full))
@@ -642,6 +698,15 @@ def main(argv=None):
     ap.add_argument('--full-master', dest='full_master', action='store_true', default=None,
                    help='override the joined-master opt-in for this run')
     ap.add_argument('--no-full-master', dest='full_master', action='store_false')
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument('--overwrite', dest='on_existing', action='store_const', const='overwrite',
+                   help='a changed export dir is overwritten in place')
+    g.add_argument('--keep-both', dest='on_existing', action='store_const', const='keep-both',
+                   help='a changed export dir is versioned aside (_vN), the render goes to a fresh '
+                        '_v<N+1> dir (default when no flag is given)')
+    ap.add_argument('--clean-test-renders', action='store_true',
+                    help='list test renders under <project>/scratch/; deletes only with --yes')
+    ap.add_argument('--yes', action='store_true', help='with --clean-test-renders: actually delete')
     a = ap.parse_args(argv)
     try:
         if a.check:
@@ -673,12 +738,30 @@ def main(argv=None):
             print(f'timings saved — {len(model["words"])} words, {n_ch} chapter'
                   + ('s' if n_ch != 1 else '') + f', engine {timing["method"]}', flush=True)
             return 0
+        if a.clean_test_renders:
+            if not a.project:
+                ap.error('--clean-test-renders needs --project')
+            from . import exports
+            pd = os.path.abspath(a.project)
+            dirs = exports.test_render_dirs(pd)
+            if not dirs:
+                print('no test renders under scratch/')
+                return 0
+            for d, s in dirs:
+                print(f'  {d}  ({s} bytes)')
+            print(f'test renders: {len(dirs)} dir(s), {sum(s for _, s in dirs)} bytes total')
+            if not a.yes:
+                print('nothing deleted — pass --yes to delete these')
+                return 0
+            removed = exports.delete_test_renders(pd)
+            print(f'deleted {len(removed)} test-render dir(s)')
+            return 0
         if not a.project or not a.mode:
-            ap.error('--project and --mode are required (or use --check / --check-graphics / --render-test / --prepare-only / --setup)')
+            ap.error('--project and --mode are required (or use --check / --check-graphics / --render-test / --prepare-only / --setup / --clean-test-renders)')
         if a.mode == 'remux':
             return remux(os.path.abspath(a.project), a.variant, a.out)
         return render(os.path.abspath(a.project), a.mode, a.variant, a.out, a.dry_run,
-                      full_master=a.full_master)
+                      full_master=a.full_master, on_existing=a.on_existing)
     except Missing as e:
         print(f'missing dependency: {e}', file=sys.stderr)
         return 3

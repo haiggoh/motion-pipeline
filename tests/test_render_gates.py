@@ -214,18 +214,15 @@ def test_fresh_refuses_when_mov_masters_exist(tmp_path):
     assert (out / 'scene_00_s.mov').exists(), '--fresh deleted a master'
 
 
-def test_fresh_recovers_a_stale_resume_state(tmp_path):
-    """A render_info.json that fails the resume check blocks a plain run (exit 4) — but
-    --fresh cleans it first, so the fresh run gets past the resume refusal."""
+def test_stale_render_info_no_longer_refuses(tmp_path):
+    """0.8.13: the resume refusal (exit 4) is deleted — a foreign render_info.json no longer
+    blocks the render; the run proceeds and rewrites the info for 'default'."""
     p = make_project(tmp_path / 'res')
     out = tmp_path / 'out'
     out.mkdir()
     (out / 'render_info.json').write_text('{"rev": "other-variant"}')   # incompatible
-    r_plain = _run(p, ['--out', str(out)])
-    assert r_plain.returncode == 4, (r_plain.returncode, r_plain.stderr[-200:])
     b, _calls = make_bin(tmp_path)
-    r_fresh = _run(p, ['--fresh', '--out', str(out)], bin_dir=b)
-    assert r_fresh.returncode == 0, (r_fresh.returncode, r_fresh.stderr[-300:])
-    # the stale file was cleaned (not resumed into) — the fresh render rewrote it for 'default'
+    r = _run(p, ['--out', str(out)], bin_dir=b)
+    assert r.returncode == 0, (r.returncode, r.stderr[-300:])
     info = json.loads((out / 'render_info.json').read_text())
     assert info.get('rev') == 'default', info
