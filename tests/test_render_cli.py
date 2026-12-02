@@ -399,27 +399,66 @@ def test_ensure_toolchain_bins_downloads_into_cache(tmp_path, monkeypatch):
     tgz = tmp_path / 'node.tgz'
     with tarfile.open(tgz, 'w:gz') as tf:
         tf.add(src / 'node-v24.19.0-darwin-arm64', arcname='node-v24.19.0-darwin-arm64')
-    # real ffmpeg zip fixture
-    zpath = tmp_path / 'ff.zip'
-    with zipfile.ZipFile(zpath, 'w') as zf:
-        zf.writestr(f'ffmpeg-{render_cli.FFMPEG_PIN}-macos-arm64/ffmpeg', '#!/bin/bash\n')
+    zips = _ff_zips(tmp_path, monkeypatch)
+    real_run = subprocess.run
+    monkeypatch.setattr(render_cli.subprocess, 'run', _fake_download(tgz, zips, real_run))
+    bins = render_cli._ensure_toolchain_bins()
+    assert any(b.endswith(os.path.join('node', f'v{render_cli.NODE_PIN}', 'bin')) for b in bins)
+    ff_dir = [b for b in bins if 'ffmpeg' in b][0]  # noqa: RUF015
+    # 0.8.14: BOTH binaries (preflight needs ffprobe; the old fallback never fetched it)
+    assert os.access(os.path.join(ff_dir, 'ffmpeg'), os.X_OK)
+    assert os.access(os.path.join(ff_dir, 'ffprobe'), os.X_OK)
+    assert not [f for f in os.listdir(ff_dir) if f.endswith('.zip')]
 
+
+def _ff_zips(tmp_path, monkeypatch, tamper=None):
+    """Zips shaped like the REAL martin-riedl.de downloads (one binary at the top level, checked
+    2026-12-02); the pinned checksums are pointed at these fixtures unless one is tampered."""
+    import hashlib
+    zips, sums = {}, {}
+    for tool in ('ffmpeg', 'ffprobe'):
+        z = tmp_path / f'{tool}-fixture.zip'
+        with zipfile.ZipFile(z, 'w') as zf:
+            zf.writestr(tool, '#!/bin/bash\n')
+        zips[tool] = z
+        sums[tool] = hashlib.sha256(z.read_bytes()).hexdigest()
+    if tamper:
+        sums[tamper] = '0' * 64
+    monkeypatch.setattr(render_cli, 'FFMPEG_SHA256', sums)
+    return zips
+
+
+def _fake_download(tgz, zips, real_run):
     def fake_run(cmd, *a, **k):
         if cmd[0] == 'cu' + 'rl':
-            src_url = cmd[2]
-            dst = cmd[4]
-            fixture = tgz if 'nodejs' in src_url else zpath
+            src_url, dst = cmd[2], cmd[4]
+            if 'nodejs' in src_url:
+                fixture = tgz
+            else:
+                assert src_url == render_cli.FFMPEG_STATIC_URL.format(
+                    build=render_cli.FFMPEG_BUILD, tool=os.path.basename(dst)[:-4]), src_url
+                fixture = zips[os.path.basename(dst)[:-4]]
             if os.path.abspath(fixture) != os.path.abspath(dst):
                 shutil.copy(fixture, dst)
             return subprocess.CompletedProcess(cmd, 0, '', '')
         return real_run(cmd, *a, **k)   # ditto runs for real on the real zip
+    return fake_run
 
-    real_run = subprocess.run
-    monkeypatch.setattr(render_cli.subprocess, 'run', fake_run)
-    bins = render_cli._ensure_toolchain_bins()
-    assert any(b.endswith(os.path.join('node', f'v{render_cli.NODE_PIN}', 'bin')) for b in bins)
-    ff_dir = [b for b in bins if 'ffmpeg' in b][0]  # noqa: RUF015
-    assert os.access(os.path.join(ff_dir, 'ffmpeg'), os.X_OK)
+
+def test_ffmpeg_static_build_with_a_wrong_checksum_is_refused(tmp_path, monkeypatch):
+    """0.8.14: the fallback downloads an executable; a file that does not match the pinned
+    sha256 (moved, replaced, truncated) is refused and nothing is installed from it."""
+    node = tmp_path / 'node' / f'v{render_cli.NODE_PIN}' / 'bin' / 'node'
+    node.parent.mkdir(parents=True)
+    node.write_text('#!/bin/bash\n')
+    os.chmod(node, 0o755)
+    monkeypatch.setattr(render_cli, 'cache_root', lambda: str(tmp_path))
+    zips = _ff_zips(tmp_path, monkeypatch, tamper='ffprobe')
+    monkeypatch.setattr(render_cli.subprocess, 'run', _fake_download(None, zips, subprocess.run))
+    with pytest.raises(render_cli.Missing, match='checksum'):
+        render_cli._ensure_toolchain_bins()
+    ff_dir = tmp_path / f'ffmpeg-{render_cli.FFMPEG_PIN}-macos-arm64'
+    assert not (ff_dir / 'ffprobe').exists() and not list(ff_dir.glob('*.zip'))
 
 
 # ---- 0.8.13: versioned exports + test renders under scratch/ (plan …-0.8.13-export-versioning.md) ----

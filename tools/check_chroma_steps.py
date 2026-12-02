@@ -8,7 +8,8 @@ Decodes frame N of VIDEO as yuv422p10le, reads the Cb plane (4:2:2: half width, 
 averages it over the strip's rows y0..y1 (full-res coordinates; Cb columns are x/2) and prints:
   - max |neighbour step| between adjacent averaged Cb columns, in 10-bit codes
   - the % of averaged samples that are multiples of 4 (the 8-bit-derived staircase signature)
-exit 0 when max step <= --max-step, 1 when it exceeds it, 2 on bad arguments, 3 on decode error.
+exit 0 when max step <= --max-step, 1 when it exceeds it OR the strip is perfectly flat (nothing
+to measure, 0.8.14), 2 on bad arguments, 3 on decode error.
 Strips per part live in tools/mac/chroma_strips.json {part: [{frame, strip}]} (part-local frames,
 background-only rectangles — each confirmed by viewing a still when it was picked).
 """
@@ -82,6 +83,13 @@ def main():
     prof = cb[cy0:cy1, cx0:cx1].mean(axis=0)
     steps = np.abs(np.diff(prof))
     max_step = float(steps.max())
+    if np.ptp(cb[cy0:cy1, cx0:cx1]) == 0:
+        # 0.8.14: a painted, dithered background is never perfectly flat — a flat strip means the
+        # frame showed no background (frame 0 used to be transparent = black), so nothing was
+        # measured; passing it hid a real staircase for weeks
+        print(f"strip x{x0}-{x1} y{y0}-{y1} at frame {args.frame}: perfectly flat Cb — nothing to measure")
+        print("FAIL: nothing to measure (no background painted in the strip)")
+        sys.exit(1)
     mod4 = float(100.0 * np.mean(np.round(prof) % 4 == 0))
     verdict = "PASS" if max_step <= args.max_step else "FAIL"
     print(f"strip x{x0}-{x1} y{y0}-{y1} at frame {args.frame}: {cx1 - cx0} Cb cols x {cy1 - cy0} rows")

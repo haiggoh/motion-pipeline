@@ -88,6 +88,25 @@ def test_sfx_cue_lands_at_anchor(tmp_path):
     assert abs(peak / 48000 - cue_t) <= 0.001, (peak / 48000, cue_t)
 
 
+def test_sfx_cue_of_a_later_scene_muxes(tmp_path):
+    """0.8.14: SFX inputs were numbered over ALL cues, so a scene whose cue is not the first
+    in the project list referenced a missing input ([4:a] with 3 inputs, ffmpeg exit 234)."""
+    import numpy as np
+    v = _video(tmp_path / 'v.mp4', dur=1.0)
+    vo = _wav(tmp_path / 'vo.wav', 2.0, freq=220)
+    early = _wav(tmp_path / 'early.wav', 0.05, freq=2000)
+    late = _wav(tmp_path / 'late.wav', 0.05, freq=2000)
+    cues = [{'file': early, 'time': 0.5, 'gain_db': 0.0},    # scene A (0-1)
+            {'file': late, 'time': 1.4, 'gain_db': 0.0}]     # scene B (1-2)
+    out = str(tmp_path / 'b.mov')
+    audio_mux.mux_scene(v, out, 1.0, 2.0, vo, cues)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', out, '-map', '0:a:1', '-f', 's16le',
+                          '-ar', '48000', '-ac', '1', '-'], capture_output=True).stdout
+    samples = np.frombuffer(raw, dtype=np.int16)
+    peak = int(np.argmax(np.abs(samples)))
+    assert abs(peak / 48000 - 0.4) <= 0.001, peak / 48000   # the LATE cue, 0.4 s into scene B
+
+
 def test_remux_keeps_video_bit_identical(tmp_path):
     v = _video(tmp_path / 'v.mp4')
     vo1 = _wav(tmp_path / 'vo1.wav', 2.0, freq=440)

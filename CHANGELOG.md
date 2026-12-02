@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.8.14] — 2026-12-02 — full renders finish, real progress, no banding, better lyric timing
+
+- **Full renders no longer fail on scenes with sound effects.** The SFX inputs were numbered
+  over all cues of the project, so a scene whose cue was not the first one referenced a missing
+  ffmpeg input (`Invalid file index`) and left a 0-byte master.
+- **Real render progress.** hyperframes writes its frames only at the very end, so counting
+  files showed `0/60, 0/60, …` and then `60/60`. Progress now follows hyperframes' own capture
+  counter, is shown as a progress bar, and repeated lines are no longer written to the log.
+- **No empty first frame.** The background painted only on wall-clock ticks, so frame 0 of
+  every scene was transparent (black, and the test-render preview showed only that). It now
+  paints at once and follows the timeline. Renders also got faster (1 s test: 77 s → 26 s),
+  because hyperframes no longer falls back to its slow capture mode.
+- **No colour banding in masters, and a quality setting.** The master encode starved smooth
+  gradients on easy content (the chroma gate measured 2.37 against its 2.0 limit, while the
+  lossless intermediate measured ~1.0). The render screen has a new **Master quality** setting:
+  Balanced · ~125 Mbit/s (default), High · ~160 Mbit/s, Highest · ~200 Mbit/s. Nothing lower is
+  offered, because lower settings bring the banding back. Masters are about 2.3× larger than
+  in 0.8.13 at the default.
+- **The banding check can no longer pass on nothing.** It looked at frame 0, which was empty,
+  so it passed every render without measuring anything. A perfectly flat strip now fails as
+  "nothing to measure".
+- **Much better lyric timing for songs.** The matcher paired a song's first chorus with its
+  last repeat and dropped everything recognised in between (a test song: 114 of 355 words
+  matched → 239 now). Unmatched words are no longer piled onto one instant (232 zero-length
+  words → 0, so no more zero-length scenes): they go where whisper heard sound, are spread
+  over the gap, and skip instrumental breaks.
+- **Re-rendering into a folder with a finished render works.** A check for old `.mp4` masters
+  also matched the render's own preview, so every second render into the same folder failed
+  with exit 3 after rendering everything.
+- The test-render preview shows the clip's last frame instead of frame 0.
+- Overwrite / Keep both box: everything behind it is now fully dimmed and the box has a heavy
+  bright border; the Keep both button names the real new folder (`_v2`, it said `_v1`).
+- **The ffmpeg download for Macs without Homebrew ffmpeg works again.** Its source removed the
+  pinned 7.1 file (404), and it never downloaded `ffprobe`. It now installs native Apple Silicon
+  **ffmpeg 9.1 + ffprobe** (the newest release), pinned by checksum, so a changed file is
+  refused. A release check now fails when this pin falls behind the newest ffmpeg or its download
+  goes dead.
+- hyperframes 0.10.10 (npm latest).
+
 ## [0.8.13] — 2026-12-02 — renders never refuse on stale state; versioned exports; hyperframes 0.10.7
 
 - The exit-4 "made differently" refusal is gone (nothing is ever resumed — every scene is

@@ -348,3 +348,54 @@ async def test_keep_leaves_test_renders(tmp_path):
         keep.press()
         await pilot.pause(0.4)
         assert os.path.isdir(tr), 'Keep leaves the test renders in place'
+
+
+@pytest.mark.asyncio
+async def test_keep_both_label_names_the_real_new_folder(tmp_path):
+    """0.8.14: an unversioned legacy export is renamed to _v1, so the NEW export is _v2 —
+    the button said '→ default_v1' while exports.keep_both returned '_v2'."""
+    from textual.widgets import Button
+    from motion_pipeline import exports
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        assert isinstance(app.screen, ExportChoiceScreen)
+        label = str(app.screen.query_one('#btn-keep', Button).label)
+    _new_dir, suffix = exports.keep_both(d, 'default')
+    assert label.endswith(f'default{suffix})'), (label, suffix)
+    assert suffix == '_v2'
+
+
+@pytest.mark.asyncio
+async def test_dimmed_screen_dims_highlighted_row_and_bold(tmp_path):
+    """0.8.14 (user: 'dim the text menu behind it even more'): with the overlay up, the
+    highlighted menu row and bold title of the screen BELOW lose their colour and weight."""
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    from motion_pipeline.tui.base import ActionMenu
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        scr = app.screen
+        menu = scr.query_one('#actions', ActionMenu)
+        hl_before = menu.get_component_rich_style('option-list--option-highlighted')
+        await choose(pilot, scr, 'run')
+        await pilot.pause(0.4)
+        assert isinstance(app.screen, ExportChoiceScreen)
+        hl = menu.get_component_rich_style('option-list--option-highlighted')
+        title = scr.query_one('.title').rich_style
+        plain = scr.query_one('#log').rich_style if scr.query('#log') else title
+    assert hl.color != hl_before.color, (hl, hl_before)      # no longer the bright-blue highlight
+    assert hl.color == plain.color, (hl, plain)              # same grey as the rest of the screen
+    assert not hl.bold and not title.bold, (hl, title)
+    assert hl.dim and title.dim

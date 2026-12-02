@@ -58,6 +58,20 @@ if sys.argv[2] not in p.get('variants', []):
     sys.exit(1)
 PY
 
+# 0.8.14 master quality (project.json master_qpmax, render_cli.MASTER_QUALITY): one source for the
+# allowed set; a value outside it (e.g. a hand-edited 20, which brings banding back) refuses
+QPMAX=$("$PY" - "$PROJECT/project.json" "$ROOT" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from motion_pipeline.render_cli import MASTER_QUALITY, MASTER_QUALITY_DEFAULT
+q = json.load(open(sys.argv[1])).get('master_qpmax', MASTER_QUALITY_DEFAULT)
+ok = [v for v, _ in MASTER_QUALITY]
+if q not in ok:
+    sys.exit(f"master_qpmax {q} not allowed (allowed: {', '.join(map(str, ok))}) — lower quality brings chroma banding back")
+print(q)
+PY
+) || exit 2
+
 OUT="${OUT:-$PROJECT/renders/$VARIANT}"   # --out DIR: custom render output directory
 [ $DRY = 1 ] || mkdir -p "$OUT"   # 0.8.4: --dry-run prints the plan only — no filesystem changes
 
@@ -209,15 +223,23 @@ for scene in "${SCENES[@]}"; do
   # process group (tui/jobs.py), so this child stops with the script
   (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality high --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
   hfpid=$!
+  # 0.8.14: hyperframes writes the PNGs only at the END (a file count said 0/N for the whole
+  # capture); read its own '@hf-progress {"code":"capture","done":N,...}' lines instead, and
+  # print a progress line only when the value CHANGES (no 0/60, 0/60, ... runs)
+  last=-1
   while kill -0 "$hfpid" 2>/dev/null; do
-    d=$(find "$work/frames" -name '*.png' 2>/dev/null | wc -l | tr -d ' ') || d=0
+    d=$(grep -o '"code":"capture","done":[0-9]*' "$work/render.log" 2>/dev/null | tail -1 | sed 's/.*://') || d=''
+    d=${d:-0}
     [ "$d" -gt "$sf" ] && d=$sf
-    echo "progress: frame $((DONE_FRAMES + d))/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
-    sleep 2
+    if [ "$d" != "$last" ]; then
+      echo "progress: frame $((DONE_FRAMES + d))/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
+      last=$d
+    fi
+    sleep 0.5
   done
   wait "$hfpid" || { echo "render FAILED $name (see $work/render.log)" >&2; exit 1; }
   DONE_FRAMES=$((DONE_FRAMES + sf))
-  echo "progress: frame $DONE_FRAMES/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
+  [ "$last" = "$sf" ] || echo "progress: frame $DONE_FRAMES/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
   [ -f "$work/frames/frame_000001.png" ] || { echo "$name: unexpected png naming (no frame_000001.png)" >&2; exit 1; }
   # Task 11 font gate: a role face that did not load is logged by the page as MP_FONT_MISSING
   if grep -q 'MP_FONT_MISSING' "$work/render.log" 2>/dev/null; then
@@ -238,10 +260,13 @@ for scene in "${SCENES[@]}"; do
     *) s="${FRAMES%-*}"; e="${FRAMES#*-}"; trimvf="trim=start_frame=$s:end_frame=$((e + 1)),setpts=PTS-STARTPTS," ;;
   esac
   # Task 15: the video-only encode is TEMPORARY ($work) — it is muxed into the .mov and deleted
+  # 0.8.14 qpmax (default 18): on easy content the 49M ABR undershot (1.3 MB/s) and flattened steep chroma
+  # gradients inside 8x8 blocks (gate 2.37 vs 1.0 lossless); the cap keeps the lossless value
   ffmpeg -v error -y -i "$work/raw.mkv" \
     -vf "${trimvf}scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le" \
     -an -c:v libx264 -preset veryfast -tune grain -profile:v high422 -pix_fmt yuv422p10le \
-    -b:v 49M -maxrate 60M -bufsize 60M -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
+    -b:v 49M -maxrate 60M -bufsize 60M -x264-params "qpmax=$QPMAX" \
+    -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
     -metadata title="$name" "$work/video.mp4" || exit 1
   # Task 15: mux VO+SFX into the scene master .mov (video stream copied bit-exact, E9)
   "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name$SUFFIX.mov" "$ROOT" "$SUFFIX" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
@@ -300,7 +325,9 @@ PY
   echo "[render_scene] $name ok: $got fr -> $OUT/$name$SUFFIX.mov"
 done
 # old .mp4 masters are refused (masters are .mov now)
-if [ $DRY = 0 ] && [ $STAGE = 0 ] && ls "$OUT"/*.mp4 >/dev/null 2>&1; then
+# 0.8.14: scene_*.mp4 only — *.mp4 also matched this render's own <variant>_preview.mp4, so every
+# second render into the same folder rendered everything and then failed here
+if [ $DRY = 0 ] && [ $STAGE = 0 ] && ls "$OUT"/scene_*.mp4 >/dev/null 2>&1; then
   echo "old .mp4 masters present in $OUT — masters are .mov now; move them away and re-render (exit 3)" >&2
   exit 3
 fi
