@@ -180,3 +180,19 @@ def test_delete_test_renders_refuses_symlinked_bg_test(tmp_path):
     removed = exports.delete_test_renders(d)
     assert removed == [], removed
     assert (outside / 'keep.txt').exists(), 'symlinked bg-test must be refused by the realpath guard'
+
+
+def test_fingerprint_vo_file_is_content_hash_not_mtime(tmp_path):
+    """M4: the VO fingerprint must be content-based — touching mtime of a byte-identical
+    file must NOT read as 'voice-over changed'."""
+    d = make_project(tmp_path / 'p')
+    pj = json.load(open(os.path.join(d, 'project.json')))
+    vo = os.path.join(d, 'vo.mp3')
+    open(vo, 'wb').write(b'VO')
+    pj['vo'] = 'vo.mp3'
+    _write_json(os.path.join(d, 'project.json'), pj)
+    fp1 = exports.fingerprint(d)
+    os.utime(vo, (0, 0))          # same bytes, new mtime
+    assert exports.fingerprint(d)['vo_file'] == fp1['vo_file']
+    open(vo, 'wb').write(b'VO2')  # real change
+    assert exports.fingerprint(d)['vo_file'] != fp1['vo_file']

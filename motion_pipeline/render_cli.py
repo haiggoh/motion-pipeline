@@ -502,6 +502,14 @@ def remux(project_dir, variant=None, out=None):
         if not ok or frames != want:
             print(f'[render_cli] joined master SKIPPED: concat frames {frames} != {want} '
                   '(re-encode is forbidden, D2)', file=sys.stderr)
+    if os.path.isfile(info_path):   # remux re-muxes from the CURRENT inputs — refresh the fingerprint
+        info = load_json(info_path)
+        info['fingerprint'] = exports.fingerprint(project_dir)
+        tmp = info_path + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(info, f, indent=2)
+            f.write('\n')
+        os.replace(tmp, info_path)
     return 0
 
 
