@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.13] — 2026-12-02 — renders never refuse on stale state; versioned exports; hyperframes 0.10.6
+
+- The exit-4 "made differently" refusal is gone (nothing is ever resumed — every scene is
+  re-rendered from scratch per run, so a splice cannot happen). A full render whose target
+  export holds masters made from different inputs now asks: **Overwrite** or **Keep both** —
+  a dimmed overlay over the render screen lists what changed (resolution, text animation,
+  keep-out zones, motion graphics, voice-over, render toolchain, app version, …). Keep both
+  versions the old export to `_v1` retroactively (masters, preview, full master, sequence XML,
+  timeline.json, render_info parts — Premiere links need re-linking) and renders into a fresh
+  `_v2`. CLI: keep-both is the default, `--overwrite` / `--keep-both` choose explicitly, an
+  explicit `--out` bypasses versioning. The TUI "Start fresh" action is retired.
+- Test renders now write to `scratch/test-render/<variant>` and never into `renders/`; after a
+  test render (and when leaving the screen) the app offers **Delete test renders (<size>)?**
+  (deletion is realpath-verified under `scratch/`); CLI: `--clean-test-renders [--yes]`.
+- hyperframes pinned to **0.10.6** (npm latest): a stale toolchain cache reinstalls instead of
+  rendering on the old version, and the ship pre-flight fails while the pin is behind npm
+  latest (`tools/check_hf_latest.py`; `MP_HF_PIN_HOLD` names the one skipped version and
+  expires when a newer one is published).
+
 ## [0.8.12] — 2026-12-01 — update notice checks hourly and re-checks on menu resume
 
 - The update-notice cache TTL is now **1 hour** (was 24 h), and the menu **re-checks when
