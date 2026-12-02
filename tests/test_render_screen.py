@@ -118,6 +118,17 @@ class _DummyPopen:
     pass
 
 
+async def _wait_job_done(pilot, scr, timeout=20.0):
+    """Wait for the job's own 'done/failed (exit N)' status — a fixed pause(1.5) raced the
+    job under -n 12 gate load (2026-12-02: the Reveal-XML action still disabled)."""
+    for _ in range(int(timeout / 0.05)):
+        if '(exit ' in str(scr.query_one('#status').render()):
+            await pilot.pause()            # let the done-handler's menu updates land
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(f'job never finished: {scr.query_one("#status").render()}')
+
+
 def _patch_open_only(monkeypatch, opened):
     """Record `open <dir>` calls; delegate everything else (the render job's Popen) to the real one."""
     import subprocess
@@ -145,7 +156,7 @@ async def test_full_render_open_targets_renders_root_or_variant(tmp_path, monkey
         await pilot.pause()
         scr = app.screen
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         await choose(pilot, scr, 'open')
         await pilot.pause()
         assert opened and opened[0] == ['open', os.path.join(d, 'renders')], opened
@@ -159,7 +170,7 @@ async def test_full_render_open_targets_renders_root_or_variant(tmp_path, monkey
         await pilot.pause()
         scr = app2.screen
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         await choose(pilot, scr, 'open')
         await pilot.pause()
         assert opened and opened[0] == ['open', os.path.join(d2, 'renders', 'solo')], opened
@@ -483,7 +494,7 @@ async def test_reveal_premiere_xml_after_render(tmp_path, monkeypatch):
         menu = scr.query_one('#actions')
         assert menu.get_option('xml').disabled, 'nothing to reveal before a render'
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         assert not menu.get_option('xml').disabled
         await choose(pilot, scr, 'xml')
         await pilot.pause()
@@ -505,7 +516,7 @@ async def test_reveal_premiere_xml_selects_every_variant_latest(tmp_path, monkey
         await pilot.pause()
         scr = app.screen
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         await choose(pilot, scr, 'xml')
         await pilot.pause()
     assert opened == [['open', '-R', xa, xb]], opened
