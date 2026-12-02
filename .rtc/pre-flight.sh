@@ -10,4 +10,7 @@ cd "$top"
 # 0.8.13: the hyperframes pin must be at npm latest before anything ships
 # (tools/check_hf_latest.py; MP_HF_PIN_HOLD names the one version being skipped)
 .venv/bin/python tools/check_hf_latest.py || exit 1
+# 0.8.14 (user: the most recent ffmpeg too): the static ffmpeg fallback is the newest release and
+# its pinned downloads are alive (tools/check_ffmpeg_latest.py; MP_FFMPEG_PIN_HOLD skips one)
+.venv/bin/python tools/check_ffmpeg_latest.py || exit 1
 .venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rs   # serial: PTY/process tests are load-fragile

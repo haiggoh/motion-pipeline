@@ -138,8 +138,16 @@ def node_bin_dir():
 
 
 NODE_TARBALL_URL = 'https://nodejs.org/dist/v{NODE_PIN}/node-v{NODE_PIN}-darwin-arm64.tar.gz'
-FFMPEG_STATIC_URL = 'https://evermeet.cx/ffmpeg/ffmpeg-{FFMPEG_PIN}-macos-arm64.zip'
-FFMPEG_PIN = '7.1'   # pinned static build (evermeet.cx); verified downloadable 2026-11-22
+# 0.8.14: evermeet.cx dropped the pinned 7.1 arm64 zip (404) — native Apple-Silicon static builds
+# from ffmpeg.martin-riedl.de, pinned by build id AND sha256 (an executable download), each zip one
+# binary at the top level; verified 2026-12-02: arm64, libx264 High 4:2:2 10-bit, ffv1, pcm_s24le.
+# The ship gate (tools/check_hf_latest.py) fails while this pin is behind FFMPEG_LATEST_URL.
+FFMPEG_PIN = '9.1'
+FFMPEG_BUILD = '1795207104_9.1'
+FFMPEG_STATIC_URL = 'https://ffmpeg.martin-riedl.de/download/macos/arm64/{build}/{tool}.zip'
+FFMPEG_LATEST_URL = 'https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip'
+FFMPEG_SHA256 = {'ffmpeg': '1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1',
+                 'ffprobe': '6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd'}
 
 
 def ffmpeg_bin():
@@ -161,7 +169,7 @@ def _ensure_toolchain_bins():
     node_dir = os.path.join(root, 'node', f'v{NODE_PIN}')
     node_ok = os.access(os.path.join(node_dir, 'bin', 'node'), os.X_OK)
     ff_dir = os.path.join(root, f'ffmpeg-{FFMPEG_PIN}-macos-arm64')
-    ff_ok = os.access(os.path.join(ff_dir, 'ffmpeg'), os.X_OK)
+    ff_ok = all(os.access(os.path.join(ff_dir, t), os.X_OK) for t in FFMPEG_SHA256)
     if node_ok and ff_ok:
         return [os.path.join(node_dir, 'bin'), ff_dir]
     os.makedirs(root, exist_ok=True)
@@ -173,17 +181,27 @@ def _ensure_toolchain_bins():
             raise Missing(f'node tarball download failed — run: brew install node ({r.stderr.decode()[-150:]})')
         with tarfile.open(os.path.join(root, 'node.tgz')) as tf:
             tf.extractall(os.path.join(root, 'node'), filter='data')
-    if not ff_ok:
-        url = FFMPEG_STATIC_URL.format(FFMPEG_PIN=FFMPEG_PIN)
-        r = subprocess.run(['curl', '-fsSL', url, '-o', os.path.join(root, 'ffmpeg.zip')],
-                           capture_output=True, timeout=600, check=False)
+    import hashlib
+    for tool, want in FFMPEG_SHA256.items():   # ffmpeg AND ffprobe (preflight needs both)
+        if os.access(os.path.join(ff_dir, tool), os.X_OK):
+            continue
+        os.makedirs(ff_dir, exist_ok=True)
+        z = os.path.join(ff_dir, f'{tool}.zip')
+        url = FFMPEG_STATIC_URL.format(build=FFMPEG_BUILD, tool=tool)
+        r = subprocess.run(['curl', '-fsSL', url, '-o', z], capture_output=True, timeout=600, check=False)
         if r.returncode != 0:
-            raise Missing(f'ffmpeg static build download failed — run: brew install ffmpeg ({r.stderr.decode()[-150:]})')
-        r = subprocess.run(['ditto', '-x', '-k', os.path.join(root, 'ffmpeg.zip'), root],
-                           capture_output=True, timeout=300, check=False)
+            raise Missing(f'{tool} static build download failed — run: brew install ffmpeg ({r.stderr.decode()[-150:]})')
+        with open(z, 'rb') as f:
+            got = hashlib.sha256(f.read()).hexdigest()
+        if got != want:
+            os.remove(z)
+            raise Missing(f'{tool} static build checksum mismatch ({got[:12]}… ≠ pinned {want[:12]}…) — '
+                          'refusing it; run: brew install ffmpeg')
+        r = subprocess.run(['ditto', '-x', '-k', z, ff_dir], capture_output=True, timeout=300, check=False)
+        os.remove(z)
         if r.returncode != 0:
-            raise Missing(f'cannot unzip the ffmpeg static build: {r.stderr.decode()[-150:]}')
-        os.chmod(os.path.join(ff_dir, 'ffmpeg'), 0o755)   # zips don't carry the exec bit
+            raise Missing(f'cannot unzip the {tool} static build: {r.stderr.decode()[-150:]}')
+        os.chmod(os.path.join(ff_dir, tool), 0o755)   # zips don't carry the exec bit
     return [os.path.join(node_dir, 'bin'), ff_dir]
 
 
