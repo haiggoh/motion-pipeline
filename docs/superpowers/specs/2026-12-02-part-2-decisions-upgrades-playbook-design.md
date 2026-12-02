@@ -175,9 +175,32 @@ not pick up fixes that change how projects are built; the app must bring them fo
 
 ## Releases
 
-A, B, C ship in that order (user pick), each its own release after 0.8.14; the text-mode
-generator work may split from C's playbook text if it grows. Each release adds its upgrade
-rows only when it changes once-written project state.
+A, B, C ship in that order (user pick), each its own release after 0.8.14 (part 2 builds on
+0.8.14 — user, 2026-12-02). C ships whole: its text-mode generator task goes first with its own
+QC milestone, so the playbook never documents a mode the generator lacks. Each release adds
+upgrade rows only when it changes once-written project state.
+
+## Builder-check answers (2026-12-02, reviewer GLM 5.3 Flash; calls marked *builder call*)
+
+- **Row predicates.** `fonts-real-weight` applies when the fonts block is legacy-shaped or a
+  role's stored weight differs from its face's OS/2 weight; `rebuild-pages` applies when
+  `src/scenes.json` and the transcript exist. Both are additionally gated by
+  `mp_version < row.version`, so each runs at most once per pre-A project.
+- **CLI.** `render_cli` upgrades too (every mode taking a project dir) and prints each notice as
+  `upgrade: <line>` — the CLI's form of the notice. *builder call*
+- **Wizard revisit.** Re-entry prefills; Skip on an answered page removes the key. A changed
+  `text_mode` is not reconciled against picks the AI already wrote: the generator always follows
+  the CURRENT mode, and `--check-graphics` warns per kind (keyword mode without keyword picks,
+  takeover mode without takeover picks). *builder call*
+- **Fresh timings** = the existing `align.timing_is_fresh(project_dir, p)`; page 5 lists chapters
+  from `transcript_model.json` sections.
+- **Cross-page spans.** A takeover span may cross pages: every page it touches hides its text for
+  the overlap. A key word belongs to the page containing it. *builder call*
+- **TextStyleScreen** only lists `STYLES` and saves `text_style` (read 2026-12-02) — nothing else
+  is lost by retiring it.
+- **Minor.** Skipping page 1 keeps `text_style`; page 8 auto-skipped (SFX none) is not in "Ask
+  only these"; stored chapter names are not re-validated against the transcript — an anchor to a
+  vanished chapter is already caught by `--check-graphics`. *builder calls*
 
 ## Left to the builder
 
