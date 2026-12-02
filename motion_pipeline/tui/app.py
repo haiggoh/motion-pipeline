@@ -33,12 +33,20 @@ STEPS = [
 # 0.8.13 overlays (modelled on get-haiggoh's RunReportScreen): the screen below dims itself
 # while a ModalScreen is up (its ansi background is transparent); the box floats near the top.
 OVERLAY_CSS = """
-Screen.dimmed { text-style: dim; }
-Screen.dimmed * { color: ansi_bright_black; }
+Screen.dimmed, Screen.dimmed * { color: ansi_bright_black; text-style: dim; }
+/* 0.8.14 (user: 'dim the text menu behind it even more'): component rows, focus/hover and
+   bold rules out-rank the * rule above, so they are dimmed by name (as in get-haiggoh) */
+Screen.dimmed OptionList > .option-list--option-highlighted,
+Screen.dimmed OptionList:focus > .option-list--option-highlighted,
+Screen.dimmed OptionList > .option-list--option-hover,
+Screen.dimmed ListView > ListItem.-highlight, Screen.dimmed ListView > ListItem.-hovered,
+Screen.dimmed Button:focus, Screen.dimmed Button:hover,
+Screen.dimmed .title, Screen.dimmed .subtitle { color: ansi_bright_black; text-style: dim; }
+Screen.dimmed Input { border: tall ansi_bright_black; }
 ExportChoiceScreen, TestRendersScreen { background: transparent; align: center top; }
-#overlay-box { width: auto; max-width: 60; height: auto; border: round ansi_bright_black;
+#overlay-box { width: auto; max-width: 60; height: auto; border: heavy ansi_bright_white;
                background: ansi_default; padding: 0 1; margin-top: 8; }
-#overlay-title { text-style: bold; }
+#overlay-title { text-style: bold; color: ansi_bright_white; }
 #overlay-buttons { height: auto; }
 #overlay-box Button { padding: 0; min-width: 0; }
 """
@@ -414,7 +422,7 @@ class ExportChoiceScreen(ModalScreen):
         self.labels = list(labels)
 
     def compose(self):
-        next_n = (self.version or 0) + 1
+        next_n = (self.version or 1) + 1   # unversioned → old becomes _v1, new is _v2 (= exports.keep_both)
         with Vertical(id='overlay-box'):
             yield Static('Export already exists — made differently', id='overlay-title')
             lines = '\n'.join(f'• {l}' for l in self.labels)
