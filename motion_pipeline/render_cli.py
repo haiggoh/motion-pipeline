@@ -480,7 +480,7 @@ def remux(project_dir, variant=None, out=None):
     model = load_json(os.path.join(project_dir, 'transcript_model.json'))
     cues = audio_mux.sfx_cues(project_dir, timing, model)
     for s in scenes:
-        mov = os.path.join(out, s['file'][:-5] + '.mov')
+        mov = os.path.join(out, s['file'][:-5] + suf + '.mov')
         if not os.path.isfile(mov):
             print(f'remux refused: {mov} missing — re-render needed (exit 3)', file=sys.stderr)
             return 3
@@ -491,9 +491,9 @@ def remux(project_dir, variant=None, out=None):
                   file=sys.stderr)
             return 7
         os.replace(tmp, mov)
-    movs = [os.path.join(out, s['file'][:-5] + '.mov') for s in scenes]
+    movs = [os.path.join(out, s['file'][:-5] + suf + '.mov') for s in scenes]
     audio_mux.preview(movs, os.path.join(out, f'{variant}{suf}_preview.mp4'))
-    audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, p['fps'])
+    audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, p['fps'], suffix=suf)
     _write_sequence(project_dir, p, out, variant, suffix=suf)  # remux rewrites the sequence too
     if p.get('full_master'):
         ok, frames = audio_mux.join([dict(s, file=m) for s, m in zip(scenes, movs, strict=True)],
@@ -613,7 +613,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
         if dry_run:
             continue   # 0.8.4: a dry run writes NO artifacts (render_scene printed the plan only)
         scenes = load_json(os.path.join(work, 'src', 'scenes.json'))
-        audio_mux.write_timeline(os.path.join(vout, 'timeline.json'), scenes, p['fps'])
+        audio_mux.write_timeline(os.path.join(vout, 'timeline.json'), scenes, p['fps'], suffix=suf)
         _write_sequence(project_dir, p, vout, v, suffix=suf)  # Task 15c: Premiere-importable FCP 7 XML
         info_path = os.path.join(vout, 'render_info.json')
         if os.path.isfile(info_path):   # 0.8.13: record the inputs this render was made from
