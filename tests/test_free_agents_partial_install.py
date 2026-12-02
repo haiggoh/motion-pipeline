@@ -34,6 +34,10 @@ async def test_failing_inventory_shows_the_reason_instead_of_crashing(tmp_path, 
     async with app.run_test(size=(100, 40)) as pilot:
         app.push_screen(app.SCREENS['graphics']())
         await pilot.pause()
+        for _ in range(100):   # 0.8.16: the inventory loads off the UI thread
+            if getattr(app.screen, '_fa_loaded', False):
+                break
+            await pilot.pause(0.05)
         text = ' '.join(str(w.render()) for w in app.screen.query(Static))
         assert 'free-agents is not installed' in text or 'boom' in text, text[-600:]
         assert 'exit 7' in text, text[-600:]   # the reason is shown, not swallowed

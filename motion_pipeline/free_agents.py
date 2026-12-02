@@ -13,9 +13,11 @@ Model lists are resolved LIVE through a preference ladder (never a hardcoded mod
   (2) dispatch-preferences order (FA_DISPATCH_PREFS / dispatch-preferences.local.json override),
   (3) raw --inventory order.
 """
+import concurrent.futures
 import os
 import shlex
 import subprocess
+import threading
 
 from .util import load_json
 
@@ -157,6 +159,42 @@ def models(fa, env=None):
         return (1, 0, idx)
 
     return [r for _, r in sorted(enumerate(rows), key=sort_key)]
+
+
+def load_state():
+    """(fa, models, error) for the graphics screen. A detected install whose inventory fails
+    falls back to 'not installed' WITH the reason (user 2026-11-30) — never a crash."""
+    try:
+        fa = detect()
+        return fa, (models(fa) if fa is not None else []), ''
+    except (ValueError, RuntimeError, OSError) as e:
+        return None, [], str(e)
+
+
+_pending = None   # Future of the latest load_state(): the startup prefetch and a visit share one run
+
+
+def load_async(refresh=False):
+    """load_state() on a daemon thread — the inventory script takes 3-8 s (measured 2026-12-02),
+    so it never runs on the UI thread. Reuses the last run; refresh=True starts a new one once
+    that run has finished (a visit refreshes for the NEXT visit, e.g. after a new API key)."""
+    global _pending
+    if _pending is None or (refresh and _pending.done()):
+        fut = concurrent.futures.Future()
+
+        def run():
+            try:
+                fut.set_result(load_state())
+            except Exception as e:   # anything else: the screen shows it instead of spinning forever
+                fut.set_exception(e)
+        threading.Thread(target=run, name='free-agents-inventory', daemon=True).start()
+        _pending = fut
+    return _pending
+
+
+def prefetch():
+    """Warm the inventory in the background (the app calls this once its first screen is drawn)."""
+    load_async()
 
 
 FIRST_PROMPT = ('Read {playbook} first and follow it exactly. Begin with section 0: ask me '

@@ -45,3 +45,13 @@ def fresh_config(_isolated_config, monkeypatch, tmp_path):
     d.mkdir()
     monkeypatch.setenv('MP_CONFIG_DIR', str(d))
     return d
+
+
+@pytest.fixture(autouse=True)
+def _no_free_agents_prefetch(monkeypatch):
+    """0.8.16: the app prefetches the free-agents inventory at start — a real 3-8 s subprocess
+    against THIS machine's install. Off for every test, and the shared result is reset so one
+    test's fake never leaks into the next; prefetch tests switch it back on themselves."""
+    from motion_pipeline import free_agents
+    monkeypatch.setattr(free_agents, '_pending', None)
+    monkeypatch.setattr(free_agents, 'prefetch', lambda: None)

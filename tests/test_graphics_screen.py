@@ -46,6 +46,7 @@ async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(t
         await pilot.pause()
         app.push_screen(GraphicsScreen())
         await pilot.pause()
+        await _fa_settled(pilot, app)
         text = str(app.screen.query_one('#instructions').render())
         tr = json.load(open(os.path.join(pd, 'transcript_model.json')))
         # 0.8.3: sections are called chapters (D1'); pages appear once a generate has run
@@ -95,6 +96,7 @@ async def test_free_agents_row_and_selects_only_when_detected(tmp_path, monkeypa
         await pilot.pause()
         app.push_screen(GraphicsScreen())
         await pilot.pause()
+        await _fa_settled(pilot, app)
         assert app.screen.query_one('#fa-launch')          # launch button under the dropdowns
         assert 'Free-Agents Route' in str(app.screen.query_one('.route-head').render()) or \
             any('Free-Agents Route' in str(r.render()) for r in app.screen.query('.route-head'))
@@ -126,3 +128,81 @@ async def test_check_action_runs_real_check_graphics_job(tmp_path, monkeypatch):
                 break
         status = str(app.screen.query_one('#status').render())
         assert 'check-graphics exit 0' in status, status
+
+
+# ---- 0.8.16 (user 2026-12-02: 'entering the add motion graphics submenu takes a long time') ----
+# Measured: free_agents.models() ran the inventory script (3.4-8.4 s) synchronously in compose()
+# on EVERY visit, so the screen could not draw until it returned.
+
+async def _fa_settled(pilot, app, timeout=5.0):
+    for _ in range(int(timeout / 0.05)):
+        if getattr(app.screen, '_fa_loaded', False):
+            return
+        await pilot.pause(0.05)
+    raise AssertionError('free-agents section never finished loading')
+
+
+def _slow_models(delay, calls=None, app=None):
+    import time
+
+    def models(fa, env=None):
+        if calls is not None:
+            calls.append(type(app.screen).__name__ if app is not None else 'x')
+        time.sleep(delay)
+        return [{'alias': 'm1', 'display': 'Model One', 'tier': 'unknown', 'key_ok': True, 'free': True}]
+    return models
+
+
+@pytest.mark.asyncio
+async def test_slow_inventory_shows_loader_and_does_not_block_the_screen(tmp_path, monkeypatch):
+    import time
+
+    from textual.widgets import Select
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    monkeypatch.setattr(free_agents, 'models', _slow_models(1.5))
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        t0 = time.monotonic()
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        assert time.monotonic() - t0 < 1.2, 'screen waited for the inventory'
+        assert isinstance(app.screen, GraphicsScreen)
+        assert app.screen.query_one('#instructions')            # the rest of the screen is up
+        assert not app.screen.query('#fa-model')
+        loader = app.screen.query_one('.op-loader')
+        assert loader.display, 'no spinner while the free models load'
+        assert 'free' in str(loader.query_one('.op-loader-label').render()).lower()
+        await _fa_settled(pilot, app)
+        assert app.screen.query_one('#fa-model', Select).value == 'm1'
+        assert not app.screen.query_one('.op-loader').display
+
+
+@pytest.mark.asyncio
+async def test_inventory_prefetched_after_first_screen_and_reused_on_visit(tmp_path, monkeypatch):
+    """'maybe it should start loading in the background before the user enters it. however it
+    should not have the initial load of the first submenu wait on it'."""
+    monkeypatch.setattr(free_agents, 'prefetch', lambda: free_agents.load_async())
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    calls = []
+    pd = make_project(tmp_path / 'p')
+    app = MenuApp()
+    app.project_dir = pd
+    monkeypatch.setattr(free_agents, 'models', _slow_models(0.3, calls, app))
+    async with app.run_test(size=(100, 30)) as pilot:
+        for _ in range(60):
+            if calls:
+                break
+            await pilot.pause(0.05)
+        assert calls, 'no prefetch at startup'
+        assert calls[0] == 'ProjectScreen', f'prefetch ran before the first screen: {calls}'
+        for _ in range(60):
+            if free_agents._pending.done():
+                break
+            await pilot.pause(0.05)
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        assert app.screen.query('#fa-model'), 'first visit did not use the prefetched inventory'
+        assert not app.screen.query_one('.op-loader').display
