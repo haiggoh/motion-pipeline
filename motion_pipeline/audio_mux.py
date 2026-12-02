@@ -85,7 +85,8 @@ def _audio_filters(vo, cues, start, end, sr):
     else:
         filt.append(f'anullsrc=r={sr}:cl=mono,atrim=0:{dur:.6f}[vo]')
     base_in = 1 + (1 if vo else 0)  # input 0 is the video; input 1 the VO when present
-    in_scene = [(base_in + i, c) for i, c in enumerate(cues) if start <= c['time'] < end]
+    # number the inputs AFTER filtering: only this scene's cues are passed to ffmpeg (0.8.14)
+    in_scene = list(enumerate((c for c in cues if start <= c['time'] < end), start=base_in))
     parts = []
     for j, (inp, c) in enumerate(in_scene):
         ms = round((c['time'] - start) * 1000)
