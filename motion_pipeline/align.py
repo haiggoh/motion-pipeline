@@ -288,8 +288,8 @@ def measured_wpm(timing):
 # file a project keeps between renders, so the aligner code is part of its freshness. Bump
 # ALIGN_VERSION on ANY change to the code timing depends on — every existing project then
 # re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
-ALIGN_VERSION = 2   # 2 = 0.8.14's order-preserving alignment + placement of unmatched words
-ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd'}
+ALIGN_VERSION = 3   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '67d637e09232f342'}
 _CURRENT = object()
 
 
