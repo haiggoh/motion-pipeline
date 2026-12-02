@@ -272,3 +272,66 @@ def test_render_test_passes_preflight_env(tmp_path, monkeypatch):
     except render_cli.Missing:
         return  # no toolchain on this machine — nothing to assert about PATH
     assert os.path.dirname(hf) in env['PATH'].split(os.pathsep), env['PATH']
+
+
+def _staged_render_test(tmp_path, monkeypatch, args, sfx=False):
+    """Run --render-test with render_scene.sh stubbed; return (project, cmd, staged page, scene)."""
+    pd = make_project(tmp_path / 'p')
+    _add_ai(pd, with_sfx=sfx)
+    generate.generate(pd)
+    captured = {}
+
+    def fake_call(cmd, env=None, **kw):
+        captured['cmd'] = cmd
+        return 0
+
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    assert render_cli.main(['--render-test', pd, *args]) == 0
+    tmp_proj = os.path.join(pd, 'scratch', 'ai-test', '_proj')
+    scene = json.load(open(os.path.join(tmp_proj, 'src', 'scenes.json')))[0]
+    page = open(os.path.join(tmp_proj, 'src', scene['file'])).read()
+    return pd, captured['cmd'], page, scene
+
+
+def test_render_test_span_injected_after_page_api(tmp_path, monkeypatch):
+    """issue #8 (2): the span timeline was injected into <head>, where window.MP is undefined —
+    it threw and the page kept its own timeline from 0. It must run after window.MP exists,
+    and seek the SCENE-relative timeline (S/E are project time)."""
+    _, _, page, scene = _staged_render_test(
+        tmp_path, monkeypatch, ['--section', 'Explore', '--from', '5', '--to', '7.5'])
+    m = re.search(r'tweenFromTo\(([\d.]+),([\d.]+)\)', page)
+    assert m, 'span timeline not injected'
+    assert page.index('window.MP = {') < m.start() < page.index('</body>')
+    assert m.start() > page.index('</head>')
+    assert (float(m.group(1)), float(m.group(2))) == (1.15, 3.65)   # 5-3.85, 7.5-3.85
+    assert (scene['start'], scene['end']) == (5.0, 7.5)             # audio mux stays in project time
+
+
+def test_render_test_renders_whole_span(tmp_path, monkeypatch):
+    """issue #8 (3): without --frames, test mode renders frames 0-59 of any span."""
+    _, cmd, _, _ = _staged_render_test(tmp_path, monkeypatch, ['--from', '0', '--to', '2.5'])
+    i = cmd.index('--frames')
+    assert cmd[i + 1] == '0-149'                                    # 2.5 s x 60 fps
+
+
+def test_render_test_keeps_sfx_manifest(tmp_path, monkeypatch):
+    """issue #8 (4): the temp project lacked ai_graphics/, so sfx_cues() found no manifest and
+    the SFX track was silent."""
+    pd, _, _, _ = _staged_render_test(tmp_path, monkeypatch, [], sfx=True)
+    tmp_proj = os.path.join(pd, 'scratch', 'ai-test', '_proj')
+    assert os.path.isfile(os.path.join(tmp_proj, 'ai_graphics', 'manifest.json'))
+    timing = json.load(open(os.path.join(tmp_proj, 'timing.json')))
+    model = json.load(open(os.path.join(tmp_proj, 'transcript_model.json')))
+    assert audio_mux.sfx_cues(tmp_proj, timing, model), 'no SFX cues in the staged project'
+
+
+def test_render_test_draft_is_not_banded(tmp_path, monkeypatch):
+    """issue #8 (5): --draft passed --banded, the chroma gate's known-bad mode."""
+    _, cmd, _, _ = _staged_render_test(tmp_path, monkeypatch, ['--draft'])
+    assert '--banded' not in cmd and '--draft' in cmd
+
+
+def test_render_scene_accepts_draft():
+    r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--help'],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and '--draft' in r.stdout

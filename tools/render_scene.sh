@@ -2,7 +2,7 @@
 # render_scene.sh — generic 10-bit render backend (Task 9): one config-driven backend for
 # every project. Renders the generated scene pages (src/scene_*.html) of a project+variant.
 #
-#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh]
+#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--draft] [--dry-run] [--stage-only] [--fresh]
 #   --out DIR: custom render output directory (default <project>/renders/<variant>/)
 #   --suffix S: '' or _v<N> (validated ^(_v[0-9]+)?$), appended to master/preview/full/XML names
 #
@@ -11,6 +11,7 @@
 #   --mode test      short render of the first scene (background+sample text path == full path)
 #   --mode full      all scenes, one master per scene
 #   --frames S-E     limit frames (scene-local, 0-based; test mode default 0-59)
+#   --draft          capture with hyperframes --quality draft (quick previews; never for masters)
 #   --dry-run        print the plan, render nothing
 #   --stage-only     stage each scene's site dir (page, gsap, src/*.js, src/ai_graphics/), print 'site: DIR', render nothing
 #   --fresh          clear intermediates + render_info.json first (refuses while masters exist)
@@ -31,7 +32,7 @@ INTERMEDIATE="ffv1-bgr0"
 # helper scripts run under the caller's python (has numpy/PIL), not the system one
 PY="${MP_PYTHON:-python3}"
 
-PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; OUT=""; STAGE=0; SUFFIX=""
+PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; DRAFT=0; OUT=""; STAGE=0; SUFFIX=""
 while [ $# -gt 0 ]; do case "$1" in
   --project) PROJECT="${2:?}"; shift 2;; --project=*) PROJECT="${1#*=}"; shift;;
   --variant) VARIANT="${2:?}"; shift 2;; --variant=*) VARIANT="${1#*=}"; shift;;
@@ -40,13 +41,15 @@ while [ $# -gt 0 ]; do case "$1" in
   --out) OUT="${2:?}"; shift 2;; --out=*) OUT="${1#*=}"; shift;;
   --suffix) SUFFIX="${2-}"; if [ $# -ge 2 ]; then shift 2; else shift; fi;; --suffix=*) SUFFIX="${1#*=}"; shift;;
   --dry-run) DRY=1; shift;; --fresh) FRESH=1; shift;;
+  --draft) DRAFT=1; shift;;  # hyperframes --quality draft (render-test previews)
   --banded) BANDED=1; shift;;  # known-bad mode for the chroma gate's discriminant (tests only)
   --stage-only) STAGE=1; shift;;  # stage each scene's site dir, print 'site: DIR', render nothing
-  -h|--help) sed -n '2,24p' "$0"; exit 0;;
-  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--banded]  (unknown: $1)" >&2; exit 2;;
+  -h|--help) sed -n '2,25p' "$0"; exit 0;;
+  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--draft] [--banded]  (unknown: $1)" >&2; exit 2;;
 esac; done
 [ -n "$PROJECT" ] && [ -n "$VARIANT" ] && [ -n "$MODE" ] || { echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--fresh]  (missing --project/--variant/--mode)" >&2; exit 2; }
 case "$MODE" in test|full) ;; *) echo "bad --mode $MODE (want test|full)" >&2; exit 2;; esac
+HF_QUALITY=high; [ "$DRAFT" = 1 ] && HF_QUALITY=draft
 re='^(_v[0-9]+)?$'; [[ "$SUFFIX" =~ $re ]] || { echo "bad --suffix '$SUFFIX' (want '' or _v<N>)" >&2; exit 2; }
 [ -f "$PROJECT/project.json" ] || { echo "no project.json in $PROJECT" >&2; exit 3; }
 [ -d "$PROJECT/src" ] || { echo "no src/ in $PROJECT — run the generator first (motion_pipeline generate)" >&2; exit 3; }
@@ -207,7 +210,7 @@ for scene in "${SCENES[@]}"; do
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))
   # in the background so the frame count can be polled for the ETA; cancel signals the whole
   # process group (tui/jobs.py), so this child stops with the script
-  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality high --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
+  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality "$HF_QUALITY" --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
   hfpid=$!
   while kill -0 "$hfpid" 2>/dev/null; do
     d=$(find "$work/frames" -name '*.png' 2>/dev/null | wc -l | tr -d ' ') || d=0

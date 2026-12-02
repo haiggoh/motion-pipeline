@@ -409,13 +409,21 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     html = read_text(page_path)
     dur = f'{E - S:.3f}'
     html = re.sub(r'data-duration="[\d.]+"', f'data-duration="{dur}"', html, count=1)
+    # S/E are project time (scenes.json, audio mux); the page timeline MP.tl is scene-relative
+    rs, re_ = S - scene['start'], E - scene['start']
     inject = (f'<script>window.__test_span=[{S:.3f},{E:.3f}];'
               f'window.__timelines[Object.keys(window.__timelines)[0]]'
-              f'=gsap.timeline({{paused:true}}).add(window.MP.tl.tweenFromTo({S:.3f},{E:.3f}));</script>')
-    if '</head>' in html:
-        html = html.replace('</head>', inject + '</head>', 1)
+              f'=gsap.timeline({{paused:true}}).add(window.MP.tl.tweenFromTo({rs:.3f},{re_:.3f}));</script>')
+    # inject at the END of <body>: window.MP is defined by an inline body script, so a <head>
+    # injection threw "MP is not defined" and the page kept its own timeline from 0 (issue #8)
+    if '</body>' in html:
+        html = html.replace('</body>', inject + '</body>', 1)
+    # render the WHOLE span: render_scene.sh --mode test defaults to frames 0-59 otherwise
+    fps = load_json(os.path.join(project_dir, 'project.json'))['fps']
+    n_frames = max(1, round((E - S) * fps))
     out_dir = os.path.join(project_dir, 'scratch', 'ai-test')
-    print(f'render-test: {scene["slug"]} {S:.3f}-{E:.3f} data-duration={dur} -> {out_dir}')
+    print(f'render-test: {scene["slug"]} {S:.3f}-{E:.3f} data-duration={dur} '
+          f'frames=0-{n_frames - 1} -> {out_dir}')
     if dry_run:
         print('render-test: inject ' + inject)  # exact bytes that would be injected
         return 0  # plan only — stage and render nothing
@@ -436,10 +444,18 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         src = os.path.join(project_dir, f)
         if os.path.isfile(src):
             _sh.copy(src, os.path.join(tmp_proj, f))
+    # the AI layer carries the SFX manifest: without it audio_mux.sfx_cues() finds no cues
+    # and the test render's SFX track is silent while render_info still says vo+sfx (issue #8)
+    from . import ai_layer
+    ai_src = os.path.join(project_dir, ai_layer.DIR)
+    if os.path.isdir(ai_src):
+        _sh.copytree(ai_src, os.path.join(tmp_proj, ai_layer.DIR), dirs_exist_ok=True)
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
-           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')]
+           '--variant', 'default', '--mode', 'test', '--frames', f'0-{n_frames - 1}',
+           '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')]
     if draft:
-        cmd.append('--banded')  # placeholder for draft quality; real draft flag handled by toolchain
+        # NOT --banded: that is the chroma gate's deliberately broken known-bad mode
+        cmd.append('--draft')
     # helper scripts need this interpreter's deps (numpy/PIL) — same MP_PYTHON contract as
     # render(); AND the toolchain PATH from preflight, or render_scene.sh exits 3 with
     # "hyperframes not on PATH" when run standalone via --render-test (dogfood 2026-11-21)
