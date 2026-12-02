@@ -113,27 +113,86 @@ def _norm(tok):
     return t.replace('ß', 'ss')
 
 
+BREAK_S = 8.0   # an unmatched gap longer than its words' natural length + this = an instrumental break
+MIN_WORD_S = 0.1   # no word (so no scene) is zero-length; a run without room pushes later words
+
+
+def _pairs(a, b):
+    """Order-preserving global alignment (match +2, mismatch/gap -1) -> [(i, j)] of equal tokens.
+    0.8.14: difflib's greedy longest-block-first paired a song's FIRST chorus with its LAST clean
+    repeat and dropped everything in between (user's song: 114/355 matched; this: 239/355)."""
+    n, m = len(a), len(b)
+    if n * m > 4_000_000:
+        # shortcut: the O(n*m) Python DP is capped at ~2000x2000 tokens; longer talks keep greedy
+        # difflib (speech rarely repeats whole passages) — upgrade to a banded DP if one misaligns
+        sm = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
+        return [(i1 + k, j1 + k) for tag, i1, i2, j1, _j2 in sm.get_opcodes() if tag == 'equal'
+                for k in range(i2 - i1)]
+    def hit(i, j):
+        return 2 if a[i] and a[i] == b[j] else -1
+    S = [[-(i + j) if i == 0 or j == 0 else 0 for j in range(m + 1)] for i in range(n + 1)]
+    for i in range(1, n + 1):
+        Si, Sp = S[i], S[i - 1]
+        for j in range(1, m + 1):
+            Si[j] = max(Sp[j - 1] + hit(i - 1, j - 1), Sp[j] - 1, Si[j - 1] - 1)
+    i, j, out = n, m, []
+    while i > 0 and j > 0:
+        if S[i][j] == S[i - 1][j - 1] + hit(i - 1, j - 1):
+            if hit(i - 1, j - 1) > 0:
+                out.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif S[i][j] == S[i - 1][j] - 1:
+            i -= 1
+        else:
+            j -= 1
+    return out[::-1]
+
+
 def snap(recognised, transcript_words, classical_timing, model_path):
-    """Match recognised tokens to transcript tokens (difflib); matched words take the recognised
-    start/end; unmatched runs fall back to the classical timing; result monotonic."""
+    """Align recognised tokens to transcript tokens (order-preserving); matched words take the
+    recognised start/end. An unmatched run goes where whisper heard unmatched sound between its
+    neighbours; else it is spread over the gap — across an instrumental break (gap > natural
+    length + BREAK_S) it sits at natural pace right before the next matched word. Monotonic."""
     rec = [_norm(r['text']) for r in recognised]
     tr = [_norm(w['text']) for w in transcript_words]
-    sm = difflib.SequenceMatcher(a=rec, b=tr, autojunk=False)
+    pairs = _pairs(rec, tr)
     out: list = [None] * len(tr)
-    matched = 0
-    for tag, i1, i2, j1, _j2 in sm.get_opcodes():
-        if tag == 'equal':
-            for k in range(i2 - i1):
-                out[j1 + k] = {'start': float(recognised[i1 + k]['start']),
-                               'end': float(recognised[i1 + k]['end'])}
-                matched += 1
-    cls = {w['id']: w for w in classical_timing['words']}
+    for i, j in pairs:
+        out[j] = {'start': float(recognised[i]['start']), 'end': float(recognised[i]['end'])}
+    matched = len(pairs)
+    used = {i for i, _j in pairs}
+    spare = [r for i, r in enumerate(recognised) if i not in used]   # heard, but matched nothing
+    durs = sorted(w['end'] - w['start'] for w in classical_timing['words'] if w['end'] > w['start'])
+    dur = durs[len(durs) // 2] if durs else 0.4                        # natural pace per word
+    times = list(out)
+    j = 0
+    while j < len(times):
+        if times[j]:
+            j += 1
+            continue
+        k = j
+        while k < len(times) and times[k] is None:
+            k += 1
+        lo = times[j - 1]['end'] if j else 0.0
+        hi = times[k]['start'] if k < len(times) else None
+        need = (k - j) * dur
+        heard = [r for r in spare if r['start'] >= lo - 1e-9 and (hi is None or r['end'] <= hi + 1e-9)]
+        if heard:
+            lo, hi = min(r['start'] for r in heard), max(r['end'] for r in heard)
+        elif hi is None:
+            hi = lo + need
+        elif hi - lo > need + BREAK_S:
+            lo = hi - need
+        hi = max(hi, lo + (k - j) * MIN_WORD_S)   # e.g. a repeated line whisper heard once
+        step = (hi - lo) / (k - j)
+        for t in range(k - j):
+            times[j + t] = {'start': lo + t * step, 'end': lo + (t + 1) * step}
+        j = k
     words_out = []
     prev_end = 0.0
-    for w, m in zip(transcript_words, out, strict=True):
-        t = m or {'start': cls[w['id']]['start'], 'end': cls[w['id']]['end']}
+    for w, t, m in zip(transcript_words, times, out, strict=True):
         start = max(float(t['start']), prev_end)
-        end = max(float(t['end']), start)
+        end = max(float(t['end']), start + (float(t['end']) - float(t['start'])))   # pushed: keep length
         words_out.append({'id': w['id'], 'word': w['text'], 'start': round(start, 3),
                           'end': round(end, 3), 'confidence': 0.9 if m else 0.5})
         prev_end = end
@@ -146,7 +205,7 @@ def snap(recognised, transcript_words, classical_timing, model_path):
         sha = hashlib.sha256(_f.read(65536)).hexdigest()[:12]
     return {'source': str(model_path),
             'method': (f'whisper.cpp {os.path.basename(model_path)} (sha256 {sha}) snapped to '
-                       f'transcript; classical fallback for {len(tr) - matched} words'),
+                       f'transcript; unmatched (placed between matches) for {len(tr) - matched} words'),
             'sections': {k: round(v, 3) for k, v in sections.items()},
             'words': words_out}
 
