@@ -45,19 +45,6 @@ branch="$(git -C "$tap" branch --show-current)"
 formula="$tap/$formula_rel"
 [ -f "$formula" ] || { echo "post-release: $formula missing in the discovered tap" >&2; exit 1; }
 
-# 2026-12-01: the tap's hourly auto-bump moves origin/main between our fetches — pushing from a
-# stale clone is non-fast-forward and the wys guard refuses it as a force-push (release published
-# but formula not bumped, hit on v0.8.9–v0.8.12). Fetch, and rebase local main onto the fetched tip
-# when behind, so the commit+push below always fast-forwards. A rebase conflict fails LOUDLY.
-git -C "$tap" fetch -q origin main
-if ! git -C "$tap" merge-base --is-ancestor origin/main HEAD; then
-  if ! git -C "$tap" rebase -q origin/main; then
-    git -C "$tap" rebase --abort 2>/dev/null || true
-    echo "post-release: rebase onto origin/main conflicted — resolve in $tap, then re-run" >&2
-    exit 1
-  fi
-fi
-
 python3 - "$formula" "$version" "$sha" <<'PY'
 import re
 import sys
