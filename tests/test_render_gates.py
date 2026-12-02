@@ -286,3 +286,27 @@ def test_rerender_into_a_finished_render_dir_succeeds(tmp_path):
     open(os.path.join(p, 'renders', 'default', 'scene_00_s.mp4'), 'w').close()   # a real legacy master
     r3 = run_render(p, bin_dir=b)
     assert r3.returncode == 3 and 'old .mp4 masters' in r3.stderr, (r3.returncode, r3.stderr[-300:])
+
+
+def test_gate_ignores_a_background_particle_in_the_strip(tmp_path):
+    """0.8.15: the full render failed scene 10 (2.77) on one of the background's own pink
+    particles crossing the top strip at frame 0 — a 10 px object, not a staircase (the lossless
+    intermediate measured the same 2.77). The per-column profile is an interquartile mean, so a
+    small object in a few rows is ignored while a staircase through every row is not."""
+    from PIL import Image, ImageDraw
+    img = Image.new('RGB', (1920, 1080))
+    px = img.load()
+    for x in range(1920):
+        c = (int(60 + 40 * x / 1920), int(50 + 40 * x / 1920), 30)
+        for y in range(80):
+            px[x, y] = c
+    ImageDraw.Draw(img).ellipse((800, 24, 810, 32), fill=(170, 60, 120))   # a particle, 8 rows
+    png = tmp_path / 'f.png'
+    img.save(png)
+    v = str(tmp_path / 'p.mkv')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(png), '-vf',
+                    'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le',
+                    '-c:v', 'ffv1', v], check=True)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'), '--video', v,
+                        '--frame', '0', '--strip', '96,1824,21,64'], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
