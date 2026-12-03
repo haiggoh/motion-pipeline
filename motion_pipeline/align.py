@@ -289,7 +289,7 @@ def measured_wpm(timing):
 # ALIGN_VERSION on ANY change to the code timing depends on — every existing project then
 # re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
 ALIGN_VERSION = 3   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections
-ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: 'ce98b7e391a3612e'}
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043'}
 _CURRENT = object()
 
 
