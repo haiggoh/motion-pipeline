@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.17] — 2026-12-03 — older projects upgrade themselves when opened
+
+- (release notes go here — written at milestone M1)
+
 ## [0.8.14] — 2026-12-02 — full renders finish, real progress, no banding, better lyric timing
 
 - **Full renders no longer fail on scenes with sound effects.** The SFX inputs were numbered
