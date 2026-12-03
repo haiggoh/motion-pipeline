@@ -119,3 +119,16 @@ def test_measured_layout_hyphenates_wide_words_to_fit_the_line():
     budget = max_chars * f_px * 0.52
     assert all(generate._line_w(ln, f_px, measure) <= budget + 0.5 for ln in lines), \
         [round(generate._line_w(ln, f_px, measure)) for ln in lines]
+
+
+def test_hyphenate_terminates_for_tiny_budgets():
+    """Review (Nemotron, 2026-12-03): max_chars <= 1 cut at p=0 and recursed forever."""
+    assert generate.hyphenate('ab', 1) == ['ab']
+    assert generate.hyphenate('abc', 0) == ['abc']
+
+
+def test_estimated_line_width_counts_the_joining_spaces():
+    """Review: without real font metrics the box ignored the spaces the page renders between
+    spans, while layout_lines costs each at 0.3 char — the two must agree."""
+    ln = [({'id': f'w{i}'}, 'aa', 0) for i in range(20)]
+    assert generate._line_w(ln, 60) == pytest.approx((40 + 0.3 * 19) * 60 * 0.52)

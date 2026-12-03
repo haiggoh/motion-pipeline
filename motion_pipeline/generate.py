@@ -37,7 +37,7 @@ def _syllable_points(word):
 def hyphenate(word, max_chars):
     """Split a long word with '-' at syllable boundaries (DE/EN) until every piece fits
     max_chars — 0.8.16: it split ONCE, so a remainder longer than a line overflowed the frame."""
-    if len(word) <= max_chars:
+    if len(word) <= max_chars or max_chars <= 1:   # <= 1: no room for a char + '-' (would recurse forever)
         return [word]
     pts = _syllable_points(word)
     pts = [p for p in pts if p <= max_chars - 1]  # leave room for the '-'
@@ -93,7 +93,9 @@ def _line_w(ln, font_px, measure=None):
     """Width of one layout line as the page renders it: spans joined by one space."""
     if measure:
         return (sum(measure(p) for _, p, _ in ln) + measure(' ') * max(0, len(ln) - 1)) * font_px
-    return len(''.join(p for _, p, _ in ln)) * font_px * 0.52
+    # estimate: the same costing layout_lines uses (a joining space = 0.3 char), so the box never
+    # rejects a line the layout accepted
+    return (len(''.join(p for _, p, _ in ln)) + 0.3 * max(0, len(ln) - 1)) * font_px * 0.52
 
 
 def _block_box(lines, W, font_px, line_h, measure=None):
