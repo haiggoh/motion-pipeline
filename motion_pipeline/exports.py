@@ -91,8 +91,8 @@ def fingerprint(project_dir: str) -> dict:
     fp['tree:src'] = _tree_hash(project_dir, 'src', exclude=_generated_src)
     fp['tree:fonts'] = _tree_hash(project_dir, 'fonts')
     fp['tree:ai_graphics'] = _tree_hash(project_dir, 'ai_graphics')
-    with open(os.path.join(PKG_ROOT, 'VERSION')) as f:
-        fp['app_version'] = f.read().strip()
+    from . import project as pm   # lazy, as elsewhere in this module
+    fp['app_version'] = pm.package_version()   # one VERSION reader (part 2 Task 1)
     fp['hyperframes'] = render_cli.hf_pin()
     return fp
 

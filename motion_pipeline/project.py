@@ -11,8 +11,10 @@ Set-but-invalid settings fail loudly naming the key (user's global rule).
 """
 import json
 import os
+import re
 
 from . import text_styles
+from .config import PKG_ROOT
 
 ASPECTS = {'16:9': (1920, 1080), '9:16': (1080, 1920), '1:1': (1080, 1080), '4:5': (1080, 1350)}
 # sizes offered per aspect (menu dropdown); ASPECTS holds each aspect's default
@@ -28,7 +30,27 @@ REQUIRED_KEYS = ('name', 'aspect', 'resolution', 'fps', 'variants')
 # additions belong in ai_graphics/ (ai_layer.py), never in the menu's files (0.5.0 Task 4d).
 OWNED_KEYS = REQUIRED_KEYS + ('zones', 'fonts', 'transcript', 'vo', 'graphics', 'wpm', 'language',
                              'aligner', 'full_master', 'text_style',
-                             'master_qpmax')   # 0.8.14: render-screen master quality
+                             'master_qpmax',   # 0.8.14: render-screen master quality
+                             'mp_version')     # part 2: the app version that last upgraded it
+VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
+
+
+class ProjectTooNew(ValueError):
+    """project.json was made by a NEWER motion-pipeline than this one."""
+
+
+def package_version():
+    """The app's VERSION file (repo root / brew libexec) — the one reader of it."""
+    with open(os.path.join(PKG_ROOT, 'VERSION')) as f:
+        return f.read().strip()
+
+
+def version_tuple(s):
+    if not isinstance(s, str) or not VERSION_RE.match(s):
+        raise ValueError(f"invalid mp_version {s!r} — want 'X.Y.Z' (key 'mp_version')")
+    return tuple(int(n) for n in s.split('.'))
+
+
 AGENTS_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'project_AGENTS.md')
 
 
@@ -51,7 +73,8 @@ def default_project(name, aspect='16:9', fps=60, resolution=None):
     return {'name': name, 'aspect': aspect, 'resolution': resolution_for(aspect, resolution),
             'fps': fps, 'variants': ['default'], 'zones': [], 'fonts': {},
             'transcript': 'transcript.txt', 'vo': None, 'wpm': 140, 'language': 'auto',
-            'aligner': 'auto', 'full_master': False, 'text_style': text_styles.DEFAULT}
+            'aligner': 'auto', 'full_master': False, 'text_style': text_styles.DEFAULT,
+            'mp_version': package_version()}
 
 
 def validate(p):
@@ -87,6 +110,8 @@ def validate(p):
     if 'text_style' in p and p['text_style'] not in text_styles.STYLES:
         raise ValueError(f"invalid text_style {p['text_style']!r} — want one of "
                          f"{sorted(text_styles.STYLES)} (key 'text_style')")
+    if 'mp_version' in p:
+        version_tuple(p['mp_version'])   # raises naming the key
     if not isinstance(p['variants'], list) or not p['variants']:
         raise ValueError("invalid variants: want a non-empty list of scheme names")
     for z in p.get('zones', []):
@@ -146,7 +171,16 @@ def load(project_path):
     if not os.path.isfile(pj):
         raise ValueError(f'no project.json at {pj}')
     with open(pj) as f:
-        return validate(json.load(f))
+        p = json.load(f)
+    # BEFORE validate(): a newer app's keys would otherwise hit the foreign-key error, which
+    # wrongly says they belong in ai_graphics/ (spec "Newer project")
+    if isinstance(p, dict) and 'mp_version' in p:
+        mine = package_version()
+        if version_tuple(p['mp_version']) > version_tuple(mine):
+            name = p.get('name') or os.path.basename(os.path.dirname(os.path.abspath(pj)))
+            raise ProjectTooNew(f'"{name}" was made with motion-pipeline {p["mp_version"]} (this app '
+                                f'is {mine}) — update this app: brew update && brew upgrade motion-pipeline')
+    return validate(p)
 
 
 def save(project_path, p):
