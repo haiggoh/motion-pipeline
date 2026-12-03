@@ -31,7 +31,8 @@ REQUIRED_KEYS = ('name', 'aspect', 'resolution', 'fps', 'variants')
 OWNED_KEYS = REQUIRED_KEYS + ('zones', 'fonts', 'transcript', 'vo', 'graphics', 'wpm', 'language',
                              'aligner', 'full_master', 'text_style',
                              'master_qpmax',   # 0.8.14: render-screen master quality
-                             'mp_version')     # part 2: the app version that last upgraded it
+                             'mp_version',     # part 2: the app version that last upgraded it
+                             'decisions')      # part 2 Part B: in-app design decisions
 VERSION_RE = re.compile(r'^\d+\.\d+\.\d+$')
 
 
@@ -88,6 +89,9 @@ def validate(p):
         raise ValueError(f'project.json has keys the menu does not own: {foreign} — additions '
                          'belong in ai_graphics/ (see AGENTS.md); move them there, the menu '
                          'will not rewrite this file while they are present')
+    if 'decisions' in p:
+        from . import decisions
+        decisions.validate_decisions(p['decisions'])
     if p['aspect'] not in ASPECTS:
         raise ValueError(f"invalid aspect {p['aspect']!r} (want one of {sorted(ASPECTS)})")
     w, h = p['resolution']
