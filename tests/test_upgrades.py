@@ -5,11 +5,12 @@ or touched. Project folders use a space + non-ASCII name (Review Focus 2)."""
 import filecmp
 import json
 import os
+import re
 
 import pytest
 from projfix import make_project
 
-from motion_pipeline import fonts, generate, project, upgrades
+from motion_pipeline import fonts, generate, project, transcript, upgrades
 
 NAME = 'Sevenone ADF — test'
 
@@ -102,7 +103,8 @@ def test_run_stamps_and_reports_both_rows(tmp_path):
     after = project.load(d)
     assert after['fonts']['roles']['headline']['weight'] == 700
     assert after['mp_version'] == project.package_version()
-    assert r.applied == [s.notice for s in upgrades.STEPS if s.id in ('fonts-real-weight', 'rebuild-pages')]
+    assert r.applied == ["Fonts: each role now uses its face's real weight",
+                         'Chapters and pages rebuilt with the current splitter']
 
 
 def test_legacy_fonts_shape_upgrades(tmp_path):
@@ -136,6 +138,7 @@ def test_failing_row_restores_and_keeps_stamp(tmp_path, monkeypatch):
     d = _unstamped(tmp_path)
     ai_before = _plant_ai(d)
     before = open(os.path.join(d, 'project.json'), 'rb').read()
+    src_before = open(os.path.join(d, 'src', 'scenes.json'), 'rb').read()
 
     def boom(pd, p):
         q = project.load(pd)
@@ -148,6 +151,7 @@ def test_failing_row_restores_and_keeps_stamp(tmp_path, monkeypatch):
     r = upgrades.run(d)
     assert r.error and 'boom' in r.error, r
     assert open(os.path.join(d, 'project.json'), 'rb').read() == before
+    assert open(os.path.join(d, 'src', 'scenes.json'), 'rb').read() == src_before
     assert 'mp_version' not in json.load(open(os.path.join(d, 'project.json')))
     assert open(os.path.join(d, 'ai_graphics', 'x.html'), 'rb').read() == ai_before
     assert os.path.isdir(r.backup_dir)
@@ -166,3 +170,51 @@ def test_adding_a_row_is_one_table_entry(tmp_path, monkeypatch):
                         applies=lambda pd, p: True, apply=lambda pd, p: None)
     monkeypatch.setattr(upgrades, 'STEPS', upgrades.STEPS + [row])
     assert 'new-row' in _ids(upgrades.pending(d))
+
+
+def test_version_compare_is_int_tuple_not_string(tmp_path):
+    # '0.8.9' < '0.8.17' as int tuples but NOT lexicographically — a string-returning
+    # version_tuple() would leave this legacy project permanently un-upgraded.
+    d = _unstamped(tmp_path, with_pages=False)
+    p = project.load(d)
+    p['mp_version'] = '0.8.9'
+    project.save(d, p)
+    assert _ids(upgrades.pending(d)) == ['fonts-real-weight']
+
+
+def test_pending_order_is_the_table_order(tmp_path):
+    d = _unstamped(tmp_path)          # legacy fonts shape + src/scenes.json: both rows pending
+    assert _ids(upgrades.pending(d)) == ['fonts-real-weight', 'rebuild-pages']
+
+
+def test_stamp_exactly_current_has_nothing_pending(tmp_path):
+    d = _unstamped(tmp_path, with_pages=False)
+    p = project.load(d)
+    p['mp_version'] = project.package_version()
+    project.save(d, p)
+    assert upgrades.pending(d) == []      # '<' must stay strict: at the current stamp nothing is pending
+
+
+def test_rebuild_pages_row_reprepares_model_and_scenes(tmp_path):
+    d = _unstamped(tmp_path)
+    scenes = os.path.join(d, 'src', 'scenes.json')
+    stale = '{"chapters": ["stale"]}'
+    open(scenes, 'w').write(stale)
+    open(os.path.join(d, 'transcript_model.json'), 'w').write('{}')
+    r = upgrades.run(d)
+    assert r.error is None, r.error
+    assert open(scenes).read() != stale, 'rebuild-pages left the stale scenes.json in place'
+    fresh = transcript.load(os.path.join(d, 'transcript.txt'))
+    assert json.load(open(os.path.join(d, 'transcript_model.json'))) == fresh
+
+
+def test_backup_copies_the_menu_owned_docs_and_stamp_format(tmp_path):
+    d = _unstamped(tmp_path, with_pages=False)
+    for doc in ('AGENTS.md', 'MOTION_GRAPHICS_PLAYBOOK.md'):
+        open(os.path.join(d, doc), 'w').write(f'# {doc}\n')
+    b = upgrades.backup(d, 'unversioned')
+    assert re.fullmatch(r'pre-upgrade-unversioned-\d{8}-\d{6}', os.path.basename(b)), b
+    copied = {os.path.relpath(os.path.join(r, f), b)
+              for r, _ds, fs in os.walk(b) for f in fs}
+    for doc in ('AGENTS.md', 'MOTION_GRAPHICS_PLAYBOOK.md', 'project.json', 'scheme.json'):
+        assert doc in copied, (doc, sorted(copied))

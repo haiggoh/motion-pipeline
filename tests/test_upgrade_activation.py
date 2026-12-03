@@ -9,7 +9,7 @@ import re
 import subprocess
 
 from projfix import ROOT, make_project
-from textual.widgets import Input
+from textual.widgets import Button, Input
 from tui_probe import choose
 
 from motion_pipeline import config, generate, project, upgrades
@@ -185,3 +185,50 @@ def test_cli_prints_upgrade_lines(tmp_path):
     assert 'upgrade: Backed up to backups/pre-upgrade-unversioned-' in r.stdout, r.stdout + r.stderr
     assert "upgrade: • Fonts: each role now uses its face's real weight" in r.stdout, r.stdout
     assert project.load(d)['mp_version'] == project.package_version()
+
+
+def test_cli_prepare_only_also_upgrades(tmp_path):
+    d = _old_project(tmp_path)
+    r = subprocess.run([os.path.join(ROOT, '.venv', 'bin', 'python'), '-m', 'motion_pipeline.render_cli',
+                        '--project', d, '--prepare-only'], capture_output=True, text=True, cwd=ROOT,
+                       timeout=300)
+    assert 'upgrade: Backed up to backups/pre-upgrade-unversioned-' in r.stdout, r.stdout + r.stderr
+    assert project.load(d)['mp_version'] == project.package_version()
+
+
+async def test_notice_dialog_has_exactly_one_ok_button(_isolated_config, tmp_path):
+    d = _old_project(_isolated_config)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.screen._load_project(d)
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the notice')
+        await pilot.pause()                           # let the pushed notice paint/mount
+        btns = list(app.screen.query(Button))
+        assert len(btns) == 1 and btns[0].id == 'btn-ok', [b.id for b in btns]
+        text, _path = _svg_text(app, tmp_path, 'notice-title')
+        assert 'Project upgraded' in text, text          # the title as actually rendered
+
+
+async def test_failed_upgrade_shows_error_and_undoes(_isolated_config, tmp_path, monkeypatch):
+    d = _old_project(_isolated_config)
+    before = open(os.path.join(d, 'project.json'), 'rb').read()
+
+    def boom(pd, p):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(upgrades, 'STEPS', upgrades.STEPS + [upgrades.Step(
+        version=upgrades.STEPS[0].version, id='boom', notice='never shown',
+        applies=lambda pd, p: True, apply=boom)])
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.screen._load_project(d)
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the failure notice')
+        await pilot.pause()                           # let the pushed notice paint
+        text, _path = _svg_text(app, tmp_path, 'upgrade-failed')
+        assert 'Upgrade failed' in text and 'failed and was undone' in text and 'boom' in text, text
+        await pilot.press('enter')
+        await pilot.pause()
+    assert open(os.path.join(d, 'project.json'), 'rb').read() == before
+    assert 'mp_version' not in json.load(open(os.path.join(d, 'project.json')))
