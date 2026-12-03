@@ -25,6 +25,11 @@ without manual edits.
   (real banding still fails), and a scene that contains an AI graphic is skipped with the
   graphic named — the check said it skipped AI graphics but only ever skipped keep-out zones.
   Scenes without AI graphics are fully checked.
+- **The motion-graphics menu can no longer freeze.** Opening it asks free-agents for its model
+  list, and that ran with no time limit on the menu's own thread (about 9 s normally; a busy
+  free-agents install hung it for hours). It now gives up after 30 s and shows the reason in
+  place of the free-agents row. The test suite no longer touches the free-agents install on
+  the machine running it.
 - **Old scene pages are cleaned up.** Every layout change left its scene pages behind in
   `src/` (a real project: 130 pages for 58 scenes); a render now removes pages it didn't write.
 - A test project exactly as 0.8.14 left it must open, re-align and render with no manual
