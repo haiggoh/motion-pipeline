@@ -197,3 +197,35 @@ def test_pages_drive_animation_from_timeline_time_not_wall_clock(tmp_path):
         assert 'paintBg(tl.time())' in html, f
         if 'G.draw(' in html:
             assert 'G.draw(tl.time() * 12)' in html, f
+
+
+def test_generate_removes_scene_pages_from_an_older_layout(tmp_path):
+    """0.8.15: the user's project held 130 scene pages for 58 scenes — every layout change (new
+    sections, older versions' page names) left its pages behind in src/. src/ scene pages are
+    generated ('never edit' per the project's AGENTS.md), so a generate removes the scene_*.html
+    files it did not write; anything else in src/ is left alone."""
+    d = str(tmp_path / 'p')
+    import shutil as _sh
+
+    from projfix import DARK
+    _sh.copytree('samples/globe', d, dirs_exist_ok=True)
+    p = project.default_project('demo')
+    p['fonts'] = {}
+    project.save(d, p)
+    save_scheme(os.path.join(d, 'scheme.json'), DARK)
+
+    def gen(text):
+        open(os.path.join(d, 'transcript.txt'), 'w').write(text)
+        tr = transcript.load(os.path.join(d, 'transcript.txt'))
+        open(os.path.join(d, 'transcript_model.json'), 'w').write(json.dumps(tr))
+        align.save_timing(os.path.join(d, 'timing.json'), align.estimate_timings(tr, wpm=140))
+        generate.generate(d)
+        return {s['file'] for s in json.load(open(os.path.join(d, 'src', 'scenes.json')))}
+
+    first = gen('# Alpha\none two three\n# Beta\nfour five six\n')
+    open(os.path.join(d, 'src', 'keep_me.js'), 'w').write('// not a scene page\n')
+    second = gen('# Gamma\nseven eight nine\n')
+    on_disk = {f for f in os.listdir(os.path.join(d, 'src')) if f.startswith('scene_') and f.endswith('.html')}
+    assert first - second, (first, second)                     # the layout really changed
+    assert on_disk == second, sorted(on_disk - second)
+    assert os.path.isfile(os.path.join(d, 'src', 'keep_me.js'))

@@ -19,6 +19,10 @@ import subprocess
 
 from .util import load_json
 
+# The inventory runs inside GraphicsScreen.compose(), i.e. ON the TUI event loop: a stuck install
+# froze the menu with no bound (0.8.15 ship gate, 2 h 52 min). Measured healthy run: ~9 s.
+INVENTORY_TIMEOUT_S = 30
+
 
 class FreeAgents:
     def __init__(self, root, launcher, inventory_cmd):
@@ -75,7 +79,11 @@ def detect(env=None, home=None, path=None):
             continue
         cand = os.path.join(d, 'free-agents-resolve.sh')
         if os.path.isfile(cand):
-            r = subprocess.run(['bash', cand], capture_output=True, text=True, check=False)
+            try:
+                r = subprocess.run(['bash', cand], capture_output=True, text=True, check=False,
+                                   timeout=INVENTORY_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f'{cand} timed out after {INVENTORY_TIMEOUT_S}s') from None
             if r.returncode == 0 and r.stdout.strip() and _complete(r.stdout.strip().splitlines()[0]):
                 return _mk(r.stdout.strip().splitlines()[0])
             break
@@ -85,7 +93,12 @@ def detect(env=None, home=None, path=None):
 def _inventory(fa):
     """remote-session.sh --inventory TSV, 8 fields (pinned live 2026-11-16/18, U7):
     alias, provider, display, tier, local-capable-hidden, key_ok, broken, catalog model id."""
-    r = subprocess.run(fa.inventory_cmd, capture_output=True, text=True, check=False)
+    try:
+        r = subprocess.run(fa.inventory_cmd, capture_output=True, text=True, check=False,
+                           timeout=INVENTORY_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'{os.path.basename(fa.inventory_cmd[0])} --inventory timed out '
+                           f'after {INVENTORY_TIMEOUT_S}s') from None
     if r.returncode != 0:
         raise RuntimeError(f'{os.path.basename(fa.inventory_cmd[0])} --inventory failed '
                            f'(exit {r.returncode}): {r.stderr.strip()[:300]}')

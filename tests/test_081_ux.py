@@ -37,8 +37,14 @@ async def test_inputs_screen_vo_label_names_file_types_and_aligner_default(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_graphics_launch_button_rounded_like_dropdowns_and_max_effort_default(tmp_path):
+async def test_graphics_launch_button_rounded_like_dropdowns_and_max_effort_default(tmp_path, monkeypatch):
+    from motion_pipeline import free_agents
     from motion_pipeline.tui.graphics_screen import GraphicsScreen
+    # 0.8.15: a fake install, never the host's (its real inventory hung the ship gate)
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    monkeypatch.setattr(free_agents, 'models', lambda fa, env=None: [
+        {'alias': 'nvidia-glm53', 'display': 'Z.ai GLM 5.3 Flash', 'tier': 'unknown',
+         'key_ok': True, 'free': True}])
     pd = make_project(str(tmp_path / 'proj'))
     app = MenuApp()
     app.project_dir = pd
@@ -47,8 +53,6 @@ async def test_graphics_launch_button_rounded_like_dropdowns_and_max_effort_defa
         scr = GraphicsScreen()
         app.push_screen(scr)
         await pilot.pause()
-        if not scr.query('#fa-launch'):
-            pytest.skip('free-agents not detected in this env')
         from textual.widgets import Button, Select
         from textual.widgets._select import SelectCurrent
         btn = scr.query_one('#fa-launch', Button)

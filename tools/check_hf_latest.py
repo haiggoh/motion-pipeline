@@ -36,11 +36,15 @@ def main(argv):
             return 2
     with open(lock) as f:
         pin = json.load(f)['hyperframes']
-    try:
-        r = subprocess.run(['npm', 'view', 'hyperframes', 'version'], capture_output=True,
-                           text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        r = None
+    r = None
+    for _attempt in range(2):   # 0.8.15: one transient npm failure failed a ship — retry once
+        try:
+            r = subprocess.run(['npm', 'view', 'hyperframes', 'version'], capture_output=True,
+                               text=True, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            r = None
+        if r is not None and r.returncode == 0:
+            break
     if r is None or r.returncode != 0:
         print(f'check_hf_latest: npm unreachable — cannot verify pin {pin} against npm '
               f'(exit 1)', file=sys.stderr)

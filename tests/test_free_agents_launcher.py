@@ -161,3 +161,20 @@ def test_launch_pre_trusts_and_raises_on_osascript_failure(tmp_path):
 
     with pytest.raises(RuntimeError, match='Automation permission denied'):
         free_agents.launch(fa, 'a', 'high', proj, pb, runner=bad_runner)
+
+
+# ---- 0.8.15: the inventory runs inside GraphicsScreen.compose() — a stuck free-agents install
+# (seen in the 0.8.15 ship gate: 2 h 52 min, idle `remote-session.sh --inventory` children) froze
+# the TUI with no bound. It must time out into the RuntimeError the screen already shows. ----
+
+def test_stuck_inventory_times_out_into_a_named_error(monkeypatch):
+    fa = free_agents.FreeAgents('/nonexistent', '/bin/true', ['bash', '-c', 'sleep 5'])
+    monkeypatch.setattr(free_agents, 'INVENTORY_TIMEOUT_S', 0.5, raising=False)
+    with pytest.raises(RuntimeError, match='timed out'):
+        free_agents._inventory(fa)
+
+
+def test_suite_never_reaches_the_hosts_free_agents():
+    """conftest isolation: a default detect() must not find the host's real install (its
+    9 s inventory blocked every Graphics-screen test's event loop, and hung under load)."""
+    assert free_agents.detect() is None

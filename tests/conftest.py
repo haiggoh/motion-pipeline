@@ -39,6 +39,21 @@ def _isolated_config(tmp_path_factory, monkeypatch):
     return root
 
 
+@pytest.fixture(autouse=True)
+def _no_host_free_agents(tmp_path_factory, monkeypatch):
+    """A default free_agents.detect() never finds the HOST's install (0.8.15: every Graphics-
+    screen test ran the real `remote-session.sh --inventory` — ~9 s on the event loop, and hung
+    the ship gate for 2 h 52 min while free-agents was busy). Explicit env/home/path args and a
+    test's own monkeypatch of detect still win."""
+    from motion_pipeline import free_agents
+    real, empty = free_agents.detect, str(tmp_path_factory.mktemp('nofa'))
+
+    def detect(env=None, home=None, path=None):
+        return real(env={} if env is None else env, home=empty if home is None else home,
+                    path='' if path is None else path)
+    monkeypatch.setattr(free_agents, 'detect', detect)
+
+
 @pytest.fixture
 def fresh_config(_isolated_config, monkeypatch, tmp_path):
     d = tmp_path / 'freshcfg'
