@@ -16,9 +16,10 @@ CLAUSE_PUNCT = (',', ';', ':', '—', '–')
 
 def _fits(words, style, W, H, f_px, zones):
     from . import generate  # lazy: generate imports this module
-    lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
+    lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+                         measure=style.measure)
     lh = int(f_px * 1.25)
-    return generate._avoids_zones(lines, W, H, f_px, lh, zones)
+    return generate.text_block(style, lines, W, H, f_px, lh, zones) is not None
 
 
 def _sentence_chunks(words):

@@ -33,7 +33,7 @@ async def test_worker_streams_progress_and_stays_responsive_and_cancellable(tmp_
         app.push_screen(app.SCREENS['bgtest']())
         await pilot.pause()
         await choose(pilot, app.screen, 'run')
-        for _ in range(30):
+        for _ in range(200):   # wait on the condition, not a fixed 1.5 s (raced a loaded box)
             await pilot.pause(0.05)
             if pidfile.exists() and pidfile.read_text().strip():
                 break
@@ -41,11 +41,20 @@ async def test_worker_streams_progress_and_stays_responsive_and_cancellable(tmp_
         await pilot.pause(0.3)
         assert app.screen.query_one('#status', Static) is not None   # responsive meanwhile
         await choose(pilot, app.screen, 'cancel')
-        await pilot.pause(0.5)
+
+        def gone():
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            return False
+        for _ in range(100):
+            await pilot.pause(0.05)
+            if gone():
+                break
         status = str(app.screen.query_one('#status', Static).render())
         assert 'cancel' in status, status
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)                                       # the process is gone (and reaped)
+        assert gone(), 'cancel left the render process running'   # gone (and reaped)
         n = len(app.screen.query_one('#log', RichLog).lines)
         assert any('line' in str(e) for e in app.screen.query_one('#log', RichLog).lines)
         await pilot.pause(1.2)

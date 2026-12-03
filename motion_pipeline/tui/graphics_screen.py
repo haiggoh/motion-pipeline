@@ -6,7 +6,7 @@ import subprocess
 import sys
 from typing import ClassVar
 
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import RichLog, Select, Static
 
 from .. import free_agents, playbook
@@ -25,17 +25,63 @@ class GraphicsScreen(SubmenuScreen):
     ACTIONS: ClassVar[list] = [('open', 'Open the playbook'), ('reveal', 'Show the project folder in Finder'),
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
 
+    CSS = '#fa-slot { height: auto; }'
+
     def compose(self):
-        self._fa = None
-        self._fa_error = ''
-        try:
-            self._fa = free_agents.detect()
-            # a detected install whose inventory script fails must not crash the screen: fall
-            # back to the 'not installed' line WITH the reason (user 2026-11-30)
-            self._fa_models = free_agents.models(self._fa) if self._fa is not None else []
-        except (ValueError, RuntimeError, OSError) as e:
-            self._fa, self._fa_error = None, str(e)
+        # 0.8.16: the inventory (3-8 s) loads off the UI thread — prefetched at startup, shared
+        # here; a finished result fills the section at once, otherwise a loader shows until it lands
+        self._fa, self._fa_models, self._fa_error = None, [], ''
+        self._fa_future = free_agents.load_async()
+        self._fa_loaded = self._fa_future.done()
+        if self._fa_loaded:
+            self._fa, self._fa_models, self._fa_error = self._result(self._fa_future)
         yield from super().compose()
+
+    @staticmethod
+    def _result(fut):
+        try:
+            return fut.result()
+        except Exception as e:
+            return None, [], str(e)
+
+    def _fa_widgets(self):
+        from textual.widgets import Button
+        if self._fa is not None:
+            models = self._fa_models
+            top = models[0]['alias'] if models else ''  # '(no keyed models)' option; Select.BLANK is False in Textual 8 (PR #7)
+            yield Horizontal(
+                Select([(m['display'], m['alias']) for m in models] or [('(no keyed models)', '')],
+                       id='fa-model', value=top, classes='variant-select'),
+                Select([(e, e) for e in ('low', 'medium', 'high', 'xhigh', 'max')],
+                       id='fa-effort', value='max', classes='variant-select'),
+                Button('Start free AI session', id='fa-launch'),   # rounded frame via #fa-launch CSS
+                id='fa-bar')
+            yield Static('Launches a free AI session in a new Terminal window for this project — '
+                         'it reads the playbook, asks about the style, and only adds files in '
+                         'ai_graphics/.', classes='muted')
+        else:
+            why = f' ({self._fa_error})' if self._fa_error else ''
+            yield Static('free-agents is not installed — install it from '
+                         'github.com/haiggoh/free-agents to run this step on free inference'
+                         f'{why}.', id='fa-install-hint', classes='muted')
+
+    async def _await_fa(self, fut, only_if_changed=False):
+        import asyncio
+        try:
+            res = await asyncio.wrap_future(fut)
+        except Exception as e:
+            res = None, [], str(e)
+        def key(fa, ms, err):   # the INSTALL counts too: same models from a new cache dir must swap
+            inst = None if fa is None else (getattr(fa, 'root', id(fa)), getattr(fa, 'launcher', None))
+            return (inst, ms, err)
+        if only_if_changed and key(*res) == key(self._fa, self._fa_models, self._fa_error):
+            return
+        self._fa, self._fa_models, self._fa_error = res
+        slot = self.query_one('#fa-slot', Vertical)
+        await slot.remove_children()
+        await slot.mount(*self._fa_widgets())
+        self._fa_loaded = True
+        self.stop_loading()
 
     def compose_body(self):
         pd = getattr(self.app, 'project_dir', None)
@@ -45,24 +91,9 @@ class GraphicsScreen(SubmenuScreen):
             n_words, n_sections = len(m.get('words', [])), len(m.get('sections', []))
         # Free-Agents route (recommended) first: dropdowns + launch directly beneath them
         yield Static('Free-Agents Route (recommended — runs on free inference):', classes='route-head')
-        if self._fa is not None:
-            models = self._fa_models
-            top = models[0]['alias'] if models else ''  # '(no keyed models)' option; Select.BLANK is False in Textual 8 (PR #7)
-            with Horizontal(id='fa-bar'):
-                yield Select([(m['display'], m['alias']) for m in models] or [('(no keyed models)', '')],
-                             id='fa-model', value=top, classes='variant-select')
-                yield Select([(e, e) for e in ('low', 'medium', 'high', 'xhigh', 'max')],
-                             id='fa-effort', value='max', classes='variant-select')
-                from textual.widgets import Button
-                yield Button('Start free AI session', id='fa-launch')   # rounded frame via #fa-launch CSS
-            yield Static('Launches a free AI session in a new Terminal window for this project — '
-                         'it reads the playbook, asks about the style, and only adds files in '
-                         'ai_graphics/.', classes='muted')
-        else:
-            why = f' ({self._fa_error})' if self._fa_error else ''
-            yield Static('free-agents is not installed — install it from '
-                         'github.com/haiggoh/free-agents to run this step on free inference'
-                         f'{why}.', id='fa-install-hint', classes='muted')
+        with Vertical(id='fa-slot'):
+            if self._fa_loaded:
+                yield from self._fa_widgets()
         # Manual route: the fallback for an external model (Claude/GPT/…)
         yield Static('Manual route (any external model):', classes='route-head')
         if n_words is None:
@@ -98,6 +129,12 @@ class GraphicsScreen(SubmenuScreen):
             except Exception:  # noqa: S110 — deliberate: playbook regeneration failure is non-fatal here
                 pass
         self.refresh_status()
+        if self._fa_loaded:   # shown from the last run; refresh for a key added since (swap only if changed)
+            self.run_worker(self._await_fa(free_agents.load_async(refresh=True), only_if_changed=True),
+                            group='free-agents', exclusive=True)
+        else:
+            self.start_loading('loading free models…', immediate=True)
+            self.run_worker(self._await_fa(self._fa_future), group='free-agents', exclusive=True)
 
     def playbook_path(self):
         return os.path.join(self.require_project(), playbook.OUT_NAME)

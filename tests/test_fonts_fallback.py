@@ -60,3 +60,21 @@ async def test_fonts_screen_shows_bundled_fallback_not_an_error(tmp_path):
         await pilot.pause(0.5)
         err = str(scr.query_one('#error').render())
         assert 'font gate' not in err and 'fonts.family' not in err, err
+
+
+@pytest.mark.asyncio
+async def test_scan_done_on_half_torn_down_screen_does_not_raise(tmp_path):
+    """Flake under gate load (2026-12-03): WorkerFailed NoMatches('#fonts') — the scan finished
+    while the screen was half torn down (#font-search still mounted, #fonts already gone); the
+    guard checked #font-search only, then _refresh_list queried #fonts. Deterministic repro."""
+    from motion_pipeline.tui.app import MenuApp
+    from motion_pipeline.tui.fonts_screen import FontsScreen
+    app = MenuApp()
+    app.project_dir = _fontsless_project(tmp_path)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        scr = FontsScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await scr.query_one('#fonts').remove()
+        scr._on_scan_done([])          # must return quietly, not raise NoMatches

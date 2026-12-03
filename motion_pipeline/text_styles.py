@@ -24,16 +24,19 @@ class TextStyle:
     css: str                                  # extra CSS for the style's hidden initial state
     layout: Callable                          # (words, max_chars_per_line, font_px) -> lines [(w, piece, k)]
     tween_js: Callable                        # () -> the page's word-tween loop JS
+    bleed: bool = False                       # 0.8.16: True only for a style that DELIBERATELY lets big words leave the 5% safe area
+    one_at_a_time: bool = False               # 0.8.16: every line shares ONE centred slot; a word hides when the next starts
+    measure: Callable | None = None           # 0.8.16: text -> width in em of the PROJECT's fonts (generate binds it per project)
 
 
-def _default_layout(words, max_chars, font_px):
+def _default_layout(words, max_chars, font_px, measure=None):
     from motion_pipeline.generate import (
         layout_lines,  # lazy: generate imports this module
     )
-    return layout_lines(words, max_chars, font_px)
+    return layout_lines(words, max_chars, font_px, measure=measure)
 
 
-def _one_word_per_line(words, *_args):
+def _one_word_per_line(words, *_args, **_kw):
     return [[(w, w['text'], 0)] for w in words]
 
 
@@ -81,10 +84,16 @@ ONE_WORD_CENTER = TextStyle(
     granularity='word',
     css='.line span{display:inline-block;transform:scale(0.8);opacity:0}',
     layout=_one_word_per_line,
+    one_at_a_time=True,   # user 2026-12-03: "one word on screen at a time, period"
+    # t.out = the next word's start (generate adds it): the word is hidden there with a hard set,
+    # and its fade-in is clamped to its slot so the tween can never raise it again afterwards
     tween_js=lambda: (
         "for (const el of document.querySelectorAll('.line span')) {\n"
         "  const t = T[el.dataset.id];\n"
-        "  tl.to(el, {duration: 0.4, scale: 1, opacity: 1, ease: 'back.out(1.6)'}, t.start);\n"
+        "  if (t.out !== undefined && t.out <= t.start) continue;\n"
+        "  const d = t.out !== undefined ? Math.min(0.4, t.out - t.start) : 0.4;\n"
+        "  tl.to(el, {duration: d, scale: 1, opacity: 1, ease: 'back.out(1.6)'}, t.start);\n"
+        "  if (t.out !== undefined) tl.set(el, {opacity: 0}, t.out);\n"
         "}"
     ),
 )

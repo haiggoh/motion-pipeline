@@ -24,6 +24,34 @@
   ffmpeg version. The env-script tests skip with a reason (instead of failing) in a checkout
   where `npm ci` has not run yet.
 
+## [0.8.16] — 2026-12-03 — text stays inside the frame: safe area, measured frame check, one word at a time
+
+- **Text never leaves the picture.** Every text block must now fit wholly inside a 5% safe
+  area on all four edges. Before, only the block's height was checked, so a tall block could
+  run off the bottom and the right edge was never checked at all. Long words are hyphenated
+  until each piece fits; before, a word was split only once.
+- **Layout uses your project's real fonts.** Line widths are measured with the project's own
+  body and emphasis faces instead of an average letter width. On a real project the old
+  estimate let the default slide-up style overflow in 5 of 7 scenes, by up to 230 px; with
+  real widths: 0 of 9 slide-up and 0 of 1 one-word-center scenes outside the safe area.
+- **A measured frame check before every render.** Each scene is opened in the pinned headless
+  Chrome and every word is measured where it rests. A word outside the safe area stops the
+  render (exit 7), named in `diagnostic.txt` and in the menu's status line. The pinned Chrome
+  is now a required part of the render toolchain; the first render installs it.
+- **`one-word-center` shows one word at a time, centred.** It rendered as a growing,
+  left-aligned column. Each word now replaces the previous one in the same centred spot, and
+  each word gets its own size, so one long word no longer shrinks all the others. Section
+  cards fit the safe width too (a long title such as "Zusammenfassung" was 2416 px wide in a
+  1080 px vertical frame) and are covered by the frame check.
+- **Dialogs work from the keyboard.** ←/→ move between the buttons of the overwrite / keep-both
+  overlay, and **Keep both** is focused by default, so Enter keeps your previous export.
+- **Reveal Premiere XML in Finder:** a new Render menu row, enabled once a render has finished,
+  shows the export's sequence XML in Finder.
+- **The motion-graphics menu opens without waiting.** The free-agents model list loads in the
+  background behind a loader, and only the models the dropdown shows are requested.
+- Fixed: hyphenating into a very narrow line no longer loops forever; several load-sensitive
+  test flakes (dialog mount, job waits, terminal start) are fixed instead of retried.
+
 ## [0.8.15] — 2026-12-03 — existing projects upgrade themselves: lyric timing, [tags] as sections, anchors kept
 
 Everything found in a real project is fixed in the app, so existing and future projects get it

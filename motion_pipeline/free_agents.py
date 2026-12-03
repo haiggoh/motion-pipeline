@@ -13,15 +13,22 @@ Model lists are resolved LIVE through a preference ladder (never a hardcoded mod
   (2) dispatch-preferences order (FA_DISPATCH_PREFS / dispatch-preferences.local.json override),
   (3) raw --inventory order.
 """
+import concurrent.futures
 import os
 import shlex
 import subprocess
+import threading
 
 from .util import load_json
 
 # The inventory runs inside GraphicsScreen.compose(), i.e. ON the TUI event loop: a stuck install
 # froze the menu with no bound (0.8.15 ship gate, 2 h 52 min). Measured healthy run: ~9 s.
 INVENTORY_TIMEOUT_S = 30
+
+
+class InventoryTimeout(RuntimeError):
+    """A stuck install: the screen shows it like any RuntimeError, but models() must not retry the
+    full roster on it (that would block a second INVENTORY_TIMEOUT_S)."""
 
 
 class FreeAgents:
@@ -90,15 +97,17 @@ def detect(env=None, home=None, path=None):
     return None
 
 
-def _inventory(fa):
-    """remote-session.sh --inventory TSV, 8 fields (pinned live 2026-11-16/18, U7):
-    alias, provider, display, tier, local-capable-hidden, key_ok, broken, catalog model id."""
+def _inventory(fa, aliases=()):
+    """remote-session.sh --inventory [ALIAS ...] TSV, 8 fields (pinned live 2026-11-16/18, U7):
+    alias, provider, display, tier, local-capable-hidden, key_ok, broken, catalog model id.
+    With aliases a current free-agents returns only those rows (and key-checks only their
+    providers); an older one ignores them and returns every row — callers filter either way."""
     try:
-        r = subprocess.run(fa.inventory_cmd, capture_output=True, text=True, check=False,
-                           timeout=INVENTORY_TIMEOUT_S)
+        r = subprocess.run(list(fa.inventory_cmd) + list(aliases), capture_output=True, text=True,
+                           check=False, timeout=INVENTORY_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f'{os.path.basename(fa.inventory_cmd[0])} --inventory timed out '
-                           f'after {INVENTORY_TIMEOUT_S}s') from None
+        raise InventoryTimeout(f'{os.path.basename(fa.inventory_cmd[0])} --inventory timed out '
+                               f'after {INVENTORY_TIMEOUT_S}s') from None
     if r.returncode != 0:
         raise RuntimeError(f'{os.path.basename(fa.inventory_cmd[0])} --inventory failed '
                            f'(exit {r.returncode}): {r.stderr.strip()[:300]}')
@@ -156,11 +165,23 @@ def _ladder(fa, env):
 
 
 def models(fa, env=None):
-    """Session-launch candidates: key_ok AND free-tier AND not broken/retired, ordered by the
-    ladder (session order -> dispatch prefs -> raw inventory order)."""
+    """Session-launch candidates: key_ok AND free-tier AND not broken/retired. 0.8.16 (user: "we
+    only show a small model selection"): when a ladder exists (session order -> dispatch prefs)
+    ONLY its models, in ladder order, and free-agents is asked only about them; no ladder = the
+    whole inventory in its own order."""
     env = os.environ if env is None else env
-    rows = [r for r in _inventory(fa) if r['key_ok'] and r['free'] and not r['broken']]
     ladder = _ladder(fa, env)
+    try:
+        inv = _inventory(fa, ladder)
+    except InventoryTimeout:
+        raise
+    except RuntimeError:
+        if not ladder:
+            raise
+        inv = _inventory(fa)   # a ladder entry free-agents rejects (model id, retired alias): full roster
+    rows = [r for r in inv if r['key_ok'] and r['free'] and not r['broken']]
+    if ladder:
+        rows = [r for r in rows if r['alias'] in ladder or r['model'] in ladder]
 
     def sort_key(item):
         idx, r = item
@@ -170,6 +191,42 @@ def models(fa, env=None):
         return (1, 0, idx)
 
     return [r for _, r in sorted(enumerate(rows), key=sort_key)]
+
+
+def load_state():
+    """(fa, models, error) for the graphics screen. A detected install whose inventory fails
+    falls back to 'not installed' WITH the reason (user 2026-11-30) — never a crash."""
+    try:
+        fa = detect()
+        return fa, (models(fa) if fa is not None else []), ''
+    except (ValueError, RuntimeError, OSError) as e:
+        return None, [], str(e)
+
+
+_pending = None   # Future of the latest load_state(): the startup prefetch and a visit share one run
+
+
+def load_async(refresh=False):
+    """load_state() on a daemon thread — the inventory script takes 3-8 s (measured 2026-12-02),
+    so it never runs on the UI thread. Reuses the last run; refresh=True starts a new one once
+    that run has finished (a visit refreshes for the NEXT visit, e.g. after a new API key)."""
+    global _pending
+    if _pending is None or (refresh and _pending.done()):
+        fut = concurrent.futures.Future()
+
+        def run():
+            try:
+                fut.set_result(load_state())
+            except Exception as e:   # anything else: the screen shows it instead of spinning forever
+                fut.set_exception(e)
+        threading.Thread(target=run, name='free-agents-inventory', daemon=True).start()
+        _pending = fut
+    return _pending
+
+
+def prefetch():
+    """Warm the inventory in the background (the app calls this once its first screen is drawn)."""
+    load_async()
 
 
 FIRST_PROMPT = ('Read {playbook} first and follow it exactly. Begin with section 0: ask me '

@@ -58,6 +58,8 @@ def test_oversized_chapter_paginates_and_fits_at_base(tmp_path):
 def _page_words(d, scene):
     tr = json.load(open(os.path.join(d, 'transcript_model.json')))
     by_id = {w['id']: w for w in tr['words']}
+    if 'words' not in scene:   # D2: an unpaginated scene IS its whole chapter (no word range)
+        return [w for w in tr['words'] if w['section'] == scene['name']]
     first, last = scene['words']
     ids = [w['id'] for w in tr['words']]
     return [by_id[wid] for wid in ids[ids.index(first):ids.index(last) + 1]]
@@ -108,18 +110,22 @@ def test_unfittable_still_raises_naming_chapter(tmp_path):
 def _assert_pages_avoid_zone(d, scenes, zone_rect):
     """Every generated page's rendered text block stays clear of the zone rect."""
     zx, zy, zw, zh = zone_rect
-    style = text_styles.STYLES[project.load(d).get('text_style', text_styles.DEFAULT)]
+    import dataclasses
+    pj = project.load(d)
+    style = text_styles.STYLES[pj.get('text_style', text_styles.DEFAULT)]
+    # 0.8.16: generate wraps by the project's REAL font widths — re-derive the same way
+    style = dataclasses.replace(style, measure=generate.text_measurer(generate.project_roles(d, pj)))
     for s in scenes:
         html = open(os.path.join(d, 'src', s['file'])).read()
         boxes = re.findall(r'class="line"[^>]*style="left:(\d+)px;top:(\d+)px;font-size:(\d+)px', html)
         assert boxes, s['name']
         ws = _page_words(d, s)
         fs = int(boxes[0][2])
-        lines = style.layout(ws, max(8, int(1920 * 0.84 / (fs * 0.52))), fs)
-        max_w = max(len(''.join(pc for _, pc, _ in ln)) for ln in lines)
+        lines = style.layout(ws, max(8, int(1920 * 0.84 / (fs * 0.52))), fs, measure=style.measure)
         assert len(boxes) == len(lines), (s['name'], len(boxes), len(lines))
         x, y = int(boxes[0][0]), int(boxes[0][1])   # the block origin (first line)
-        block = (x, y, int(max_w * fs * 0.52), len(lines) * int(fs * 1.25))
+        block = (x, y, generate._block_box(lines, 1920, fs, int(fs * 1.25), style.measure)[1],
+                 len(lines) * int(fs * 1.25))
         assert not (block[0] < zx + zw and block[0] + block[2] > zx
                     and block[1] < zy + zh and block[1] + block[3] > zy), (s['name'], block)
 
@@ -160,7 +166,9 @@ def test_check_zone_agrees_with_generate_pages(tmp_path, style_name, monkeypatch
 
     monkeypatch.setattr(cz.paginate, 'plan_pages', spy)
     assert cz.main(['--project', d]) == 0
-    assert recorded['style'] is text_styles.STYLES[style_name]
+    # 0.8.16: the gate binds the project's font measurer onto a COPY of the style
+    assert recorded['style'].label == text_styles.STYLES[style_name].label
+    assert recorded['style'].measure is not None
     assert recorded['ids'] == gen_ids
 
 

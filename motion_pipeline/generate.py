@@ -11,6 +11,7 @@ attributes + embedded timing JSON keyed by id) — a re-take only changes times.
 Also writes src/element_ids.json (stable published ids for the AI layer).
 """
 import html
+import itertools
 import json
 import os
 
@@ -34,35 +35,40 @@ def _syllable_points(word):
 
 
 def hyphenate(word, max_chars):
-    """Split a long word with '-' at a syllable boundary (DE/EN)."""
-    if len(word) <= max_chars:
+    """Split a long word with '-' at syllable boundaries (DE/EN) until every piece fits
+    max_chars — 0.8.16: it split ONCE, so a remainder longer than a line overflowed the frame."""
+    if len(word) <= max_chars or max_chars <= 1:   # <= 1: no room for a char + '-' (would recurse forever)
         return [word]
     pts = _syllable_points(word)
     pts = [p for p in pts if p <= max_chars - 1]  # leave room for the '-'
-    if not pts:
-        return [word[:max_chars - 1] + '-', word[max_chars - 1:]]
-    p = pts[-1]
-    return [word[:p] + '-', word[p:]]
+    p = pts[-1] if pts else max_chars - 1
+    return [word[:p] + '-'] + hyphenate(word[p:], max_chars)
 
 
-def layout_lines(words, max_chars_per_line, font_px, char_w=0.52):
+def layout_lines(words, max_chars_per_line, font_px, char_w=0.52, measure=None):
     """Greedy line breaking with hyphenation. Returns list of lines; each line is a list
-    of (word, emphasized)."""
+    of (word, emphasized). With `measure` (text -> em width of the project's real fonts,
+    0.8.16) pieces and the joining space are costed by their REAL width, not len x 0.52."""
     lines = []
     cur = []
     cur_w = 0
     max_w = max_chars_per_line * font_px * char_w
+    gap = measure(' ') * font_px if measure else font_px * char_w * 0.3
     for w in words:
         text = w['text']
-        pieces = hyphenate(text, max_chars_per_line)
+        budget = max_chars_per_line
+        if measure and text:
+            # piece budget in THIS word's real chars: a wide font fits fewer chars per line
+            budget = max(2, int(max_w / (measure(text) / len(text) * font_px)))
+        pieces = hyphenate(text, min(max_chars_per_line, budget))
         for k, piece in enumerate(pieces):
-            pw = len(piece) * font_px * char_w
+            pw = measure(piece) * font_px if measure else len(piece) * font_px * char_w
             if cur and cur_w + pw > max_w:
                 lines.append(cur)
                 cur = []
                 cur_w = 0
             cur.append((w, piece, k))  # Task 12: k = piece index within the word
-            cur_w += pw + font_px * char_w * 0.3
+            cur_w += pw + gap
     if cur:
         lines.append(cur)
     return lines
@@ -74,23 +80,94 @@ def _rects_intersect(a, b):
     return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
 
 
-def place_text_block(lines, W, H, font_px, line_h, zones):
-    """Choose a y position for the text block that avoids the zone rects active now.
-    Returns (x, y). Zones are [x,y,w,h] in frame coords."""
-    block_h = len(lines) * line_h
-    x = int(W * 0.08)
-    max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
-    block_w = int(max_w * font_px * 0.52)
+SAFE_MARGIN = 0.05   # 0.8.16 (user): text keeps 5% of W / of H clear of every frame edge
+
+
+def safe_rect(W, H):
+    """(x, y, w, h) of the area text must stay inside: SAFE_MARGIN off each edge."""
+    mx, my = round(W * SAFE_MARGIN), round(H * SAFE_MARGIN)
+    return mx, my, W - 2 * mx, H - 2 * my
+
+
+def _line_w(ln, font_px, measure=None):
+    """Width of one layout line as the page renders it: spans joined by one space."""
+    if measure:
+        return (sum(measure(p) for _, p, _ in ln) + measure(' ') * max(0, len(ln) - 1)) * font_px
+    # estimate: the same costing layout_lines uses (a joining space = 0.3 char), so the box never
+    # rejects a line the layout accepted
+    return (len(''.join(p for _, p, _ in ln)) + 0.3 * max(0, len(ln) - 1)) * font_px * 0.52
+
+
+def _block_box(lines, W, font_px, line_h, measure=None):
+    block_w = max((_line_w(ln, font_px, measure) for ln in lines), default=font_px * 0.52)
+    return int(W * 0.08), int(block_w), len(lines) * line_h
+
+
+def project_roles(project_path, pj):
+    """The role map generate embeds: the bundled-Montserrat fallback (ABSOLUTE package paths —
+    the bare map's refs only work when CWD is the repo root, 0.8.1 crash fix) or the font gate."""
+    from .fonts import font_gate, resolve_role_map
+    if not (pj.get('fonts') or {}):
+        return resolve_role_map(project_path, {'family': 'Montserrat'})
+    return font_gate(project_path, pj)
+
+
+def text_measurer(roles, faces_for=('body', 'emphasis')):
+    """text -> width in em, the max over the faces generate embeds for `faces_for` (body text
+    may be emphasised; cards use the headline face); None when no face can be opened, so
+    callers keep the 0.52 estimate."""
+    from PIL import ImageFont
+    faces = []
+    for role in faces_for:
+        r = roles.get(role)
+        try:
+            faces.append(ImageFont.truetype(r['file'], 100, index=r.get('index', 0)))
+        except (OSError, TypeError, KeyError, ValueError):
+            continue
+    if not faces:
+        return None
+    cache = {}
+
+    def measure(text):
+        if text not in cache:
+            cache[text] = max(f.getlength(text) for f in faces) / 100
+        return cache[text]
+    return measure
+
+
+def _block_y(lines, W, H, font_px, line_h, zones, bleed=False, measure=None):
+    """First candidate y whose block is clear of the zones AND (unless the style bleeds) wholly
+    inside safe_rect; None when there is none. 0.8.16: the old check only compared the block's
+    HEIGHT with 0.9*H and then placed it at 0.55*H, so a tall block ran off the frame bottom."""
+    x, block_w, block_h = _block_box(lines, W, font_px, line_h, measure)
+    sx, sy, sw, sh = safe_rect(W, H)
     candidates = [int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)]
+    if not bleed:
+        candidates += [sy, sy + sh - block_h]   # safe top, bottom-aligned: tall blocks still fit
     for y in candidates:
-        block = (x, y, block_w, block_h)
-        if not any(_rects_intersect(block, z['rect']) for z in zones):
-            return x, y
-    # fall back: above the first zone
+        if bleed:
+            if block_h > 0.9 * H:
+                return None
+        elif not (x >= sx and y >= sy and x + block_w <= sx + sw and y + block_h <= sy + sh):
+            continue
+        if not any(_rects_intersect((x, y, block_w, block_h), z['rect']) for z in zones):
+            return y
+    return None
+
+
+def place_text_block(lines, W, H, font_px, line_h, zones, bleed=False):
+    """Choose a y position for the text block that avoids the zone rects active now and stays
+    inside the safe area. Returns (x, y). Zones are [x,y,w,h] in frame coords."""
+    x, _block_w, block_h = _block_box(lines, W, font_px, line_h)
+    y = _block_y(lines, W, H, font_px, line_h, zones, bleed)
+    if y is not None:
+        return x, y
+    # fall back: above the first zone, never above the safe top (callers check _avoids_zones
+    # first and refuse a block that does not fit, so this is the last-resort position only)
+    sy = safe_rect(W, H)[1]
     if zones:
-        z = zones[0]['rect']
-        return x, max(0, z[1] - block_h - 10)
-    return x, int(H * 0.55)
+        return x, max(sy, zones[0]['rect'][1] - block_h - 10)
+    return x, max(sy, int(H * 0.55))
 
 
 def section_slug(name: str, taken: set) -> str:
@@ -136,17 +213,57 @@ def page_spans(timing, pages, fps, tail=1.6):
     return out
 
 
-def _avoids_zones(lines, W, H, font_px, line_h, zones):
-    """True when some candidate y puts the text block inside 0.9*H and clear of the zones."""
-    x = int(W * 0.08)
-    max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
-    block_w = int(max_w * font_px * 0.52)
-    if len(lines) * line_h > 0.9 * H:
-        return False
-    for y in (int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)):
-        if not any(_rects_intersect((x, y, block_w, len(lines) * line_h), z['rect']) for z in zones):
-            return True
-    return False
+def fit_lines(style, lines):
+    """The lines the frame must hold at once: all of them, or — for a one-at-a-time style whose
+    words share one slot — only the widest (0.8.16)."""
+    if getattr(style, 'one_at_a_time', False) and lines:
+        m = getattr(style, 'measure', None)
+        return [max(lines, key=lambda ln: _line_w(ln, 1, m))]
+    return lines
+
+
+def text_block(style, lines, W, H, font_px, line_h, zones):
+    """(x, y, w, h) of the planned text block — the ONE placement generate emits and paginate /
+    tools/check_zone.py check — or None when it cannot fit. A one-at-a-time style gets a single
+    full-safe-width slot (vertically centred when clear of the zones) for its widest word."""
+    fl = fit_lines(style, lines)
+    m = getattr(style, 'measure', None)   # the project's real font widths, bound by generate
+    if not getattr(style, 'one_at_a_time', False):
+        y = _block_y(fl, W, H, font_px, line_h, zones, style.bleed, m)
+        if y is None:
+            return None
+        x, bw, bh = _block_box(fl, W, font_px, line_h, m)
+        return x, y, bw, bh
+    sx, sy, sw, sh = safe_rect(W, H)
+    # one word at a time: each word gets its own font size (word_font_px), so the slot only has
+    # to fit its HEIGHT — a long word shrinks itself, never the chapter (final review, 0.8.16)
+    for y in (sy + (sh - line_h) // 2, int(H * 0.55), int(H * 0.30), int(H * 0.70),
+              int(H * 0.15), sy, sy + sh - line_h):
+        if sy <= y <= sy + sh - line_h and \
+                not any(_rects_intersect((sx, y, sw, line_h), z['rect']) for z in zones):
+            return sx, y, sw, line_h
+    return None
+
+
+def word_font_px(ln, font_px, slot_w, measure=None):
+    """A one-at-a-time word's own font size: the base size, shrunk only if THIS word is wider
+    than the slot."""
+    return min(font_px, int(font_px * slot_w / max(1.0, _line_w(ln, font_px, measure))))
+
+
+def card_font_px(name, W, H, measure=None):
+    """The section card's font size: H/8, shrunk so the name's measured width fits the safe
+    width (it overflowed at 9:16 — 'Zusammenfassung' was 2416 px in a 1080 px frame)."""
+    base = int(H / 8)
+    if not measure or not name:
+        return base
+    return min(base, int(safe_rect(W, H)[2] / max(measure(name), 1e-6)))
+
+
+def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
+    """True when some candidate y puts the text block inside the safe area (0.8.16) and clear of
+    the zones. A style that deliberately bleeds keeps the legacy height-only check."""
+    return _block_y(lines, W, H, font_px, line_h, zones, bleed) is not None
 
 
 def generate(project_path, variant='default', max_seconds=None):
@@ -169,7 +286,6 @@ def generate(project_path, variant='default', max_seconds=None):
     aspect = pj['aspect']
     from . import audio_mux  # Task 22: sfx cue list for the page API
     from .background import background_js
-    from .fonts import font_gate, resolve_role_map
     from .scheme import derive_palette
     palette = derive_palette(scheme)
     bg_js = background_js(palette, W, H)
@@ -178,11 +294,11 @@ def generate(project_path, variant='default', max_seconds=None):
         # fall back to a bundled family with a note; the fonts screen still guides the choice.
         print('note: project.json has no fonts config — using bundled Montserrat '
               '(pick fonts in step 2)', flush=True)
-        # bundled fallback: resolve to ABSOLUTE package paths (the bare map's refs are
-        # package-relative and only work when CWD is the repo root — 0.8.1 crash fix)
-        roles = resolve_role_map(project_path, {'family': 'Montserrat'})   # bare role map, ABS paths
-    else:
-        roles = font_gate(project_path, pj)
+    roles = project_roles(project_path, pj)
+    # 0.8.16: plan with the REAL widths of the faces this page embeds (paginate, text_block)
+    import dataclasses
+    style = dataclasses.replace(style, measure=text_measurer(roles))
+    card_measure = text_measurer(roles, ('headline',))   # section cards are set in the headline face
     font_px = int(H / 12 * ASPECT_FONT_SCALE.get(aspect, 1.0))
     from .project import active_zones
     zones = active_zones(pj)
@@ -299,6 +415,12 @@ def generate(project_path, variant='default', max_seconds=None):
         words = sp['words']
         rel = {w['id']: {'start': times[w['id']]['start'] - start,
                          'end': times[w['id']]['end'] - start} for w in words}
+        if style.one_at_a_time:
+            # each word hides when the next starts (stable sort: of two words sharing a start the
+            # later one in the transcript wins, the earlier gets out <= start and never shows)
+            order = sorted((w['id'] for w in words), key=lambda i: rel[i]['start'])
+            for a, b in itertools.pairwise(order):
+                rel[a]['out'] = rel[b]['start']
         # D1': a chapter's zones apply to all its pages (topic- and page-named zones too)
         topic = sp['topic']
         zs = [z for z in zones if z['section'] in (chapter, topic, sec_name)]
@@ -306,12 +428,14 @@ def generate(project_path, variant='default', max_seconds=None):
         # chapter (D2 byte-identity), the base font for a paginated page; plan_pages
         # already guaranteed the fit, this is the safety net that keeps the error named
         f_px = sp['font_px']
-        lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
+        lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+                             measure=style.measure)
         lh = int(f_px * 1.25)
-        if not _avoids_zones(lines, W, H, f_px, lh, zs):
+        tb = text_block(style, lines, W, H, f_px, lh, zs)
+        if tb is None:
             raise ValueError(f'section "{sec_name}" does not fit one frame at {aspect} — '
                              'split it with a # heading or move the zone')
-        x, y = place_text_block(lines, W, H, f_px, lh, zs)
+        x, y, block_w, _block_h = tb
         # DOM: one absolutely positioned line per layout line; words html-escaped; hyphenation
         # piece k>0 gets id el-<id>-<k+1>; element_ids maps the word id to the FIRST piece id
         line_html = []
@@ -333,8 +457,13 @@ def generate(project_path, variant='default', max_seconds=None):
                 else:
                     spans.append(f'<span id="{pid}" data-id="{w["id"]}"{emph}>{html.escape(piece)}</span>')
             sep = '' if style.granularity == 'letter' else ' '   # letters are adjacent, not spaced
-            line_html.append(f'<div class="line" data-line="{li}" style="left:{x}px;top:{y + li * lh}px;'
-                             f'font-size:{f_px}px">{sep.join(spans)}</div>')
+            if style.one_at_a_time:   # every word in the same centred slot (text_block)
+                pos = f'left:{x}px;top:{y}px;width:{block_w}px;text-align:center;'
+            else:
+                pos = f'left:{x}px;top:{y + li * lh}px;'
+            fs = word_font_px(ln, f_px, block_w, style.measure) if style.one_at_a_time else f_px
+            line_html.append(f'<div class="line" data-line="{li}" style="{pos}'
+                             f'font-size:{fs}px">{sep.join(spans)}</div>')
         card_id = f'card-{slug}'  # ids only from slugs (Task 12) — never the raw section name
         element_ids[sec_name] = card_id
         if sp['paginated']:
@@ -409,7 +538,7 @@ overflow:hidden;height:{lh}px}}
 {ai_css}{style_css}
 .line span.emph{{font-family:'mp-emphasis';font-weight:{roles['emphasis']['weight']};color:{palette['accent']}}}
 .card{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-font-family:'mp-headline';font-size:{int(H / 8)}px;font-weight:{roles['headline']['weight']};color:{palette['text']};
+font-family:'mp-headline';font-size:{card_font_px(sec_name, W, H, card_measure)}px;font-weight:{roles['headline']['weight']};color:{palette['text']};
 background:{palette['background_dark']};opacity:0}}
 </style></head><body>
 <div id="root" data-composition-id="{slug}" data-width="{W}" data-height="{H}" data-fps="{pj['fps']}" data-duration="{duration:.3f}">

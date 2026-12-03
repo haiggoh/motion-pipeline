@@ -183,6 +183,8 @@ class _RenderScreenBase(SubmenuScreen):
         menu.set_enabled('setup', False)  # enabled when the log reports a missing toolchain
         if any(o.id == 'fresh' for o in menu.options):
             menu.set_enabled('fresh', False)  # enabled after an exit-4 stale-resume refusal
+        if any(o.id == 'xml' for o in menu.options):
+            menu.set_enabled('xml', False)    # 0.8.16: enabled once a render has finished
         self.worker = None
         self._job_running = False
         self.set_interval(0.5, self._update_setup_row)  # Task 14: watch the streaming log
@@ -276,6 +278,13 @@ class _RenderScreenBase(SubmenuScreen):
         elif action_id == 'open':
             import subprocess
             subprocess.Popen(['open', self.open_target()])
+        elif action_id == 'xml':
+            import subprocess
+            xmls = self.xml_targets()
+            if xmls:
+                subprocess.Popen(['open', '-R', *xmls])   # Finder window with the XML(s) selected
+            else:
+                self.query_one('#status', Static).update('no Premiere XML in the latest export')
         elif action_id == 'remux':
             if self._job_running:
                 return
@@ -363,12 +372,16 @@ class _RenderScreenBase(SubmenuScreen):
             if lines is None:
                 lines = [x.text if hasattr(x, 'text') else str(x) for x in log.lines]
             why = next((x for x in reversed(lines)
-                        if x.startswith(('missing dependency', 'error', 'disk guard', 'no '))), '')
+                        if x.startswith(('missing dependency', 'error', 'disk guard', 'no ',
+                                         'frame gate', 'zone gate'))), '')
             self.query_one('#status', Static).update(
                 f'failed (exit {rc})' + (f' — {why}' if why else '') + ' — see the log below')
             return
         self.query_one('#status', Static).update(f'done (exit {rc})')
-        self.query_one('#actions', ActionMenu).set_enabled('open', True)
+        menu = self.query_one('#actions', ActionMenu)
+        menu.set_enabled('open', True)
+        if any(o.id == 'xml' for o in menu.options):
+            menu.set_enabled('xml', True)
         from rich.text import Text
         self.link_url = f'file://{out}'
         self.query_one('#link', Static).update(Text(f'output: {out}', style=f'link {self.link_url}'))
@@ -434,7 +447,15 @@ class BgTestScreen(_RenderScreenBase):
             self._maybe_prompt_delete()
 
 
-class ExportChoiceScreen(ModalScreen):
+class _ChoiceModal(ModalScreen):
+    """0.8.16 (user): an overlay's buttons are reachable by ←/→, and the SAFE button
+    (#btn-keep — Keep both / Keep) has focus on open, so a reflex Enter never destroys."""
+    AUTO_FOCUS = '#btn-keep'
+    BINDINGS: ClassVar[list] = [Binding('left', 'app.focus_previous', show=False),
+                                Binding('right', 'app.focus_next', show=False)]
+
+
+class ExportChoiceScreen(_ChoiceModal):
     """0.8.13: the export dir holds masters made differently — Overwrite / Keep both / Cancel.
     Dismisses with 'overwrite' | 'keep-both' | None (escape = Cancel)."""
     BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Cancel', show=False)]
@@ -466,7 +487,7 @@ class ExportChoiceScreen(ModalScreen):
         self.dismiss(None)
 
 
-class TestRendersScreen(ModalScreen):
+class TestRendersScreen(_ChoiceModal):
     """0.8.13 Task 2b: after a test render, offer to delete the scratch test renders."""
     BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Keep', show=False)]
 
@@ -843,6 +864,7 @@ class InputsScreen(SubmenuScreen):
 class RenderScreen(_RenderScreenBase):
     TITLE = 'Full render (all variants)'
     ACTIONS: ClassVar[list] = [('run', 'Render'), ('cancel', 'Cancel'), ('open', 'Open output in Finder'),
+               ('xml', 'Reveal Premiere XML in Finder'),
                ('setup', 'Install render toolchain'), ('remux', 'Re-mux audio (no re-render)')]
     OUT_PLACEHOLDER = '<project>/renders/<variant>'
 
@@ -893,6 +915,25 @@ class RenderScreen(_RenderScreenBase):
             return renders
         from .. import exports
         return exports.latest(pd, variants[0] if variants else 'default')[0]
+
+    def xml_targets(self):
+        """The Premiere XML of each variant's LATEST export (render_cli writes
+        <variant><_vN>_sequence.xml into that folder; a custom output dir holds one per variant)."""
+        import glob
+
+        from .. import exports
+        from .. import project as project_mod
+        pd = self.app.project_dir
+        try:
+            variants = project_mod.load(pd)['variants'] or ['default']
+        except Exception:
+            variants = ['default']
+        out = self.outdir()
+        if out:
+            dirs = [out] if len(variants) == 1 else [os.path.join(out, v) for v in variants]
+        else:
+            dirs = [exports.latest(pd, v)[0] for v in variants]
+        return [x for d in dirs for x in sorted(glob.glob(os.path.join(glob.escape(d), '*_sequence.xml')))]
 
 
 class FirstRunScreen(SubmenuScreen):
@@ -1069,6 +1110,10 @@ class MenuApp(MenuAppBase):
                 activate_project(self, last, then=getattr(scr, 'refresh_from_project', None))
             except (ValueError, OSError):
                 pass   # too new / invalid: not activated; picking it in step 0 shows why
+        # 0.8.16 (user): warm the free-agents inventory for 'Add motion graphics' in the
+        # background — only AFTER the first screen is drawn, so its launch never waits on it
+        from .. import free_agents
+        scr.call_after_refresh(lambda: free_agents.prefetch())
         # Task 18 (B4): the speech model installs itself on first launch (sha256-pinned);
         # the whisper-cli binary self-installs too when Homebrew is absent (2026-11-22)
         from .. import align_whisper

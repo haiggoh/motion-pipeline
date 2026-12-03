@@ -85,7 +85,7 @@ def _pty_run(term_program: str, tmp_path, timeout: float = 15.0) -> bytes:
     # box, odd tty), SKIP loudly instead of failing on an empty read (2026-11-21)
     import time as _time
     _t0 = _time.time()
-    while _time.time() - _t0 < 2.0:
+    while _time.time() - _t0 < 10.0:   # 2.0 s skipped a cold Python+Textual start under load (2026-12-02)
         r, _, _ = select.select([master], [], [], 0.2)
         if r and os.read(master, 65536):
             break

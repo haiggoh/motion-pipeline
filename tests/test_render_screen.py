@@ -134,6 +134,17 @@ class _DummyPopen:
     pass
 
 
+async def _wait_job_done(pilot, scr, timeout=20.0):
+    """Wait for the job's own 'done/failed (exit N)' status — a fixed pause(1.5) raced the
+    job under -n 12 gate load (2026-12-02: the Reveal-XML action still disabled)."""
+    for _ in range(int(timeout / 0.05)):
+        if '(exit ' in str(scr.query_one('#status').render()):
+            await pilot.pause()            # let the done-handler's menu updates land
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(f'job never finished: {scr.query_one("#status").render()}')
+
+
 def _patch_open_only(monkeypatch, opened):
     """Record `open <dir>` calls; delegate everything else (the render job's Popen) to the real one."""
     import subprocess
@@ -161,7 +172,7 @@ async def test_full_render_open_targets_renders_root_or_variant(tmp_path, monkey
         await pilot.pause()
         scr = app.screen
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         await choose(pilot, scr, 'open')
         await pilot.pause()
         assert opened and opened[0] == ['open', os.path.join(d, 'renders')], opened
@@ -175,7 +186,7 @@ async def test_full_render_open_targets_renders_root_or_variant(tmp_path, monkey
         await pilot.pause()
         scr = app2.screen
         await choose(pilot, scr, 'run')
-        await pilot.pause(1.5)
+        await _wait_job_done(pilot, scr)
         await choose(pilot, scr, 'open')
         await pilot.pause()
         assert opened and opened[0] == ['open', os.path.join(d2, 'renders', 'solo')], opened
@@ -316,6 +327,17 @@ def test_no_start_fresh_action():
     assert all(a != 'fresh' for a, _ in RenderScreen.ACTIONS)
 
 
+async def _wait_delete_prompt(pilot, app):
+    """Wait until the delete prompt is MOUNTED (buttons present, focus applied) — `app.screen`
+    is already a TestRendersScreen right after push_screen, before its compose has run; the
+    old isinstance-only wait raced that (flaky on main too, 1 in 4 serial runs, 2026-12-02)."""
+    from motion_pipeline.tui.app import TestRendersScreen
+    for _ in range(100):
+        await pilot.pause(0.05)
+        if isinstance(app.screen, TestRendersScreen) and app.screen.query('Button') and app.focused:
+            return
+
+
 async def _button(pilot, screen, label, timeout=10.0):
     """0.8.15: wait for the modal's button to MOUNT — under load (load average ~10) the screen is
     already pushed while its buttons are not composed yet, and next(...) raised StopIteration."""
@@ -340,10 +362,7 @@ async def test_delete_prompt_after_test_render(tmp_path):
         app.push_screen(app.SCREENS['bgtest']())
         await pilot.pause()
         await choose(pilot, app.screen, 'run')
-        for _ in range(100):
-            await pilot.pause(0.05)
-            if isinstance(app.screen, TestRendersScreen):
-                break
+        await _wait_delete_prompt(pilot, app)
         assert isinstance(app.screen, TestRendersScreen), type(app.screen)
         text = _overlay_text(app.screen)
         assert '100' in text, text   # the size is shown
@@ -366,10 +385,7 @@ async def test_keep_leaves_test_renders(tmp_path):
         app.push_screen(app.SCREENS['bgtest']())
         await pilot.pause()
         await choose(pilot, app.screen, 'run')
-        for _ in range(100):
-            await pilot.pause(0.05)
-            if isinstance(app.screen, TestRendersScreen):
-                break
+        await _wait_delete_prompt(pilot, app)
         assert isinstance(app.screen, TestRendersScreen)
         keep = await _button(pilot, app.screen, 'Keep')
         keep.press()
@@ -426,3 +442,108 @@ async def test_dimmed_screen_dims_highlighted_row_and_bold(tmp_path):
     assert hl.color == plain.color, (hl, plain)              # same grey as the rest of the screen
     assert not hl.bold and not title.bold, (hl, title)
     assert hl.dim and title.dim
+
+
+# ---- 0.8.16: keyboard in the overlays + Reveal Premiere XML (user 2026-12-02) ----
+
+@pytest.mark.asyncio
+async def test_export_choice_focuses_keep_both_and_arrows_move(tmp_path, monkeypatch):
+    """User: 'couldn't switch between dialog options via keyboard arrows, only mouse' and
+    'keep both should be default': Keep both has focus on open, ←/→ move, Enter picks."""
+    from motion_pipeline.tui.app import ExportChoiceScreen
+    d = mk(tmp_path / 'proj')
+    _legacy_masters(d)
+    started = _capture_starts(monkeypatch)
+    app = MenuApp(full_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await pilot.pause(0.4)
+        assert isinstance(app.screen, ExportChoiceScreen)
+        assert app.focused is not None and app.focused.id == 'btn-keep', app.focused
+        await pilot.press('left')
+        assert app.focused.id == 'btn-overwrite'
+        await pilot.press('right', 'right')
+        assert app.focused.id == 'btn-cancel'
+        await pilot.press('left')
+        assert app.focused.id == 'btn-keep'
+        assert not started
+        await pilot.press('enter')
+        await pilot.pause(0.4)
+        assert started and started[0][-1] == '--keep-both', started
+
+
+@pytest.mark.asyncio
+async def test_delete_prompt_defaults_to_keep_and_arrows_move(tmp_path):
+    from motion_pipeline.tui.app import TestRendersScreen
+    d = mk(tmp_path / 'proj')
+    tr = os.path.join(d, 'scratch', 'test-render', 'default')
+    os.makedirs(tr)
+    open(os.path.join(tr, 'a.mov'), 'wb').write(b'x')
+    app = MenuApp(test_render_cmd=['bash', '-c', 'exit 0'])
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        await choose(pilot, app.screen, 'run')
+        await _wait_delete_prompt(pilot, app)
+        assert isinstance(app.screen, TestRendersScreen)
+        assert app.focused is not None and app.focused.id == 'btn-keep', app.focused
+        await pilot.press('left')
+        assert app.focused.id == 'btn-delete'
+        await pilot.press('right')
+        assert app.focused.id == 'btn-keep'
+        await pilot.press('enter')
+        await pilot.pause(0.4)
+        assert os.path.isdir(tr), 'Enter on the default (Keep) deletes nothing'
+
+
+def _fake_render_writing(*xmls):
+    return ['bash', '-c', ' && '.join(f'mkdir -p "{os.path.dirname(x)}" && touch "{x}"' for x in xmls)]
+
+
+@pytest.mark.asyncio
+async def test_reveal_premiere_xml_after_render(tmp_path, monkeypatch):
+    """User: 'there should be a menu option that reveals the premiere xml in finder after
+    rendering' — disabled until a render finished, then `open -R` selects the XML."""
+    opened = []
+    _patch_open_only(monkeypatch, opened)
+    d = mk(tmp_path / 'proj')
+    xml = os.path.join(d, 'renders', 'default', 'default_sequence.xml')
+    app = MenuApp(full_render_cmd=_fake_render_writing(xml))
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        scr = app.screen
+        menu = scr.query_one('#actions')
+        assert menu.get_option('xml').disabled, 'nothing to reveal before a render'
+        await choose(pilot, scr, 'run')
+        await _wait_job_done(pilot, scr)
+        assert not menu.get_option('xml').disabled
+        await choose(pilot, scr, 'xml')
+        await pilot.pause()
+    assert opened == [['open', '-R', xml]], opened
+
+
+@pytest.mark.asyncio
+async def test_reveal_premiere_xml_selects_every_variant_latest(tmp_path, monkeypatch):
+    opened = []
+    _patch_open_only(monkeypatch, opened)
+    d = mk(tmp_path / 'proj', variants=('a', 'b'))
+    old = os.path.join(d, 'renders', 'a', 'a_sequence.xml')            # superseded by a_v2
+    xa = os.path.join(d, 'renders', 'a_v2', 'a_v2_sequence.xml')
+    xb = os.path.join(d, 'renders', 'b', 'b_sequence.xml')
+    app = MenuApp(full_render_cmd=_fake_render_writing(old, xa, xb))
+    app.project_dir = d
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        scr = app.screen
+        await choose(pilot, scr, 'run')
+        await _wait_job_done(pilot, scr)
+        await choose(pilot, scr, 'xml')
+        await pilot.pause()
+    assert opened == [['open', '-R', xa, xb]], opened
