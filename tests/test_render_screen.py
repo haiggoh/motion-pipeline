@@ -65,7 +65,15 @@ async def test_failed_job_says_failed(tmp_path):
             if lines and 'exit' in lines[-1]:
                 break
         assert lines and lines[-1] == 'failed (exit 3)', lines[-3:]
-        status = str(scr.query_one('#status', Static).render())
+        # the log line and the status update are two separate UI callbacks (log write, then
+        # on_finish): under load (0.8.15 ship gate, load average ~10) the status still said
+        # 'running…' a moment after the log line — wait for the status itself
+        status = ''
+        for _ in range(100):
+            status = str(scr.query_one('#status', Static).render())
+            if 'failed (exit 3)' in status:
+                break
+            await pilot.pause(0.05)
         assert 'failed (exit 3)' in status, status
         assert not scr.query_one('#actions').get_option('run').disabled
 
@@ -111,7 +119,15 @@ async def test_setup_row_appears_on_missing_hyperframes(tmp_path):
             if not menu.get_option('setup').disabled:
                 break
         assert not menu.get_option('setup').disabled, 'setup row must enable on missing hyperframes'
-        assert 'failed (exit 3)' in str(scr.query_one('#status', Static).render())
+        # the setup row is enabled by a 0.5 s log-watching timer, the status by on_finish — two
+        # independent callbacks (same race as test_failed_job_says_failed): wait for the status
+        status = ''
+        for _ in range(100):
+            status = str(scr.query_one('#status', Static).render())
+            if 'failed (exit 3)' in status:
+                break
+            await pilot.pause(0.05)
+        assert 'failed (exit 3)' in status, status
 
 
 class _DummyPopen:
