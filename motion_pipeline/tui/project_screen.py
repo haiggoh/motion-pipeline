@@ -198,10 +198,22 @@ class ProjectScreen(SubmenuScreen):
                    or tuple(self.query_one('#resolution', Select).value) != tuple(p['resolution']))
         self.query_one('#actions', ActionMenu).set_enabled('format', changed)
 
-    def _load_project(self, d):
-        p = project_mod.load(d)  # raises naming the problem if invalid
-        self.app.project_dir = d
-        config.set_last_project(d)
+    def _load_project(self, d, then=None):
+        """Make d the active project via the ONE activation point (upgrades an older project
+        first, possibly in a worker); `then` runs once it is active. Raises naming the problem."""
+        from .activation import activate_project
+        activate_project(self.app, d, then=lambda: self._after_load(d, then))
+
+    def refresh_from_project(self):
+        """Re-read the active project into the fields (launch activation lands after mount)."""
+        if not self.is_mounted:
+            return   # activated before step 0 mounted: its on_mount prefills from app.project_dir
+        self._prefill_from_current_project()
+        self._update_nav_label()
+        self._update_format_enabled()
+
+    def _after_load(self, d, then=None):
+        p = project_mod.load(d)
         self.query_one('#name', Input).value = p['name']
         self.query_one('#dir', Input).value = d
         self._fill_format(p)
@@ -209,6 +221,8 @@ class ProjectScreen(SubmenuScreen):
         self._update_nav_label()
         self._update_format_enabled()
         self.query_one('#status', Static).update(f'loaded {p["name"]} ({d})')
+        if then is not None:
+            then()
 
     def _target_dir(self, name):
         d = self.query_one('#dir', Input).value.strip()
@@ -257,10 +271,18 @@ class ProjectScreen(SubmenuScreen):
                 except ValueError as e:
                     self.query_one('#error', Static).update(f'error: {e}')
                     return
-                # an existing project is opened, never refused as 'already exists'
-                self.on_action('load' if os.path.isfile(os.path.join(d, 'project.json')) else 'create')
+                if os.path.isfile(os.path.join(d, 'project.json')):
+                    # an existing project is opened, never refused as 'already exists'; Continue
+                    # goes on once it is ACTIVE — an older project's upgrade may run in a worker
+                    self.query_one('#error', Static).update('')
+                    try:
+                        self._load_project(d, then=lambda: self.app.push_screen(MenuScreen()))
+                    except (ValueError, FileNotFoundError, OSError) as e:
+                        self.query_one('#error', Static).update(f'error: {e}')
+                    return
+                self.on_action('create')
                 if not getattr(self.app, 'project_dir', None):
-                    return  # create/load failed and already showed why in #error
+                    return  # create failed and already showed why in #error
             self.app.push_screen(MenuScreen())
             return
         err = self.query_one('#error', Static)

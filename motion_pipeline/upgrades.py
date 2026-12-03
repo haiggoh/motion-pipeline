@@ -149,6 +149,20 @@ def _restore(project_dir, backup_dir):
             shutil.copy2(saved, here)
 
 
+def notice_lines(project_dir, result) -> list:
+    """The user-facing notice — ONE text for the TUI dialog and the CLI's `upgrade:` lines."""
+    try:
+        name = project.load(project_dir)['name']
+    except (ValueError, OSError):
+        name = os.path.basename(os.path.normpath(project_dir))
+    where = f'backups/{os.path.basename(result.backup_dir)}/' if result.backup_dir else ''
+    if result.error:
+        return [f'Upgrade of "{name}" failed and was undone: {result.error}.'
+                + (f' Backup: {where}' if where else '')]
+    return [f'Backed up to {where} — "{name}" upgraded to {result.to_version}:'] + \
+        [f'• {n}' for n in result.applied]
+
+
 def run(project_dir) -> Result | None:
     """Upgrade the project if it is older than this app. None when it is already current.
     project.load errors (ProjectTooNew, an invalid project) reach the caller unchanged."""

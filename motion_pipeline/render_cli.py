@@ -740,6 +740,16 @@ def main(argv=None):
             return 0
         if a.setup:
             return setup(a.dry_run)
+        # part 2: every mode that takes a project upgrades an older one first (never in a
+        # plan-only --dry-run, which writes nothing); ProjectTooNew is a ValueError → exit 2
+        pd_arg = a.check_graphics or a.render_test or a.project
+        if pd_arg and not a.dry_run and os.path.isfile(os.path.join(pd_arg, 'project.json')):
+            from . import upgrades
+            pd_abs = os.path.abspath(pd_arg)
+            r = upgrades.run(pd_abs)
+            if r is not None and (r.applied or r.error):
+                for line in upgrades.notice_lines(pd_abs, r):
+                    print(f'upgrade: {line}', flush=True)
         if a.check_graphics:
             return check_graphics(os.path.abspath(a.check_graphics))
         if a.render_test:

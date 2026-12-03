@@ -1,0 +1,187 @@
+"""part 2 Part A Task 3: ONE activation choke point (tui/activation.activate_project) upgrades a
+project before anything reads or saves it — on launch (last project), on picking/loading one in
+step 0, and on 'Continue' — and shows the notice; the CLI upgrades too and prints `upgrade: `
+lines. Review Focus 3: opening the same old project twice makes ONE backup and ONE notice."""
+import ast
+import json
+import os
+import re
+import subprocess
+
+from projfix import ROOT, make_project
+from textual.widgets import Input
+from tui_probe import choose
+
+from motion_pipeline import config, generate, project, upgrades
+from motion_pipeline.tui.app import MenuApp, MenuScreen
+from motion_pipeline.tui.upgrade_notice import UpgradeNoticeScreen
+
+NAME = 'Sevenone ADF — test'
+PKG = os.path.join(ROOT, 'motion_pipeline')
+
+
+def _old_project(parent):
+    d = make_project(os.path.join(str(parent), NAME), NAME)
+    generate.generate(d)                                    # src/scenes.json: rebuild-pages applies
+    p = json.load(open(os.path.join(d, 'project.json')))
+    p.pop('mp_version', None)                               # as 0.8.14 left it
+    json.dump(p, open(os.path.join(d, 'project.json'), 'w'))
+    return d
+
+
+def _backups(d):
+    b = os.path.join(d, 'backups')
+    return sorted(os.listdir(b)) if os.path.isdir(b) else []
+
+
+async def _wait_for(pilot, cond, what, n=400):
+    for _ in range(n):
+        if cond():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(f'timed out waiting for {what}')
+
+
+def html_text(path):
+    import html
+    return html.unescape(re.sub(r'<[^>]+>', '', open(path).read()).replace('&#160;', ' '))
+
+
+def _svg_text(app, tmp_path, name):
+    """The text a user reads in the screenshot: the overlay's rows (between its ┃ borders),
+    unescaped and re-joined — the box wraps at its max-width, so one sentence spans rows."""
+    import html
+    path = app.save_screenshot(filename=f'{name}.svg', path=str(tmp_path))
+    text = html.unescape(re.sub(r'<[^>]+>', '', open(path).read()).replace('&#160;', ' '))
+    rows = [ln.split('┃')[1].strip() for ln in text.splitlines() if ln.count('┃') >= 2]
+    return ' '.join(rows), path
+
+
+def _assignments_outside_activation():
+    """(file, line) of every assignment that makes a project ACTIVE outside activation.py:
+    `app.project_dir = …`, `self.app.project_dir = …`, or `self.project_dir = <not None>` inside
+    an App subclass. Returns also the hits found in activation.py (must be >= 1)."""
+    outside, inside = [], []
+    for root, _d, files in os.walk(PKG):
+        for f in files:
+            if not f.endswith('.py'):
+                continue
+            path = os.path.join(root, f)
+            tree = ast.parse(open(path).read())
+            for cls in [None] + [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]:
+                body = tree if cls is None else cls
+                is_app = cls is not None and any(
+                    (isinstance(b, ast.Name) and b.id.endswith(('App', 'AppBase')))
+                    or (isinstance(b, ast.Attribute) and b.attr == 'App') for b in cls.bases)
+                for node in ast.walk(body):
+                    if not isinstance(node, ast.Assign):
+                        continue
+                    for t in node.targets:
+                        if not (isinstance(t, ast.Attribute) and t.attr == 'project_dir'):
+                            continue
+                        obj = t.value
+                        on_app = (isinstance(obj, ast.Name) and obj.id == 'app') or (
+                            isinstance(obj, ast.Attribute) and obj.attr == 'app'
+                            and isinstance(obj.value, ast.Name) and obj.value.id == 'self')
+                        on_self_app = (is_app and isinstance(obj, ast.Name) and obj.id == 'self'
+                                       and not (isinstance(node.value, ast.Constant) and node.value.value is None))
+                        if on_app or on_self_app:
+                            (inside if f == 'activation.py' else outside).append(
+                                (os.path.relpath(path, ROOT), node.lineno))
+    return sorted(set(outside)), sorted(set(inside))
+
+
+def test_only_activation_assigns_project_dir():
+    outside, inside = _assignments_outside_activation()
+    assert inside, 'scan found no assignment in activation.py — the scan itself is broken'
+    assert outside == [], outside
+
+
+def test_notice_lines_text(tmp_path):
+    d = _old_project(tmp_path)
+    r = upgrades.run(d)
+    lines = upgrades.notice_lines(d, r)
+    b = os.path.basename(r.backup_dir)
+    assert lines[0] == f'Backed up to backups/{b}/ — "{NAME}" upgraded to {project.package_version()}:'
+    assert lines[1:] == [f'• {n}' for n in r.applied] and len(lines) == 3, lines
+    failed = upgrades.Result('unversioned', '0.8.17', r.backup_dir, [], error='RuntimeError: boom')
+    assert upgrades.notice_lines(d, failed) == [
+        f'Upgrade of "{NAME}" failed and was undone: RuntimeError: boom. Backup: backups/{b}/']
+
+
+async def test_opening_old_project_shows_notice_once(_isolated_config, tmp_path):
+    d = _old_project(_isolated_config)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        scr = app.screen
+        scr._load_project(d)                                 # what the picker and Load call
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the notice')
+        assert app.project_dir == d
+        assert scr.query_one('#dir', Input).value == d       # step 0 filled after the upgrade
+        await pilot.pause()                                  # let the pushed notice paint
+        text, path = _svg_text(app, tmp_path, 'upgrade-notice')
+        assert 'Backed up to backups/pre-upgrade-unversioned-' in text, (text, path)
+        assert f'"{NAME}" upgraded to ' in text and 'real weight' in text, (text, path)
+        # styled like the other overlays (app CSS by class): centred, step 0 visible behind it
+        box = app.screen.query_one('#overlay-box').region
+        assert abs(box.x - (app.size.width - box.width) // 2) <= 1, (box, app.size)
+        assert 'New / load project' in html_text(path), path
+        assert app.screen.focused is not None and app.screen.focused.id == 'btn-ok'
+        await pilot.press('enter')                           # OK dismisses
+        await pilot.pause()
+        assert not isinstance(app.screen, UpgradeNoticeScreen)
+        scr._load_project(d)                                 # the SAME project again
+        await pilot.pause(0.3)
+        assert not isinstance(app.screen, UpgradeNoticeScreen), 'second open showed a notice'
+    assert len(_backups(d)) == 1, _backups(d)
+    assert project.load(d)['mp_version'] == project.package_version()
+
+
+async def test_launch_upgrades_the_last_project(_isolated_config, tmp_path):
+    d = _old_project(_isolated_config)
+    config.set_last_project(d)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the launch notice')
+        assert app.project_dir == d
+        await pilot.press('enter')
+        await pilot.pause()
+        assert app.screen.query_one('#dir', Input).value == d   # step 0 shows the project
+    assert len(_backups(d)) == 1
+
+
+async def test_continue_on_old_project_upgrades_then_reaches_menu(_isolated_config):
+    d = _old_project(_isolated_config)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        scr = app.screen
+        scr.query_one('#name', Input).value = NAME
+        await pilot.pause()
+        await choose(pilot, scr, 'home')
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the notice')
+        assert isinstance(app.screen_stack[-2], MenuScreen), [type(s).__name__ for s in app.screen_stack]
+        assert app.project_dir == d
+
+
+async def test_too_new_last_project_is_not_activated_at_launch(_isolated_config):
+    d = make_project(os.path.join(str(_isolated_config), 'future'), 'future')
+    p = json.load(open(os.path.join(d, 'project.json')))
+    p['mp_version'] = '99.0.0'
+    json.dump(p, open(os.path.join(d, 'project.json'), 'w'))
+    config.set_last_project(d)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause(0.3)
+        assert app.project_dir is None
+    assert json.load(open(os.path.join(d, 'project.json')))['mp_version'] == '99.0.0'
+
+
+def test_cli_prints_upgrade_lines(tmp_path):
+    d = _old_project(tmp_path)
+    r = subprocess.run([os.path.join(ROOT, '.venv', 'bin', 'python'), '-m', 'motion_pipeline.render_cli',
+                        '--check-graphics', d], capture_output=True, text=True, cwd=ROOT)
+    assert 'upgrade: Backed up to backups/pre-upgrade-unversioned-' in r.stdout, r.stdout + r.stderr
+    assert "upgrade: • Fonts: each role now uses its face's real weight" in r.stdout, r.stdout
+    assert project.load(d)['mp_version'] == project.package_version()

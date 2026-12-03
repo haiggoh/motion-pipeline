@@ -43,7 +43,7 @@ Screen.dimmed ListView > ListItem.-highlight, Screen.dimmed ListView > ListItem.
 Screen.dimmed Button:focus, Screen.dimmed Button:hover,
 Screen.dimmed .title, Screen.dimmed .subtitle { color: ansi_bright_black; text-style: dim; }
 Screen.dimmed Input { border: tall ansi_bright_black; }
-ExportChoiceScreen, TestRendersScreen { background: transparent; align: center top; }
+ExportChoiceScreen, TestRendersScreen, UpgradeNoticeScreen { background: transparent; align: center top; }
 #overlay-box { width: auto; max-width: 60; height: auto; border: heavy ansi_bright_white;
                background: ansi_default; padding: 0 1; margin-top: 8; }
 #overlay-title { text-style: bold; color: ansi_bright_white; }
@@ -1047,8 +1047,7 @@ class MenuApp(MenuAppBase):
             'graphics': lambda: __import__('motion_pipeline.tui.graphics_screen', fromlist=['GraphicsScreen']).GraphicsScreen(),
             'render': lambda: __import__('motion_pipeline.tui.app', fromlist=['RenderScreen']).RenderScreen(),
         }
-        if self.project_dir is None:
-            self.project_dir = config.last_project()
+        last = config.last_project() if self.project_dir is None else None
         if config.projects_root() is None:
             scr = FirstRunScreen()
             self.push_screen(scr)
@@ -1064,6 +1063,12 @@ class MenuApp(MenuAppBase):
             scr.start_loading(text='loading…', immediate=True)
             scr.set_timer(0.8, scr.stop_loading)   # visible through launch, then hidden
         scr.call_after_refresh(_launch_loader)
+        if last:   # part 2: restoring the last project goes through the ONE activation point
+            from .activation import activate_project
+            try:
+                activate_project(self, last, then=getattr(scr, 'refresh_from_project', None))
+            except (ValueError, OSError):
+                pass   # too new / invalid: not activated; picking it in step 0 shows why
         # Task 18 (B4): the speech model installs itself on first launch (sha256-pinned);
         # the whisper-cli binary self-installs too when Homebrew is absent (2026-11-22)
         from .. import align_whisper
