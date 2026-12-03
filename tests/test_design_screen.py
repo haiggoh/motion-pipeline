@@ -4,11 +4,27 @@ import os
 
 import pytest
 from projfix import make_project
+from textual.widgets import Button
 from tui_probe import choose, on_screen
 
 from motion_pipeline.tui.app import STEPS, MenuApp
 from motion_pipeline.tui.design_screen import DesignScreen
 
+
+async def _wait_page(scr, pilot, qid):
+    from motion_pipeline import decisions
+    qs = decisions.questions()
+    i = [q.id for q in qs].index(qid)
+    want = f'Design decisions — {i + 1} of {len(qs)}: {qs[i].title}'
+    from textual.css.query import NoMatches
+    for _ in range(100):
+        await pilot.pause(0.05)
+        try:
+            if str(scr.query_one('#page-title').render()) == want:
+                return
+        except NoMatches:
+            continue
+    raise AssertionError(f'page never rendered: {want!r}')
 
 def _app_with_project(tmp_path):
     d = make_project(str(tmp_path / 'p'))
@@ -183,3 +199,80 @@ async def test_page1_is_data_driven(tmp_path, monkeypatch):
         radios = list(scr.query('#options RadioButton'))
         assert len(radios) == len(text_styles.STYLES) + 1
         assert any('Zigzag (test row)' in str(r.label) for r in radios)
+
+
+@pytest.mark.asyncio
+async def test_page_header_tracks_page_number_and_title(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        from motion_pipeline import decisions
+        qs = decisions.questions()
+        assert str(scr.query_one('#page-title').render()) == f'Design decisions — 1 of {len(qs)}: {qs[0].title}'
+        scr.goto_page('sfx')
+        await pilot.pause()
+        i = [q.id for q in qs].index('sfx')
+        assert str(scr.query_one('#page-title').render()) == f'Design decisions — {i + 1} of {len(qs)}: {qs[i].title}'
+
+
+@pytest.mark.asyncio
+async def test_sfx_none_drops_loudness_on_disk(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
+        scr.answer_current('subtle')
+        scr.goto_page('sfx_loudness'); await _wait_page(scr, pilot, 'sfx_loudness')
+        scr.answer_current('prominent')
+        scr.save(); await pilot.pause()
+        assert _saved(d)['decisions']['sfx_loudness'] == 'prominent'
+        scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
+        scr.answer_current('none')            # change sfx to none AFTER loudness was saved
+        scr.save(); await pilot.pause()
+        dec = _saved(d)['decisions']
+        assert dec['sfx'] == 'none' and 'sfx_loudness' not in dec, dec
+
+
+@pytest.mark.asyncio
+async def test_reentry_prefills_saved_answers(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
+        scr.answer_current('data-viz')
+        scr.save(); await pilot.pause()
+        app.pop_screen()
+        await pilot.pause()
+        scr2 = DesignScreen()                 # re-open: must prefill from project.json
+        app.push_screen(scr2)
+        await pilot.pause()
+        scr2.goto_page('style'); await _wait_page(scr2, pilot, 'style')
+        sel = [r for r in scr2.query('#options RadioButton') if r.value]
+        assert sel and sel[0].id == 'opt-data-viz', [r.id for r in sel]
+
+
+@pytest.mark.asyncio
+async def test_navigation_buttons_and_summary_page(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.query_one('#next', Button).press()
+        await _wait_page(scr, pilot, 'text_mode')
+        assert scr.current_id() == 'text_mode', scr.current_id()
+        scr.query_one('#back', Button).press()
+        await _wait_page(scr, pilot, 'text_animation')
+        assert scr.current_id() == 'text_animation', scr.current_id()
+        from motion_pipeline import decisions
+        scr.goto_page(decisions.questions()[-1].id)
+        await _wait_page(scr, pilot, decisions.questions()[-1].id)
+        assert scr.query('#save'), 'last page must have the Save button'
+        summary = str(scr.query_one('#summary').render())
+        assert 'skipped — the AI will ask' in summary, summary

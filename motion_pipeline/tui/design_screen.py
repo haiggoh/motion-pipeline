@@ -12,6 +12,7 @@ from textual.widgets import Button, Checkbox, RadioButton, RadioSet, Static, Tex
 
 from .. import align, decisions
 from .. import project as project_mod
+from ..util import read_text
 from .base import SubmenuScreen
 
 
@@ -86,9 +87,9 @@ class DesignScreen(SubmenuScreen):
         page = self.query_one('#page', Vertical)
         await page.remove_children()
         if q.id == 'chapters':
-            self._render_chapters(page)
+            await self._render_chapters(page)
         else:
-            self._render_single(page, q)
+            await self._render_single(page, q)
         row = []
         if self._page > 0:
             row.append(Button('‹ Back', id='back'))
@@ -97,16 +98,16 @@ class DesignScreen(SubmenuScreen):
             row.append(Button('Next ›', id='next'))
         else:
             row.append(Button('Save', id='save', variant='primary'))
-            page.mount(Static(self._summary_text(), id='summary', classes='muted'))
-        page.mount(Horizontal(*row, id='page-buttons'))
+            await page.mount(Static(self._summary_text(), id='summary', classes='muted'))
+        await page.mount(Horizontal(*row, id='page-buttons'))
 
-    def _render_single(self, page, q):
+    async def _render_single(self, page, q):
         buttons = [RadioButton(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
         buttons.append(RadioButton('Something else:', id='opt-other'))
         rs = RadioSet(*buttons, id='options')
-        page.mount(rs)
-        page.mount(TextArea(id='other', classes='hidden'))
-        page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
+        await page.mount(rs)
+        await page.mount(TextArea(id='other', classes='hidden'))
+        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
         cur = self._answers.get(q.id)
         if isinstance(cur, str) and cur in {p for p, _l in q.options}:
             rs.query_one(f'#opt-{cur}', RadioButton).value = True
@@ -117,17 +118,16 @@ class DesignScreen(SubmenuScreen):
             ta.text = cur.get('other', '')
             self.on_other_changed(ta.text)
 
-    def _render_chapters(self, page):
+    async def _render_chapters(self, page):
         disabled = self.chapters_disabled()
         if disabled:
-            page.mount(Static('needs saved timings (step 5) — answer after the first align',
+            await page.mount(Static('needs saved timings (step 5) — answer after the first align',
                               id='chapters-disabled', classes='feedback-error'))
         pd, _p = self._project()
         names = []
         if pd and os.path.isfile(os.path.join(pd, 'transcript_model.json')):
             try:
-                with open(os.path.join(pd, 'transcript_model.json')) as f:
-                    names = [s['name'] for s in json.load(f)['sections']]
+                names = [sec['name'] for sec in json.loads(read_text(os.path.join(pd, 'transcript_model.json')))['sections']]
             except (ValueError, OSError):
                 names = []
         cur = self._answers.get('chapters')
@@ -136,9 +136,9 @@ class DesignScreen(SubmenuScreen):
             cb = Checkbox(name, id=f'chk-{i}', disabled=disabled)
             if name in cur_list:
                 cb.value = True
-            page.mount(cb)
-        page.mount(TextArea(id='other', classes='hidden'))
-        page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
+            await page.mount(cb)
+        await page.mount(TextArea(id='other', classes='hidden'))
+        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
         if isinstance(cur, dict):
             page.query_one('#other', TextArea).remove_class('hidden')
             page.query_one('#other', TextArea).text = cur.get('other', '')
@@ -166,9 +166,11 @@ class DesignScreen(SubmenuScreen):
     def on_radio_set_changed(self, event: RadioSet.Changed):
         if not self.query('#other'):
             return
+        rs = self.query_one('#options', RadioSet)
+        pressed = rs.pressed_button
         ta = self.query_one('#other', TextArea)
-        ta.set_class(event.radio.id != 'opt-other', 'hidden')
-        if event.radio.id == 'opt-other':
+        ta.set_class(pressed is None or pressed.id != 'opt-other', 'hidden')
+        if pressed is not None and pressed.id == 'opt-other':
             self.on_other_changed(ta.text)
 
     def on_button_pressed(self, event: Button.Pressed):
