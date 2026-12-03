@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENV_BIN = os.path.join(ROOT, '.venv', 'bin')
@@ -85,8 +86,15 @@ def make_project(tmp_path, duration=2.0, zones=None, banded=False, fps=25):
     return str(p)
 
 
+def _gate_env(env):
+    """0.8.16 frame gate: a FAKE hyperframes on PATH has no puppeteer-core next to it — point the
+    gate at the repo's node_modules (the real toolchain dir in production)."""
+    env.setdefault('MP_NODE_MODULES', os.path.join(ROOT, 'node_modules'))
+    return env
+
+
 def run_render(p, extra_env=None, bin_dir=None, banded=False):
-    env = dict(os.environ)
+    env = _gate_env(dict(os.environ))
     env['PATH'] = (bin_dir + ':' if bin_dir else '') + VENV_BIN + ':' + env['PATH']
     env.update(extra_env or {})
     cmd = ['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
@@ -205,7 +213,7 @@ def test_dry_run_writes_no_diagnostic(tmp_path):
 # ---- 0.8.4 hardening (waypoint motion-pipeline-0-8-4, observer items 2, verified at a185497) ----
 
 def _run(p, args, bin_dir=None):
-    env = dict(os.environ)
+    env = _gate_env(dict(os.environ))
     env['PATH'] = (bin_dir + ':' if bin_dir else '') + VENV_BIN + ':' + env['PATH']
     cmd = ['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
            '--project', p, '--variant', 'default', '--mode', 'test'] + args
@@ -287,3 +295,31 @@ def test_rerender_into_a_finished_render_dir_succeeds(tmp_path):
     open(os.path.join(p, 'renders', 'default', 'scene_00_s.mp4'), 'w').close()   # a real legacy master
     r3 = run_render(p, bin_dir=b)
     assert r3.returncode == 3 and 'old .mp4 masters' in r3.stderr, (r3.returncode, r3.stderr[-300:])
+
+
+
+# ---- 0.8.16: measured frame gate in the render (user: guard = plan + MEASURE) ----
+
+def test_frame_gate_blocks_an_overflowing_page_before_hyperframes(tmp_path):
+    p = make_project(tmp_path / 'f')
+    (Path(p) / 'src' / 'scene_00_s.html').write_text(
+        '<html><head></head><body style="margin:0;width:1920px;height:1080px">'
+        '<div class="line" style="position:absolute;left:1700px;top:300px;font-size:90px;'
+        'white-space:nowrap"><span>overflowing</span></div></body></html>')
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 7, (r.returncode, r.stdout[-400:], r.stderr[-400:])
+    assert 'frame: scene_00_s word "overflowing"' in r.stdout
+    assert 'frame gate' in r.stderr
+    assert open(calls).read().strip() == '', 'hyperframes must not be called after a frame-gate failure'
+    text = open(os.path.join(p, 'renders', 'default', 'diagnostic.txt')).read()
+    assert 'status: FAILED' in text and 'frame gate' in text, text[:400]
+
+
+def test_clean_render_records_the_frame_gate(tmp_path):
+    p = make_project(tmp_path / 'g')
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 0, r.stderr[-600:]
+    text = open(os.path.join(p, 'renders', 'default', 'diagnostic.txt')).read()
+    assert 'frame gate: OK' in text, text[:600]

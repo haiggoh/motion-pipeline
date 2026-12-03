@@ -684,3 +684,29 @@ def test_remux_refreshes_fingerprint(tmp_path, monkeypatch):
     assert rc == 0
     info = json.load(open(os.path.join(out, 'render_info.json')))
     assert info['fingerprint'] == exports.fingerprint(d)
+
+
+async def test_frame_gate_failure_names_itself_in_the_status(tmp_path):
+    """0.8.16: a frame-gate failure (exit 7) must say WHY in the status line, not a bare exit."""
+    msg = 'frame gate: text leaves the 5% safe area in scene_01_default-2 — see above (exit 7)'
+    cmd = ['bash', '-c', f"echo 'frame: scene_01_default-2 word \"it\" box 1851,54,61,110' ; echo '{msg}' >&2; exit 7"]
+    app = MenuApp(test_render_cmd=cmd)
+    app.project_dir = str(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(app.SCREENS['bgtest']()); await pilot.pause()
+        from tui_probe import choose
+        await choose(pilot, app.screen, 'run')
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if 'exit' in str(app.screen.query_one('#status').render()):
+                break
+        status = ' '.join(str(app.screen.query_one('#status').render()).split())
+        assert 'failed (exit 7)' in status and 'frame gate: text leaves the 5% safe area' in status, status
+
+
+def test_preflight_requires_the_pinned_chrome(tmp_path, monkeypatch):
+    """0.8.16: the measured frame gate needs the pinned chrome-headless-shell — a missing one is
+    a missing toolchain part (preflight_or_setup then installs it), never a silent fallback."""
+    monkeypatch.setenv('MP_CHROME_DIR', str(tmp_path / 'no-chrome-here'))
+    with pytest.raises(render_cli.Missing, match='chrome'):
+        render_cli.preflight()

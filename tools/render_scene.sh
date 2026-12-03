@@ -21,7 +21,8 @@
 # yuv422p10le with scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le
 # as the ONLY RGB->YUV conversion. render_info.json records intermediate=ffv1-bgr0.
 #
-# Exit: 0 ok, 2 bad args, 3 setup, 4 --fresh while masters exist. Every flag: --help prints usage exit 0,
+# Exit: 0 ok, 2 bad args, 3 setup, 4 --fresh while masters exist, 6 zone/chroma gate, 7 frame gate
+# (0.8.16: a word leaves the 5% safe area in the real browser). Every flag: --help prints usage exit 0,
 # unknown flag -> usage on stderr exit 2.
 set -euo pipefail
 
@@ -185,6 +186,22 @@ if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
     exit 6
   fi
   DIAG_GATES='zone gate: OK'
+  # 0.8.16 frame gate inputs: frame size, the ONE margin constant (generate.SAFE_MARGIN), the
+  # style's deliberate-bleed opt-out, the pinned chrome (render_cli exports it; standalone runs
+  # resolve it the same way) and puppeteer-core (MP_NODE_MODULES, else next to hyperframes)
+  FRAME_ARGS="$("$PY" - "$PROJECT" "$ROOT" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[2])
+from motion_pipeline import generate, text_styles
+p = json.load(open(sys.argv[1] + '/project.json'))
+st = text_styles.STYLES[p.get('text_style', text_styles.DEFAULT)]
+print(p['resolution'][0], p['resolution'][1], generate.SAFE_MARGIN, int(st.bleed))
+PY
+)" || { echo "frame gate: cannot read the project's frame settings" >&2; exit 3; }
+  read -r FW FH FM FBLEED <<< "$FRAME_ARGS"
+  FBLEED_ARG=""; [ "$FBLEED" = 1 ] && FBLEED_ARG="--bleed"
+  FCHROME="${HYPERFRAMES_BROWSER_PATH:-$("$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from motion_pipeline import render_cli; print(render_cli.chrome_path())' "$ROOT")}"
+  FMOD="${MP_NODE_MODULES:-}"
 fi
 
 for scene in "${SCENES[@]}"; do
@@ -216,6 +233,21 @@ for scene in "${SCENES[@]}"; do
   # AI-owned graphics (ai_layer.py) the generator linked as ai_graphics/<file>
   [ -d "$PROJECT/src/ai_graphics" ] && cp -R "$PROJECT/src/ai_graphics" "$site/ai_graphics"
   if [ $STAGE = 1 ]; then echo "  site: $site"; continue; fi
+  # 0.8.16 measured frame gate (user: guard = plan + measure) BEFORE capture: every word, at rest
+  # in the real browser, inside the safe area. Offenders -> exit 7; cannot measure -> exit 3.
+  fg_rc=0
+  node "$TOOLS/check_frame.mjs" --site "$site" --width "$FW" --height "$FH" --margin "$FM" \
+    --chrome "$FCHROME" --name "$name" ${FMOD:+--modules "$FMOD"} ${FBLEED_ARG:+"$FBLEED_ARG"} || fg_rc=$?
+  if [ "$fg_rc" = 1 ]; then
+    echo "frame gate: text leaves the 5% safe area in $name — see above (exit 7)" >&2
+    DIAG_ERR='frame gate: text leaves the 5% safe area'
+    exit 7
+  elif [ "$fg_rc" != 0 ]; then
+    echo "frame gate: could not measure $name (exit $fg_rc) — run: motion-pipeline --setup-render" >&2
+    DIAG_ERR='frame gate: could not measure the page (render toolchain)'
+    exit 3
+  fi
+  DIAG_GATES="$DIAG_GATES; frame gate: OK ($name)"
   # P4: never pass --resolution — compositions are authored at the project's real resolution
   # (hyperframes renders 1080x1350 natively when omitted, E5)
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))

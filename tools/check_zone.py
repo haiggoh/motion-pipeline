@@ -32,6 +32,8 @@ def main(argv=None):
         raise ValueError(f"invalid text_style {_style_name!r} — want one of "
                          f"{sorted(text_styles.STYLES)} (key 'text_style')")
     style = text_styles.STYLES[_style_name]  # zone gate sees the style's real geometry
+    import dataclasses
+    style = dataclasses.replace(style, measure=generate.text_measurer(generate.project_roles(a.project, p)))
     tr = load_json(os.path.join(a.project, 'transcript_model.json'))
     W, H = p['resolution']
     from motion_pipeline.generate import ASPECT_FONT_SCALE
@@ -56,7 +58,8 @@ def main(argv=None):
             zs = zs_c + [z for z in zones if z['section'] == pg['name']]
             f_px = pg['font_px']
             line_h = int(f_px * 1.25)
-            lines = style.layout(pg['words'], max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
+            lines = style.layout(pg['words'], max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+                                 measure=style.measure)
             block = generate.text_block(style, lines, W, H, f_px, line_h, zs)   # what generate emits
             if block is None:
                 print(f'OFFENDER scene={pg["name"]}: text does not fit the safe area clear of the zones')

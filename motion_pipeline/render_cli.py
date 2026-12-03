@@ -226,12 +226,13 @@ def preflight():
                                    env.get('PATH', '')])
     env['HYPERFRAMES_NO_UPDATE_CHECK'] = '1'   # no self-update / npm -g during our renders
     chrome = chrome_path()
-    lines = [f'hyperframes: {hf}', f'node: {node}', f'ffmpeg: {ff}']
-    if os.path.isfile(chrome):
-        env['HYPERFRAMES_BROWSER_PATH'] = chrome
-        lines.append(f'chrome: {chrome}')
-    else:
-        lines.append('chrome: hyperframes default (pinned chrome-headless-shell not installed)')
+    if not os.path.isfile(chrome):
+        # 0.8.16: the measured frame gate opens every scene in THIS browser — required, like
+        # hyperframes/node/ffmpeg (preflight_or_setup installs it), never a silent fallback
+        raise Missing(f'chrome-headless-shell {CHROME_PIN} (pinned; the frame gate needs it) '
+                      '— run: motion-pipeline --setup-render')
+    env['HYPERFRAMES_BROWSER_PATH'] = chrome
+    lines = [f'hyperframes: {hf}', f'node: {node}', f'ffmpeg: {ff}', f'chrome: {chrome}']
     return env, lines
 
 

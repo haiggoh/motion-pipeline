@@ -26,16 +26,17 @@ class TextStyle:
     tween_js: Callable                        # () -> the page's word-tween loop JS
     bleed: bool = False                       # 0.8.16: True only for a style that DELIBERATELY lets big words leave the 5% safe area
     one_at_a_time: bool = False               # 0.8.16: every line shares ONE centred slot; a word hides when the next starts
+    measure: Callable | None = None           # 0.8.16: text -> width in em of the PROJECT's fonts (generate binds it per project)
 
 
-def _default_layout(words, max_chars, font_px):
+def _default_layout(words, max_chars, font_px, measure=None):
     from motion_pipeline.generate import (
         layout_lines,  # lazy: generate imports this module
     )
-    return layout_lines(words, max_chars, font_px)
+    return layout_lines(words, max_chars, font_px, measure=measure)
 
 
-def _one_word_per_line(words, *_args):
+def _one_word_per_line(words, *_args, **_kw):
     return [[(w, w['text'], 0)] for w in words]
 
 

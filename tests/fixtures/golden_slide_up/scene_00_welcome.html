@@ -19,8 +19,8 @@ background:#0b1a4c;opacity:0}
 <canvas id="bg" width="1920" height="1080"></canvas>
 <div id="card-welcome" class="card">Welcome</div>
 
-<div class="line" data-line="0" style="left:153px;top:594px;font-size:90px"><span id="el-w0" data-id="w0">Every</span> <span id="el-w1" data-id="w1">idea</span> <span id="el-w2" data-id="w2">starts</span> <span id="el-w3" data-id="w3">with</span> <span id="el-w4" data-id="w4">a</span> <span id="el-w5" data-id="w5" class="emph">single</span> <span id="el-w6" data-id="w6">point</span></div>
-<div class="line" data-line="1" style="left:153px;top:706px;font-size:90px"><span id="el-w7" data-id="w7">of</span> <span id="el-w8" data-id="w8">light.</span></div>
+<div class="line" data-line="0" style="left:153px;top:594px;font-size:90px"><span id="el-w0" data-id="w0">Every</span> <span id="el-w1" data-id="w1">idea</span> <span id="el-w2" data-id="w2">starts</span> <span id="el-w3" data-id="w3">with</span> <span id="el-w4" data-id="w4">a</span> <span id="el-w5" data-id="w5" class="emph">single</span></div>
+<div class="line" data-line="1" style="left:153px;top:706px;font-size:90px"><span id="el-w6" data-id="w6">point</span> <span id="el-w7" data-id="w7">of</span> <span id="el-w8" data-id="w8">light.</span></div>
 </div>
 <script src="gsap.min.js"></script>
 <script src="DrawSVGPlugin.min.js"></script>
@@ -129,7 +129,7 @@ for (const el of document.querySelectorAll('.line span')) {
   const t = T[el.dataset.id];
   tl.to(el, {duration: 0.35, y: '0%', opacity: 1, ease: 'power3.out'}, t.start);
 }
-tl.to(document.querySelectorAll('.line[data-line="0"] span'), {color: '#a6b0c8', duration: 0.3}, 3.000);
+tl.to(document.querySelectorAll('.line[data-line="0"] span'), {color: '#a6b0c8', duration: 0.3}, 2.571);
 })();
 </script>
 </body></html>

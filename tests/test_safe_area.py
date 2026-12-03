@@ -106,3 +106,16 @@ def test_hyphenation_splits_until_every_piece_fits_the_line(n):
     assert all(len(p) <= 34 for p in pieces), [len(p) for p in pieces]
     assert ''.join(p.rstrip('-') for p in pieces) == word          # nothing lost or duplicated
     assert all(p.endswith('-') for p in pieces[:-1]) and not pieces[-1].endswith('-')
+
+
+def test_measured_layout_hyphenates_wide_words_to_fit_the_line():
+    """With real font widths a 34-char piece of wide letters is wider than a 34-char budget
+    costed at 0.52 em; shrinking the font only RAISED the char budget, so the word never fit
+    (test_scenes long-word case). Pieces must fit the line by their measured width."""
+    measure = lambda t: 0.62 * len(t)                          # a font 19% wider than 0.52
+    word = {'id': 'w0', 'text': 'Donaudampfschifffahrtsgesellschaftskapitänsmütze' * 3, 'emphasized': False}
+    f_px, max_chars = 90, 34
+    lines = generate.layout_lines([word], max_chars, f_px, measure=measure)
+    budget = max_chars * f_px * 0.52
+    assert all(generate._line_w(ln, f_px, measure) <= budget + 0.5 for ln in lines), \
+        [round(generate._line_w(ln, f_px, measure)) for ln in lines]

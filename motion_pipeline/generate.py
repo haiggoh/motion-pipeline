@@ -45,24 +45,30 @@ def hyphenate(word, max_chars):
     return [word[:p] + '-'] + hyphenate(word[p:], max_chars)
 
 
-def layout_lines(words, max_chars_per_line, font_px, char_w=0.52):
+def layout_lines(words, max_chars_per_line, font_px, char_w=0.52, measure=None):
     """Greedy line breaking with hyphenation. Returns list of lines; each line is a list
-    of (word, emphasized)."""
+    of (word, emphasized). With `measure` (text -> em width of the project's real fonts,
+    0.8.16) pieces and the joining space are costed by their REAL width, not len x 0.52."""
     lines = []
     cur = []
     cur_w = 0
     max_w = max_chars_per_line * font_px * char_w
+    gap = measure(' ') * font_px if measure else font_px * char_w * 0.3
     for w in words:
         text = w['text']
-        pieces = hyphenate(text, max_chars_per_line)
+        budget = max_chars_per_line
+        if measure and text:
+            # piece budget in THIS word's real chars: a wide font fits fewer chars per line
+            budget = max(2, int(max_w / (measure(text) / len(text) * font_px)))
+        pieces = hyphenate(text, min(max_chars_per_line, budget))
         for k, piece in enumerate(pieces):
-            pw = len(piece) * font_px * char_w
+            pw = measure(piece) * font_px if measure else len(piece) * font_px * char_w
             if cur and cur_w + pw > max_w:
                 lines.append(cur)
                 cur = []
                 cur_w = 0
             cur.append((w, piece, k))  # Task 12: k = piece index within the word
-            cur_w += pw + font_px * char_w * 0.3
+            cur_w += pw + gap
     if cur:
         lines.append(cur)
     return lines
@@ -83,16 +89,54 @@ def safe_rect(W, H):
     return mx, my, W - 2 * mx, H - 2 * my
 
 
-def _block_box(lines, W, font_px, line_h):
-    max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
-    return int(W * 0.08), int(max_w * font_px * 0.52), len(lines) * line_h
+def _line_w(ln, font_px, measure=None):
+    """Width of one layout line as the page renders it: spans joined by one space."""
+    if measure:
+        return (sum(measure(p) for _, p, _ in ln) + measure(' ') * max(0, len(ln) - 1)) * font_px
+    return len(''.join(p for _, p, _ in ln)) * font_px * 0.52
 
 
-def _block_y(lines, W, H, font_px, line_h, zones, bleed=False):
+def _block_box(lines, W, font_px, line_h, measure=None):
+    block_w = max((_line_w(ln, font_px, measure) for ln in lines), default=font_px * 0.52)
+    return int(W * 0.08), int(block_w), len(lines) * line_h
+
+
+def project_roles(project_path, pj):
+    """The role map generate embeds: the bundled-Montserrat fallback (ABSOLUTE package paths —
+    the bare map's refs only work when CWD is the repo root, 0.8.1 crash fix) or the font gate."""
+    from .fonts import font_gate, resolve_role_map
+    if not (pj.get('fonts') or {}):
+        return resolve_role_map(project_path, {'family': 'Montserrat'})
+    return font_gate(project_path, pj)
+
+
+def text_measurer(roles):
+    """text -> width in em, the max over the body and emphasis faces generate embeds (a word
+    may be emphasised); None when no face can be opened, so callers keep the 0.52 estimate."""
+    from PIL import ImageFont
+    faces = []
+    for role in ('body', 'emphasis'):
+        r = roles.get(role)
+        try:
+            faces.append(ImageFont.truetype(r['file'], 100, index=r.get('index', 0)))
+        except (OSError, TypeError, KeyError, ValueError):
+            continue
+    if not faces:
+        return None
+    cache = {}
+
+    def measure(text):
+        if text not in cache:
+            cache[text] = max(f.getlength(text) for f in faces) / 100
+        return cache[text]
+    return measure
+
+
+def _block_y(lines, W, H, font_px, line_h, zones, bleed=False, measure=None):
     """First candidate y whose block is clear of the zones AND (unless the style bleeds) wholly
     inside safe_rect; None when there is none. 0.8.16: the old check only compared the block's
     HEIGHT with 0.9*H and then placed it at 0.55*H, so a tall block ran off the frame bottom."""
-    x, block_w, block_h = _block_box(lines, W, font_px, line_h)
+    x, block_w, block_h = _block_box(lines, W, font_px, line_h, measure)
     sx, sy, sw, sh = safe_rect(W, H)
     candidates = [int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)]
     if not bleed:
@@ -170,7 +214,8 @@ def fit_lines(style, lines):
     """The lines the frame must hold at once: all of them, or — for a one-at-a-time style whose
     words share one slot — only the widest (0.8.16)."""
     if getattr(style, 'one_at_a_time', False) and lines:
-        return [max(lines, key=lambda ln: len(''.join(p for _, p, _ in ln)))]
+        m = getattr(style, 'measure', None)
+        return [max(lines, key=lambda ln: _line_w(ln, 1, m))]
     return lines
 
 
@@ -179,14 +224,15 @@ def text_block(style, lines, W, H, font_px, line_h, zones):
     tools/check_zone.py check — or None when it cannot fit. A one-at-a-time style gets a single
     full-safe-width slot (vertically centred when clear of the zones) for its widest word."""
     fl = fit_lines(style, lines)
+    m = getattr(style, 'measure', None)   # the project's real font widths, bound by generate
     if not getattr(style, 'one_at_a_time', False):
-        y = _block_y(fl, W, H, font_px, line_h, zones, style.bleed)
+        y = _block_y(fl, W, H, font_px, line_h, zones, style.bleed, m)
         if y is None:
             return None
-        x, bw, bh = _block_box(fl, W, font_px, line_h)
+        x, bw, bh = _block_box(fl, W, font_px, line_h, m)
         return x, y, bw, bh
     sx, sy, sw, sh = safe_rect(W, H)
-    if _block_box(fl, W, font_px, line_h)[1] > sw and not style.bleed:
+    if _block_box(fl, W, font_px, line_h, m)[1] > sw and not style.bleed:
         return None
     for y in (sy + (sh - line_h) // 2, int(H * 0.55), int(H * 0.30), int(H * 0.70),
               int(H * 0.15), sy, sy + sh - line_h):
@@ -222,7 +268,6 @@ def generate(project_path, variant='default', max_seconds=None):
     aspect = pj['aspect']
     from . import audio_mux  # Task 22: sfx cue list for the page API
     from .background import background_js
-    from .fonts import font_gate, resolve_role_map
     from .scheme import derive_palette
     palette = derive_palette(scheme)
     bg_js = background_js(palette, W, H)
@@ -231,11 +276,10 @@ def generate(project_path, variant='default', max_seconds=None):
         # fall back to a bundled family with a note; the fonts screen still guides the choice.
         print('note: project.json has no fonts config — using bundled Montserrat '
               '(pick fonts in step 2)', flush=True)
-        # bundled fallback: resolve to ABSOLUTE package paths (the bare map's refs are
-        # package-relative and only work when CWD is the repo root — 0.8.1 crash fix)
-        roles = resolve_role_map(project_path, {'family': 'Montserrat'})   # bare role map, ABS paths
-    else:
-        roles = font_gate(project_path, pj)
+    roles = project_roles(project_path, pj)
+    # 0.8.16: plan with the REAL widths of the faces this page embeds (paginate, text_block)
+    import dataclasses
+    style = dataclasses.replace(style, measure=text_measurer(roles))
     font_px = int(H / 12 * ASPECT_FONT_SCALE.get(aspect, 1.0))
     from .project import active_zones
     zones = active_zones(pj)
@@ -365,7 +409,8 @@ def generate(project_path, variant='default', max_seconds=None):
         # chapter (D2 byte-identity), the base font for a paginated page; plan_pages
         # already guaranteed the fit, this is the safety net that keeps the error named
         f_px = sp['font_px']
-        lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
+        lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+                             measure=style.measure)
         lh = int(f_px * 1.25)
         tb = text_block(style, lines, W, H, f_px, lh, zs)
         if tb is None:

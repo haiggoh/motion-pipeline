@@ -372,7 +372,8 @@ class _RenderScreenBase(SubmenuScreen):
             if lines is None:
                 lines = [x.text if hasattr(x, 'text') else str(x) for x in log.lines]
             why = next((x for x in reversed(lines)
-                        if x.startswith(('missing dependency', 'error', 'disk guard', 'no '))), '')
+                        if x.startswith(('missing dependency', 'error', 'disk guard', 'no ',
+                                         'frame gate', 'zone gate'))), '')
             self.query_one('#status', Static).update(
                 f'failed (exit {rc})' + (f' — {why}' if why else '') + ' — see the log below')
             return
