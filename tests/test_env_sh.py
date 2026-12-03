@@ -27,6 +27,15 @@ def _provisioned():
     return bool(shutil.which('fnm')) and os.path.isdir(FNM_NODE_BIN)
 
 
+def _skip_without_repo_env():
+    """env.sh returns before the cache code when the repo's own venv or hyperframes is missing
+    (a fresh worktree before `npm ci`), and MP_ROOT is derived from env.sh's own path, so no
+    stub can stand in. Skip with the reason instead of failing on an empty GOT= (2026-12-03)."""
+    for rel in ('.venv/bin/python', 'node_modules/.bin/hyperframes'):
+        if not os.access(os.path.join(ROOT, rel), os.X_OK):
+            pytest.skip(f'{rel} missing in the repo — run npm ci / create .venv (env.sh needs it)')
+
+
 def _source(env_extra, home=None, toolchain=None):
     env = {k: v for k, v in os.environ.items() if k != 'MP_TOOLCHAIN_DIR'}
     if home is not None:
@@ -41,6 +50,7 @@ def _source(env_extra, home=None, toolchain=None):
 
 def test_cache_path_defaults_under_home_not_root(tmp_path):
     """MP_TOOLCHAIN_DIR unset + HOME=tmp: the cache must land under $HOME, not /hf-version.check."""
+    _skip_without_repo_env()
     if not shutil.which('fnm'):
         pytest.skip('fnm not installed on this machine')
     fake_bin = tmp_path / '.local/share/fnm/node-versions/v24.19.0/installation/bin'
@@ -56,6 +66,7 @@ def test_cache_path_defaults_under_home_not_root(tmp_path):
 
 def test_fresh_cache_skips_probe(tmp_path):
     """A fresh stamped cache must be reused verbatim — the probe must NOT run on fresh cache."""
+    _skip_without_repo_env()
     if not _provisioned():
         pytest.skip('fnm node 24.19.0 pin not present on this machine')
     cache_dir = tmp_path / 'toolchain'
@@ -71,6 +82,7 @@ def test_fresh_cache_skips_probe(tmp_path):
 
 def test_stale_cache_triggers_probe_and_restarts_pin(tmp_path):
     """A stale (2-day-old) cache must trigger the probe and be restamped with the pin."""
+    _skip_without_repo_env()
     if not _provisioned():
         pytest.skip('fnm node 24.19.0 pin not present on this machine')
     cache_dir = tmp_path / 'toolchain'
