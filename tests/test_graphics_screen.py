@@ -206,3 +206,29 @@ async def test_inventory_prefetched_after_first_screen_and_reused_on_visit(tmp_p
         await pilot.pause()
         assert app.screen.query('#fa-model'), 'first visit did not use the prefetched inventory'
         assert not app.screen.query_one('.op-loader').display
+
+
+@pytest.mark.asyncio
+async def test_refresh_adopts_a_new_install_even_when_the_models_match(tmp_path, monkeypatch):
+    """Cross-family review (Step 5 Preview): the refresh compared only the model list, so after a
+    free-agents update (new cache dir, same models) the screen kept the OLD install and 'Start
+    free AI session' would launch a launcher that cache pruning may have deleted."""
+    pd = make_project(tmp_path / 'p')
+    old = free_agents.FreeAgents(root='/old', launcher='/old/bin/l', inventory_cmd=['true'])
+    new = free_agents.FreeAgents(root='/new', launcher='/new/bin/l', inventory_cmd=['true'])
+    rows = [{'alias': 'm1', 'display': 'Model One', 'tier': 'unknown', 'key_ok': True, 'free': True}]
+    seen = iter([old, new])
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: next(seen))
+    monkeypatch.setattr(free_agents, 'models', lambda fa, env=None: list(rows))
+    free_agents.load_async().result(timeout=5)          # the first (prefetched) run: old install
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        scr = app.screen                                  # compose showed the prefetched (old) run
+        for _ in range(100):                              # the visit's refresh finds the new one
+            if scr._fa is new:
+                break
+            await pilot.pause(0.05)
+        assert scr._fa is new, scr._fa.root

@@ -71,8 +71,10 @@ class GraphicsScreen(SubmenuScreen):
             res = await asyncio.wrap_future(fut)
         except Exception as e:
             res = None, [], str(e)
-        shown = (self._fa is None, self._fa_models, self._fa_error)
-        if only_if_changed and (res[0] is None, res[1], res[2]) == shown:
+        def key(fa, ms, err):   # the INSTALL counts too: same models from a new cache dir must swap
+            inst = None if fa is None else (getattr(fa, 'root', id(fa)), getattr(fa, 'launcher', None))
+            return (inst, ms, err)
+        if only_if_changed and key(*res) == key(self._fa, self._fa_models, self._fa_error):
             return
         self._fa, self._fa_models, self._fa_error = res
         slot = self.query_one('#fa-slot', Vertical)

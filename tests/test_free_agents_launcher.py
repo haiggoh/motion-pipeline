@@ -98,9 +98,11 @@ def test_models_ladder_session_config_then_dispatch_prefs_then_inventory(tmp_pat
     assert [m['alias'] for m in free_agents.models(fa, env={})] == \
         ['nvidia-glm53', 'nvidia-mistral-large4', 'nvidia-gemini38']
     # layer 1: session-preferences.json order wins over dispatch prefs
+    # 0.8.16 (user: "we only show a small model selection"): the LADDER only — glm53 is no
+    # longer appended after the session order
     fa = _fa(tmp_path, prefs=prefs, session_prefs={'order': ['nvidia-gemini38', 'nvidia-mistral-large4']}, name='fa2')
     assert [m['alias'] for m in free_agents.models(fa, env={})] == \
-        ['nvidia-gemini38', 'nvidia-mistral-large4', 'nvidia-glm53']
+        ['nvidia-gemini38', 'nvidia-mistral-large4']
 
 
 def test_launch_builds_quoted_osascript_roundtrip(tmp_path):
@@ -161,3 +163,33 @@ def test_launch_pre_trusts_and_raises_on_osascript_failure(tmp_path):
 
     with pytest.raises(RuntimeError, match='Automation permission denied'):
         free_agents.launch(fa, 'a', 'high', proj, pb, runner=bad_runner)
+
+
+
+# ---- 0.8.16: ask free-agents only for the ladder (user 2026-12-03) ----
+
+def _logging_fa(tmp_path, reject=None):
+    """A fake install whose inventory script logs its argv; with `reject`, an alias it does not
+    know exits 2 like free-agents' --inventory ALIAS... does. Without aliases: every row."""
+    fa = _fa(tmp_path, session_prefs={'order': ['nvidia-gemini38', 'nvidia-mistral-large4']})
+    log = tmp_path / 'argv.log'
+    inv = os.path.join(fa.root, 'bin', 'remote-session.sh')
+    rows = ''.join('printf \'%s\\n\' ' + shlex.quote('\t'.join(r)) + '\n' for r in INV)
+    guard = (f'for a in "$@"; do [ "$a" = {shlex.quote(reject)} ] && {{ echo "unknown alias: $a" >&2; exit 2; }}; done\n'
+             if reject else '')
+    open(inv, 'w').write(f'#!/bin/sh\necho "$*" >> {shlex.quote(str(log))}\n{guard}{rows}')
+    return fa, log
+
+
+def test_inventory_is_asked_only_for_the_ladder(tmp_path):
+    fa, log = _logging_fa(tmp_path)
+    assert [m['alias'] for m in free_agents.models(fa, env={})] == ['nvidia-gemini38', 'nvidia-mistral-large4']
+    assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4']
+
+
+def test_a_ladder_entry_free_agents_rejects_falls_back_to_the_full_roster(tmp_path):
+    """The ladder may name a model id or a retired alias: free-agents' exit 2 must not blank the
+    screen — re-ask for the full roster and still show the ladder models it has."""
+    fa, log = _logging_fa(tmp_path, reject='nvidia-gemini38')
+    assert [m['alias'] for m in free_agents.models(fa, env={})] == ['nvidia-gemini38', 'nvidia-mistral-large4']
+    assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4', '--inventory']

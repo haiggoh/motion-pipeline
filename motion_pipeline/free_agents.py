@@ -84,10 +84,12 @@ def detect(env=None, home=None, path=None):
     return None
 
 
-def _inventory(fa):
-    """remote-session.sh --inventory TSV, 8 fields (pinned live 2026-11-16/18, U7):
-    alias, provider, display, tier, local-capable-hidden, key_ok, broken, catalog model id."""
-    r = subprocess.run(fa.inventory_cmd, capture_output=True, text=True, check=False)
+def _inventory(fa, aliases=()):
+    """remote-session.sh --inventory [ALIAS ...] TSV, 8 fields (pinned live 2026-11-16/18, U7):
+    alias, provider, display, tier, local-capable-hidden, key_ok, broken, catalog model id.
+    With aliases a current free-agents returns only those rows (and key-checks only their
+    providers); an older one ignores them and returns every row — callers filter either way."""
+    r = subprocess.run(list(fa.inventory_cmd) + list(aliases), capture_output=True, text=True, check=False)
     if r.returncode != 0:
         raise RuntimeError(f'{os.path.basename(fa.inventory_cmd[0])} --inventory failed '
                            f'(exit {r.returncode}): {r.stderr.strip()[:300]}')
@@ -145,11 +147,21 @@ def _ladder(fa, env):
 
 
 def models(fa, env=None):
-    """Session-launch candidates: key_ok AND free-tier AND not broken/retired, ordered by the
-    ladder (session order -> dispatch prefs -> raw inventory order)."""
+    """Session-launch candidates: key_ok AND free-tier AND not broken/retired. 0.8.16 (user: "we
+    only show a small model selection"): when a ladder exists (session order -> dispatch prefs)
+    ONLY its models, in ladder order, and free-agents is asked only about them; no ladder = the
+    whole inventory in its own order."""
     env = os.environ if env is None else env
-    rows = [r for r in _inventory(fa) if r['key_ok'] and r['free'] and not r['broken']]
     ladder = _ladder(fa, env)
+    try:
+        inv = _inventory(fa, ladder)
+    except RuntimeError:
+        if not ladder:
+            raise
+        inv = _inventory(fa)   # a ladder entry free-agents rejects (model id, retired alias): full roster
+    rows = [r for r in inv if r['key_ok'] and r['free'] and not r['broken']]
+    if ladder:
+        rows = [r for r in rows if r['alias'] in ladder or r['model'] in ladder]
 
     def sort_key(item):
         idx, r = item
