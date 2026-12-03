@@ -2,7 +2,27 @@
 
 ## [0.8.17] — 2026-12-03 — older projects upgrade themselves when opened
 
-- (release notes go here — written at milestone M1)
+- **Older projects bring themselves up to date.** When a project made with an earlier version
+  becomes the active project (the last project at launch, a project picked or loaded in step 0,
+  or Continue), the app first copies its own files (`project.json`, schemes, transcript model,
+  timing, `src/`, `AGENTS.md`, the playbook) to `backups/pre-upgrade-<from>-<date-time>/` and
+  checks every copy byte for byte. Only then does it apply what changed since. A short notice
+  with one **OK** says what was done and where the backup is. `ai_graphics/`, renders and audio
+  are never copied or touched.
+- **The first upgrades:** font roles get each face's real weight (older saves could hold 400 on a
+  Bold face, or the legacy single-family shape), and chapters and pages are rebuilt with the
+  current splitter, so an AI that works on the project before its next render sees today's page
+  structure.
+- **A failed upgrade undoes itself.** If a step fails, the backed-up files are put back exactly,
+  the error is shown, and the next open tries again.
+- **Projects now record the version that made them** (`mp_version` in `project.json`). A project
+  made with a NEWER motion-pipeline is refused with "update this app: brew update && brew upgrade
+  motion-pipeline" instead of an error that told you to move its settings into `ai_graphics/`.
+- **The command line upgrades too.** Every `render_cli` mode that takes a project prints the same
+  notice as `upgrade:` lines (not with `--dry-run`, which writes nothing).
+- Fixed: the diagnostic report's ffmpeg line showed `Exiting with exit code 0` instead of the
+  ffmpeg version. The env-script tests skip with a reason (instead of failing) in a checkout
+  where `npm ci` has not run yet.
 
 ## [0.8.14] — 2026-12-02 — full renders finish, real progress, no banding, better lyric timing
 
