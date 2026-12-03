@@ -80,8 +80,8 @@ def test_planned_pages_stay_inside_the_safe_area(style_name):
         f_px = pg['font_px']
         lines = style.layout(pg['words'], max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
         lh = int(f_px * 1.25)
-        x, y = generate.place_text_block(lines, W, H, f_px, lh, [])
-        assert _inside(x, y, _block_w(lines, f_px), len(lines) * lh), (style_name, pg['name'], x, y)
+        tb = generate.text_block(style, lines, W, H, f_px, lh, [])   # the placement generate emits
+        assert tb is not None and _inside(*tb), (style_name, pg['name'], tb)
 
 
 def test_one_long_word_at_4_5_shrinks_instead_of_overflowing():

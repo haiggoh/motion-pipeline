@@ -110,27 +110,28 @@ def _run_gate(pd):
 
 def test_zone_gate_uses_style_layout(tmp_path):
     """D4: the zone gate plans pages with the project's style layout (shared plan_pages).
-    one-word-center puts every word on its own line -> far more pages than the wide default
-    layout for the same long text + zone, and both gates pass (pages avoid the zone)."""
+    0.8.16: one-word-center shows ONE word at a time in one centred slot (user), so the long
+    text fits ONE page while the wide default layout paginates — the discriminant flipped from
+    'far more pages' (the stacked-column bug) to 'fewer pages'; both gates pass."""
     zone = {'section': 'Welcome', 'rect': [100, 500, 600, 400]}
     pd = _long_proj(tmp_path / 'owc', 'one-word-center', [zone])
     r = _run_gate(pd)
     assert r.returncode == 0 and 'zones OK' in r.stdout, (r.returncode, r.stdout, r.stderr[-400:])
     generate.generate(pd)
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
-    assert len(scenes) >= 2
     first = open(os.path.join(pd, 'src', scenes[0]['file'])).read()
     lines = re.findall(r'<div class="line".*?</div>', first, re.DOTALL)
     assert lines and all(len(SPAN_ID.findall(ln)) == 1 for ln in lines)  # one word per line
+    assert len(set(re.findall(r'<div class="line"[^>]*top:(\d+)px', first))) == 1   # ONE slot
     owc_pages = len(scenes)
     pd2 = _long_proj(tmp_path / 'su', 'slide-up', [zone])
     r2 = _run_gate(pd2)
     assert r2.returncode == 0, (r2.returncode, r2.stdout, r2.stderr[-400:])
     generate.generate(pd2)
     su_pages = len(json.load(open(os.path.join(pd2, 'src', 'scenes.json'))))
-    # the shared planner consumes the style's layout (one word per line -> many more pages
-    # than the wide default layout); the gate plans with the same function (D4)
-    assert owc_pages > su_pages + 2, (owc_pages, su_pages)
+    # the shared planner consumes the style's layout (one word at a time -> one page; the wide
+    # default layout paginates); the gate plans with the same function (D4)
+    assert owc_pages == 1 and su_pages >= 2, (owc_pages, su_pages)
 
 
 def test_zone_gate_full_frame_zone_is_offender(tmp_path):

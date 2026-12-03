@@ -11,6 +11,7 @@ attributes + embedded timing JSON keyed by id) — a re-take only changes times.
 Also writes src/element_ids.json (stable published ids for the AI layer).
 """
 import html
+import itertools
 import json
 import os
 
@@ -163,6 +164,36 @@ def page_spans(timing, pages, fps, tail=1.6):
                     'chapter': s['chapter'], 'topic': s['topic'], 'words': s['words'],
                     'font_px': s['font_px'], 'paginated': s['paginated']})
     return out
+
+
+def fit_lines(style, lines):
+    """The lines the frame must hold at once: all of them, or — for a one-at-a-time style whose
+    words share one slot — only the widest (0.8.16)."""
+    if getattr(style, 'one_at_a_time', False) and lines:
+        return [max(lines, key=lambda ln: len(''.join(p for _, p, _ in ln)))]
+    return lines
+
+
+def text_block(style, lines, W, H, font_px, line_h, zones):
+    """(x, y, w, h) of the planned text block — the ONE placement generate emits and paginate /
+    tools/check_zone.py check — or None when it cannot fit. A one-at-a-time style gets a single
+    full-safe-width slot (vertically centred when clear of the zones) for its widest word."""
+    fl = fit_lines(style, lines)
+    if not getattr(style, 'one_at_a_time', False):
+        y = _block_y(fl, W, H, font_px, line_h, zones, style.bleed)
+        if y is None:
+            return None
+        x, bw, bh = _block_box(fl, W, font_px, line_h)
+        return x, y, bw, bh
+    sx, sy, sw, sh = safe_rect(W, H)
+    if _block_box(fl, W, font_px, line_h)[1] > sw and not style.bleed:
+        return None
+    for y in (sy + (sh - line_h) // 2, int(H * 0.55), int(H * 0.30), int(H * 0.70),
+              int(H * 0.15), sy, sy + sh - line_h):
+        if sy <= y <= sy + sh - line_h and \
+                not any(_rects_intersect((sx, y, sw, line_h), z['rect']) for z in zones):
+            return sx, y, sw, line_h
+    return None
 
 
 def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
@@ -321,6 +352,12 @@ def generate(project_path, variant='default', max_seconds=None):
         words = sp['words']
         rel = {w['id']: {'start': times[w['id']]['start'] - start,
                          'end': times[w['id']]['end'] - start} for w in words}
+        if style.one_at_a_time:
+            # each word hides when the next starts (stable sort: of two words sharing a start the
+            # later one in the transcript wins, the earlier gets out <= start and never shows)
+            order = sorted((w['id'] for w in words), key=lambda i: rel[i]['start'])
+            for a, b in itertools.pairwise(order):
+                rel[a]['out'] = rel[b]['start']
         # D1': a chapter's zones apply to all its pages (topic- and page-named zones too)
         topic = sp['topic']
         zs = [z for z in zones if z['section'] in (chapter, topic, sec_name)]
@@ -330,10 +367,11 @@ def generate(project_path, variant='default', max_seconds=None):
         f_px = sp['font_px']
         lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
         lh = int(f_px * 1.25)
-        if not _avoids_zones(lines, W, H, f_px, lh, zs, bleed=style.bleed):
+        tb = text_block(style, lines, W, H, f_px, lh, zs)
+        if tb is None:
             raise ValueError(f'section "{sec_name}" does not fit one frame at {aspect} — '
                              'split it with a # heading or move the zone')
-        x, y = place_text_block(lines, W, H, f_px, lh, zs, bleed=style.bleed)
+        x, y, block_w, _block_h = tb
         # DOM: one absolutely positioned line per layout line; words html-escaped; hyphenation
         # piece k>0 gets id el-<id>-<k+1>; element_ids maps the word id to the FIRST piece id
         line_html = []
@@ -355,7 +393,11 @@ def generate(project_path, variant='default', max_seconds=None):
                 else:
                     spans.append(f'<span id="{pid}" data-id="{w["id"]}"{emph}>{html.escape(piece)}</span>')
             sep = '' if style.granularity == 'letter' else ' '   # letters are adjacent, not spaced
-            line_html.append(f'<div class="line" data-line="{li}" style="left:{x}px;top:{y + li * lh}px;'
+            if style.one_at_a_time:   # every word in the same centred slot (text_block)
+                pos = f'left:{x}px;top:{y}px;width:{block_w}px;text-align:center;'
+            else:
+                pos = f'left:{x}px;top:{y + li * lh}px;'
+            line_html.append(f'<div class="line" data-line="{li}" style="{pos}'
                              f'font-size:{f_px}px">{sep.join(spans)}</div>')
         card_id = f'card-{slug}'  # ids only from slugs (Task 12) — never the raw section name
         element_ids[sec_name] = card_id

@@ -58,6 +58,8 @@ def test_oversized_chapter_paginates_and_fits_at_base(tmp_path):
 def _page_words(d, scene):
     tr = json.load(open(os.path.join(d, 'transcript_model.json')))
     by_id = {w['id']: w for w in tr['words']}
+    if 'words' not in scene:   # D2: an unpaginated scene IS its whole chapter (no word range)
+        return [w for w in tr['words'] if w['section'] == scene['name']]
     first, last = scene['words']
     ids = [w['id'] for w in tr['words']]
     return [by_id[wid] for wid in ids[ids.index(first):ids.index(last) + 1]]
