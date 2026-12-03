@@ -24,6 +24,7 @@ class TextStyle:
     css: str                                  # extra CSS for the style's hidden initial state
     layout: Callable                          # (words, max_chars_per_line, font_px) -> lines [(w, piece, k)]
     tween_js: Callable                        # () -> the page's word-tween loop JS
+    bleed: bool = False                       # 0.8.16: True only for a style that DELIBERATELY lets big words leave the 5% safe area
 
 
 def _default_layout(words, max_chars, font_px):

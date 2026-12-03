@@ -161,8 +161,8 @@ class FontsScreen(SubmenuScreen):
     def _on_scan_done(self, faces):
         # thread callback on a removed (B2) or popped, half-torn-down screen (0.8.7 gate:
         # #font-search still there, #fonts already gone) — the result has nowhere to go
-        if self not in self.app.screen_stack or not self.query('#font-search'):
-            return
+        if self not in self.app.screen_stack or not self.query('#font-search') or not self.query('#fonts'):
+            return   # 0.8.16: #fonts is the one that goes first — the guard checked only #font-search
         fams = font_index.families(faces)
         self._all = dict(sorted(fams.items(),
                                 key=lambda kv: (not any(f['bundled'] for f in kv[1]), kv[0])))

@@ -134,8 +134,9 @@ def test_banded_known_bad_fails_chroma_gate_exit6(tmp_path):
 
 
 def test_zone_overlap_fails_before_hyperframes(tmp_path):
-    # a zone covering every candidate text position -> check_zone exit 1 -> gate exit 6, no render
-    p = make_project(tmp_path / 'z', zones=[{'section': 'S', 'rect': [0, 0, 1920, 880], 'aspect': '16:9'}])
+    # a zone covering every candidate text position (0.8.16: incl. the bottom-aligned safe
+    # candidate, so 880 -> 1000 px) -> check_zone exit 1 -> gate exit 6, no render
+    p = make_project(tmp_path / 'z', zones=[{'section': 'S', 'rect': [0, 0, 1920, 1000], 'aspect': '16:9'}])
     b, calls = make_bin(tmp_path)
     r = run_render(p, bin_dir=b)
     assert r.returncode == 6, (r.returncode, r.stderr[-400:])
@@ -182,7 +183,7 @@ def test_clean_render_writes_diagnostic_report(tmp_path):
 def test_failed_render_diagnostic_names_the_first_error(tmp_path):
     """A zone-gate failure (exit 6) still writes diagnostic.txt with status FAILED + the gate."""
     p = make_project(tmp_path / 'diagf',
-                     zones=[{'section': 'S', 'rect': [0, 0, 1920, 880], 'aspect': '16:9'}])
+                     zones=[{'section': 'S', 'rect': [0, 0, 1920, 1000], 'aspect': '16:9'}])
     b, _calls = make_bin(tmp_path)
     r = run_render(p, bin_dir=b)
     assert r.returncode == 6, (r.returncode, r.stderr[-300:])

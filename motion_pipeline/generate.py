@@ -34,15 +34,14 @@ def _syllable_points(word):
 
 
 def hyphenate(word, max_chars):
-    """Split a long word with '-' at a syllable boundary (DE/EN)."""
+    """Split a long word with '-' at syllable boundaries (DE/EN) until every piece fits
+    max_chars — 0.8.16: it split ONCE, so a remainder longer than a line overflowed the frame."""
     if len(word) <= max_chars:
         return [word]
     pts = _syllable_points(word)
     pts = [p for p in pts if p <= max_chars - 1]  # leave room for the '-'
-    if not pts:
-        return [word[:max_chars - 1] + '-', word[max_chars - 1:]]
-    p = pts[-1]
-    return [word[:p] + '-', word[p:]]
+    p = pts[-1] if pts else max_chars - 1
+    return [word[:p] + '-'] + hyphenate(word[p:], max_chars)
 
 
 def layout_lines(words, max_chars_per_line, font_px, char_w=0.52):
@@ -74,23 +73,53 @@ def _rects_intersect(a, b):
     return ax < bx + bw and ax + aw > bx and ay < by + bh and ay + ah > by
 
 
-def place_text_block(lines, W, H, font_px, line_h, zones):
-    """Choose a y position for the text block that avoids the zone rects active now.
-    Returns (x, y). Zones are [x,y,w,h] in frame coords."""
-    block_h = len(lines) * line_h
-    x = int(W * 0.08)
+SAFE_MARGIN = 0.05   # 0.8.16 (user): text keeps 5% of W / of H clear of every frame edge
+
+
+def safe_rect(W, H):
+    """(x, y, w, h) of the area text must stay inside: SAFE_MARGIN off each edge."""
+    mx, my = round(W * SAFE_MARGIN), round(H * SAFE_MARGIN)
+    return mx, my, W - 2 * mx, H - 2 * my
+
+
+def _block_box(lines, W, font_px, line_h):
     max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
-    block_w = int(max_w * font_px * 0.52)
+    return int(W * 0.08), int(max_w * font_px * 0.52), len(lines) * line_h
+
+
+def _block_y(lines, W, H, font_px, line_h, zones, bleed=False):
+    """First candidate y whose block is clear of the zones AND (unless the style bleeds) wholly
+    inside safe_rect; None when there is none. 0.8.16: the old check only compared the block's
+    HEIGHT with 0.9*H and then placed it at 0.55*H, so a tall block ran off the frame bottom."""
+    x, block_w, block_h = _block_box(lines, W, font_px, line_h)
+    sx, sy, sw, sh = safe_rect(W, H)
     candidates = [int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)]
+    if not bleed:
+        candidates += [sy, sy + sh - block_h]   # safe top, bottom-aligned: tall blocks still fit
     for y in candidates:
-        block = (x, y, block_w, block_h)
-        if not any(_rects_intersect(block, z['rect']) for z in zones):
-            return x, y
-    # fall back: above the first zone
+        if bleed:
+            if block_h > 0.9 * H:
+                return None
+        elif not (x >= sx and y >= sy and x + block_w <= sx + sw and y + block_h <= sy + sh):
+            continue
+        if not any(_rects_intersect((x, y, block_w, block_h), z['rect']) for z in zones):
+            return y
+    return None
+
+
+def place_text_block(lines, W, H, font_px, line_h, zones, bleed=False):
+    """Choose a y position for the text block that avoids the zone rects active now and stays
+    inside the safe area. Returns (x, y). Zones are [x,y,w,h] in frame coords."""
+    x, _block_w, block_h = _block_box(lines, W, font_px, line_h)
+    y = _block_y(lines, W, H, font_px, line_h, zones, bleed)
+    if y is not None:
+        return x, y
+    # fall back: above the first zone, never above the safe top (callers check _avoids_zones
+    # first and refuse a block that does not fit, so this is the last-resort position only)
+    sy = safe_rect(W, H)[1]
     if zones:
-        z = zones[0]['rect']
-        return x, max(0, z[1] - block_h - 10)
-    return x, int(H * 0.55)
+        return x, max(sy, zones[0]['rect'][1] - block_h - 10)
+    return x, max(sy, int(H * 0.55))
 
 
 def section_slug(name: str, taken: set) -> str:
@@ -136,17 +165,10 @@ def page_spans(timing, pages, fps, tail=1.6):
     return out
 
 
-def _avoids_zones(lines, W, H, font_px, line_h, zones):
-    """True when some candidate y puts the text block inside 0.9*H and clear of the zones."""
-    x = int(W * 0.08)
-    max_w = max(len(''.join(p for _, p, _ in ln)) for ln in lines) if lines else 1
-    block_w = int(max_w * font_px * 0.52)
-    if len(lines) * line_h > 0.9 * H:
-        return False
-    for y in (int(H * 0.55), int(H * 0.30), int(H * 0.70), int(H * 0.15)):
-        if not any(_rects_intersect((x, y, block_w, len(lines) * line_h), z['rect']) for z in zones):
-            return True
-    return False
+def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
+    """True when some candidate y puts the text block inside the safe area (0.8.16) and clear of
+    the zones. A style that deliberately bleeds keeps the legacy height-only check."""
+    return _block_y(lines, W, H, font_px, line_h, zones, bleed) is not None
 
 
 def generate(project_path, variant='default', max_seconds=None):
@@ -308,10 +330,10 @@ def generate(project_path, variant='default', max_seconds=None):
         f_px = sp['font_px']
         lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
         lh = int(f_px * 1.25)
-        if not _avoids_zones(lines, W, H, f_px, lh, zs):
+        if not _avoids_zones(lines, W, H, f_px, lh, zs, bleed=style.bleed):
             raise ValueError(f'section "{sec_name}" does not fit one frame at {aspect} — '
                              'split it with a # heading or move the zone')
-        x, y = place_text_block(lines, W, H, f_px, lh, zs)
+        x, y = place_text_block(lines, W, H, f_px, lh, zs, bleed=style.bleed)
         # DOM: one absolutely positioned line per layout line; words html-escaped; hyphenation
         # piece k>0 gets id el-<id>-<k+1>; element_ids maps the word id to the FIRST piece id
         line_html = []

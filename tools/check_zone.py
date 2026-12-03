@@ -57,7 +57,7 @@ def main(argv=None):
             f_px = pg['font_px']
             line_h = int(f_px * 1.25)
             lines = style.layout(pg['words'], max(8, int(W * 0.84 / (f_px * 0.52))), f_px)
-            x, y = generate.place_text_block(lines, W, H, f_px, line_h, zs)
+            x, y = generate.place_text_block(lines, W, H, f_px, line_h, zs, bleed=style.bleed)
             max_w = max(len(''.join(pc for _, pc, _ in ln)) for ln in lines)
             block = (x, y, int(max_w * f_px * 0.52), len(lines) * line_h)
             for z in zs:
