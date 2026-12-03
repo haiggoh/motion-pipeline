@@ -12,6 +12,9 @@ Malformed markup (`*unclosed`, `*` alone) raises naming the line number — neve
 import re
 
 SECTION_RE = re.compile(r'^#\s+(.+?)\s*$')
+# 0.8.15: a WHOLE-LINE `[Chorus]` tag (lyrics-site format) is structure, not a sung word — it
+# starts a section like `# Chorus`; repeats are numbered (Chorus, Chorus 2, …) instead of refused
+TAG_RE = re.compile(r'^\s*\[([^\[\]\n]+)\]\s*$')
 WORD_RE = re.compile(r'\*([^*\n]+)\*|([^\s*]+)')
 
 
@@ -24,6 +27,8 @@ def parse(text):
     pos = 0
     first_heading_line = None
     seen = {}
+    nid = 0   # word id counter — NOT len(words): see the tag branch
+    tag_words = {}
     for lineno, line in enumerate(text.splitlines(), 1):
         m = SECTION_RE.match(line)
         if m:
@@ -37,13 +42,31 @@ def parse(text):
             sections.append({'name': section, 'char_start': pos, 'line': lineno})
             pos += len(line) + 1
             continue
+        t = TAG_RE.match(line)
+        if t:
+            section, n = t.group(1).strip(), 2
+            while section in seen:
+                section = f'{t.group(1).strip()} {n}'
+                n += 1
+            if first_heading_line is None:
+                first_heading_line = lineno
+            seen[section] = lineno
+            sections.append({'name': section, 'char_start': pos, 'line': lineno, 'raw': line})
+            # the tag's tokens were words before 0.8.15: keep consuming their ids, so every
+            # later word keeps its id and AI-owned anchors (manifest word ids) never move
+            for k in range(len(WORD_RE.findall(line))):
+                tag_words[f'w{nid + k}'] = section   # an anchor on a former tag token = this section
+            nid += len(WORD_RE.findall(line))
+            pos += len(line) + 1
+            continue
         for wm in WORD_RE.finditer(line):
             if wm.group(1) is not None:
-                words.append({'id': f'w{len(words)}', 'text': wm.group(1),
+                words.append({'id': f'w{nid}', 'text': wm.group(1),
                               'section': section, 'emphasized': True, 'line': lineno})
             else:
-                words.append({'id': f'w{len(words)}', 'text': wm.group(2),
+                words.append({'id': f'w{nid}', 'text': wm.group(2),
                               'section': section, 'emphasized': False, 'line': lineno})
+            nid += 1
         pos += len(line) + 1
     # malformed markup check: any leftover '*' that is not part of a *word* pair
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -61,7 +84,10 @@ def parse(text):
         sections.append({'name': 'default', 'char_start': 0})
     if not words:
         raise ValueError('transcript has no words')
-    return {'sections': sections, 'words': words}
+    model: dict = {'sections': sections, 'words': words}
+    if tag_words:
+        model['tag_words'] = tag_words   # only when present: tag-free models stay byte-identical
+    return model
 
 
 def serialize(model):
@@ -71,6 +97,7 @@ def serialize(model):
     cur_section = None
     cur_line = None
     sec_lines = {s['name']: s.get('line', 0) for s in model['sections']}
+    sec_raw = {s['name']: s['raw'] for s in model['sections'] if 'raw' in s}   # `[Chorus]` as written
     for w in model['words']:
         if w['section'] != cur_section:
             cur_section = w['section']
@@ -78,7 +105,7 @@ def serialize(model):
             if cur_line is not None:
                 for _ in range(max(sec_line - cur_line - 1, 0)):
                     out.append('')
-            out.append(f'# {cur_section}')
+            out.append(sec_raw.get(cur_section, f'# {cur_section}'))
             cur_line = sec_line
         gap = w.get('line', 0) - cur_line
         for _ in range(max(gap, 0)):

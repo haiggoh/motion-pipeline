@@ -79,3 +79,21 @@ def test_preflight_wires_the_gate():
     """M3: .rtc/pre-flight.sh actually invokes check_hf_latest.py (wiring pin)."""
     text = open(os.path.join(ROOT, '.rtc', 'pre-flight.sh')).read()
     assert 'check_hf_latest.py' in text
+
+
+def test_one_transient_npm_failure_is_retried(tmp_path):
+    """0.8.15: the 0.8.15 ship pre-flight failed on ONE 'npm unreachable' while npm answered on
+    the next three tries (load average ~12). One hiccup must not fail a release: retry once;
+    a lasting failure still exits 1 (test_npm_unreachable_exits_1_not_a_pass)."""
+    b = tmp_path / 'bin'
+    b.mkdir()
+    flag = tmp_path / 'called-once'
+    n = b / 'npm'
+    n.write_text(f'#!/bin/sh\nif [ ! -e {flag} ]; then : > {flag}; exit 1; fi\necho 0.10.6\n')
+    n.chmod(n.stat().st_mode | stat.S_IEXEC)
+    env = dict(os.environ, PATH=str(b) + ':' + os.environ['PATH'])
+    env.pop('MP_HF_PIN_HOLD', None)
+    r = subprocess.run([sys.executable, SCRIPT, '--lock', _lock(tmp_path, '0.10.6')],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, (r.returncode, r.stderr)
+    assert flag.exists()                                     # the first call really failed

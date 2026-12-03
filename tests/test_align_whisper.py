@@ -322,3 +322,15 @@ def test_snap_run_with_no_gap_gets_a_minimum_length_and_pushes_later_words(tmp_p
         [x for x in w if x['end'] - x['start'] < align_whisper.MIN_WORD_S][:3]
     assert abs(w[-1]['start'] - (30.0 + 0.4 * (len(VERSE) - 9))) < 1e-6   # push gone after the gap
     align.validate_timing({'source': 'x', 'method': 'm', 'sections': {}, 'words': w})
+
+
+def test_snap_a_matched_word_whisper_reported_with_no_duration_gets_the_minimum(tmp_path):
+    """0.8.15 full render of the user's song: 'me' (w64) matched a recognised token whose start
+    == end (59.91) — a zero-length word on screen. MIN_WORD_S applies to matched words too."""
+    model = tmp_path / 'ggml-base.bin'
+    model.write_bytes(b'x')
+    rec = _words(VERSE[:6], 10.0)
+    rec[3] = dict(rec[3], end=rec[3]['start'])                  # whisper: zero-duration token
+    w = align_whisper.snap(rec, _tr(VERSE[:6]), _classical(6), str(model))['words']
+    assert all(x['end'] - x['start'] >= align_whisper.MIN_WORD_S - 1e-6 for x in w), w
+    align.validate_timing({'source': 'x', 'method': 'm', 'sections': {}, 'words': w})

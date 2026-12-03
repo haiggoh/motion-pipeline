@@ -5,7 +5,8 @@ usage:
   check_chroma_steps.py --video M.mp4 --frame N --strip x0,x1,y0,y1 [--max-step 2.0]
 
 Decodes frame N of VIDEO as yuv422p10le, reads the Cb plane (4:2:2: half width, full height),
-averages it over the strip's rows y0..y1 (full-res coordinates; Cb columns are x/2) and prints:
+takes the interquartile mean over the strip's rows y0..y1 (full-res coordinates; Cb columns are x/2;
+small objects in a few rows, e.g. background particles, are ignored — 0.8.15) and prints:
   - max |neighbour step| between adjacent averaged Cb columns, in 10-bit codes
   - the % of averaged samples that are multiples of 4 (the 8-bit-derived staircase signature)
 exit 0 when max step <= --max-step, 1 when it exceeds it OR the strip is perfectly flat (nothing
@@ -80,7 +81,14 @@ def main():
     cx0, cx1, cy0, cy1 = x0 // 2, x1 // 2, y0, y1
     if cx1 - cx0 < 2:
         die(f"strip {args.strip} narrower than 2 Cb columns", 2)
-    prof = cb[cy0:cy1, cx0:cx1].mean(axis=0)
+    # 0.8.15: interquartile mean per column (drop the top/bottom quarter of rows): a staircase runs
+    # through EVERY row and survives it; a small object in a few rows — e.g. a particle crossing
+    # the strip (full render, scene 10: mean 2.77, IQM 1.04 lossless) — does not. (That particle
+    # was drawn by the project's AI layer; scenes with AI graphics are now skipped by the caller.)
+    # Measured: real encode banding reads HIGHER on it (2.70 vs mean 2.26).
+    s = np.sort(cb[cy0:cy1, cx0:cx1].astype(float), axis=0)
+    q = s.shape[0] // 4
+    prof = s[q:s.shape[0] - q].mean(axis=0)
     steps = np.abs(np.diff(prof))
     max_step = float(steps.max())
     if np.ptp(cb[cy0:cy1, cx0:cx1]) == 0:

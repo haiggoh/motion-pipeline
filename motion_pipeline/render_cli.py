@@ -341,6 +341,12 @@ def prepare_inputs(project_dir, progress=None):
         timing = load_json(os.path.join(project_dir, 'timing.json'))
         print('timing.json is current', flush=True)
     else:
+        tp = os.path.join(project_dir, 'timing.json')
+        old = load_json(tp).get('align_version') if os.path.isfile(tp) else None
+        if os.path.isfile(tp) and old != align.ALIGN_VERSION:
+            # 0.8.15: say WHY an existing project re-aligns — the code improved, not its inputs
+            print(f'timing.json was made by an older aligner (version {old or 1} < '
+                  f'{align.ALIGN_VERSION}) — re-aligning once to pick up the improvements', flush=True)
         vo = p.get('vo')
         if progress:
             progress('decode')
@@ -354,6 +360,7 @@ def prepare_inputs(project_dir, progress=None):
                 progress('align')     # estimated timing: no real decode, but the stage exists
             timing = align.estimate_timings(model, wpm=p.get('wpm', 140))
         timing['inputs'] = align.inputs_fingerprint(project_dir, p)  # Task 21
+        timing['align_version'] = align.ALIGN_VERSION                # 0.8.15, for the message above
         align.save_timing(os.path.join(project_dir, 'timing.json'), timing)
     return p
 
@@ -579,7 +586,8 @@ def prepare_test_project(project_dir):
     if model and model.get('sections'):
         first = model['sections'][0]['name']
         model = {'sections': [s for s in model['sections'] if s['name'] == first][:1],
-                 'words': [w for w in model['words'] if w.get('section') == first]}
+                 'words': [w for w in model['words'] if w.get('section') == first],
+                 'tag_words': model.get('tag_words') or {}}   # 0.8.15: tag-word anchors resolve
     else:
         zones = [z for z in (p.get('zones') or []) if z.get('aspect', p['aspect']) == p['aspect']]
         model = transcript.parse(sample_text.sample_markup(zones[0].get('section') if zones else None))

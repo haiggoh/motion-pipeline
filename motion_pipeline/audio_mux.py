@@ -56,8 +56,8 @@ def sfx_cues(project_dir, timing, model):
             anchor = g.get('anchor', {})
             if 'word' in anchor and anchor['word'] in times:
                 t0 = times[anchor['word']]['start']
-            elif 'section' in anchor and scenes and anchor['section'] in scenes:
-                t0 = scenes[anchor['section']]['start']
+            elif scenes and g.get('section') in scenes:   # a section anchor, or (0.8.15) a former
+                t0 = scenes[g['section']]['start']        # [tag] word id resolved to its section
             else:
                 t0 = 0.0
             t = t0 + float(cue.get('offset', 0.0))

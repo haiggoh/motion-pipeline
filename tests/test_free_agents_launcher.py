@@ -193,3 +193,34 @@ def test_a_ladder_entry_free_agents_rejects_falls_back_to_the_full_roster(tmp_pa
     fa, log = _logging_fa(tmp_path, reject='nvidia-gemini38')
     assert [m['alias'] for m in free_agents.models(fa, env={})] == ['nvidia-gemini38', 'nvidia-mistral-large4']
     assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4', '--inventory']
+
+
+# ---- 0.8.15: the inventory runs inside GraphicsScreen.compose() — a stuck free-agents install
+# (seen in the 0.8.15 ship gate: 2 h 52 min, idle `remote-session.sh --inventory` children) froze
+# the TUI with no bound. It must time out into the RuntimeError the screen already shows. ----
+
+def test_stuck_inventory_times_out_into_a_named_error(monkeypatch):
+    fa = free_agents.FreeAgents('/nonexistent', '/bin/true', ['bash', '-c', 'sleep 5'])
+    monkeypatch.setattr(free_agents, 'INVENTORY_TIMEOUT_S', 0.5, raising=False)
+    with pytest.raises(RuntimeError, match='timed out'):
+        free_agents._inventory(fa)
+
+
+def test_suite_never_reaches_the_hosts_free_agents():
+    """conftest isolation: a default detect() must not find the host's real install (its
+    9 s inventory blocked every Graphics-screen test's event loop, and hung under load)."""
+    assert free_agents.detect() is None
+
+
+def test_a_timed_out_ladder_query_is_not_retried_as_the_full_roster(tmp_path, monkeypatch):
+    """0.8.15 timeout x 0.8.16 fallback: a stuck install must fail once, not wait a second
+    INVENTORY_TIMEOUT_S on the full-roster retry."""
+    fa, log = _logging_fa(tmp_path)
+    inv = os.path.join(fa.root, 'bin', 'remote-session.sh')
+    lines = open(inv).read().splitlines(keepends=True)
+    lines.insert(2, 'sleep 5\n')      # after the argv log line: each call logs once, then hangs
+    open(inv, 'w').write(''.join(lines))
+    monkeypatch.setattr(free_agents, 'INVENTORY_TIMEOUT_S', 0.5)
+    with pytest.raises(free_agents.InventoryTimeout):
+        free_agents.models(fa, env={})
+    assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4']   # asked ONCE

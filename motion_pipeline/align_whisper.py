@@ -192,7 +192,9 @@ def snap(recognised, transcript_words, classical_timing, model_path):
     prev_end = 0.0
     for w, t, m in zip(transcript_words, times, out, strict=True):
         start = max(float(t['start']), prev_end)
-        end = max(float(t['end']), start + (float(t['end']) - float(t['start'])))   # pushed: keep length
+        # pushed: keep its length; never under MIN_WORD_S — whisper itself can report a matched
+        # token with start == end (0.8.15: 'me' at 59.91 in the user's song)
+        end = max(float(t['end']), start + max(float(t['end']) - float(t['start']), MIN_WORD_S))
         words_out.append({'id': w['id'], 'word': w['text'], 'start': round(start, 3),
                           'end': round(end, 3), 'confidence': 0.9 if m else 0.5})
         prev_end = end

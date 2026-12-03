@@ -284,10 +284,21 @@ def measured_wpm(timing):
     return round(len(words) / span * 60)
 
 
-def inputs_fingerprint(project_dir, p):
+# 0.8.15 (user: fix pitfalls at the source, never per project): timing.json is the one derived
+# file a project keeps between renders, so the aligner code is part of its freshness. Bump
+# ALIGN_VERSION on ANY change to the code timing depends on — every existing project then
+# re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
+ALIGN_VERSION = 3   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043'}
+_CURRENT = object()
+
+
+def inputs_fingerprint(project_dir, p, _version=_CURRENT):
     """sha256 over the transcript bytes + the VO file bytes (or "no-vo") + wpm + language +
-    aligner — stored in timing.json as "inputs" (Task 21 freshness gate). With a VO set the
-    wpm is EXCLUDED: it no longer affects the timing (B4)."""
+    aligner + ALIGN_VERSION — stored in timing.json as "inputs" (Task 21 freshness gate). With a
+    VO set the wpm is EXCLUDED: it no longer affects the timing (B4). _version=None = the
+    pre-0.8.15 formula (no version), kept only so tests can build an old timing.json."""
+    v = ALIGN_VERSION if _version is _CURRENT else _version
     import hashlib
     h = hashlib.sha256()
     tpath = os.path.join(project_dir, p.get('transcript') or 'transcript.txt')
@@ -300,6 +311,8 @@ def inputs_fingerprint(project_dir, p):
         h.update(b'no-vo')
     wpm_part = '' if vo else f"{p.get('wpm', 140)}|"   # B4: wpm is a measured indicator with a VO
     h.update(f"{wpm_part}{p.get('language', 'auto')}|{p.get('aligner', 'auto')}".encode())
+    if v is not None:
+        h.update(f'|align-v{v}'.encode())
     return h.hexdigest()
 
 
