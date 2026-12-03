@@ -179,6 +179,33 @@ def test_clean_render_writes_diagnostic_report(tmp_path):
     assert 'scene_00_s.mov' in text and 'zone gate: OK' in text, text[:400]
 
 
+def test_diagnostic_ffmpeg_line_is_its_version_not_its_last_line(tmp_path):
+    """ffmpeg -version prints its version FIRST and (9.x) 'Exiting with exit code 0' LAST; the
+    report took the last line (waypoint motion-pipeline-cosmetic-nit). A wrapper answers -version
+    with fixed text and hands every other call to the real ffmpeg, so the render still encodes."""
+    import shutil
+
+    import pytest
+    real = shutil.which('ffmpeg')
+    if not real:
+        pytest.skip('ffmpeg not on PATH')
+    p = make_project(tmp_path / 'diagv')
+    b, _calls = make_bin(tmp_path)
+    ff = os.path.join(b, 'ffmpeg')
+    with open(ff, 'w') as f:
+        f.write('#!/usr/bin/env bash\nif [ "$1" = "-version" ]; then\n'
+                '  echo "ffmpeg version 9.9-fake Copyright (c) the FFmpeg developers"\n'
+                '  echo "configuration: --enable-fake"\n  echo "Exiting with exit code 0"\n  exit 0\nfi\n'
+                f'exec "{real}" "$@"\n')
+    os.chmod(ff, 0o755)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    text = open(os.path.join(p, 'renders', 'default', 'diagnostic.txt')).read()
+    tools = next(ln for ln in text.splitlines() if ln.startswith('tools: '))
+    assert 'ffmpeg ffmpeg version 9.9-fake' in tools, tools
+    assert 'Exiting with exit code' not in tools, tools
+
+
 def test_failed_render_diagnostic_names_the_first_error(tmp_path):
     """A zone-gate failure (exit 6) still writes diagnostic.txt with status FAILED + the gate."""
     p = make_project(tmp_path / 'diagf',

@@ -152,7 +152,8 @@ def ver(args):
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=10)
         t = (r.stdout or r.stderr).strip()
-        return t.splitlines()[-1] if t else 'missing'
+        # ffmpeg prints its version FIRST (9.x ends with 'Exiting with exit code 0'); the rest LAST
+        return (t.splitlines()[0] if args[0] == 'ffmpeg' else t.splitlines()[-1]) if t else 'missing'
     except Exception:
         return 'missing'
 tools = ', '.join(f'{k} {ver(v)}' for k, v in [('hyperframes', ['hyperframes', '--version']),
