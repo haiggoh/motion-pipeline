@@ -310,6 +310,11 @@ hits = [z['section'] for z in pm.active_zones(p) if inter(srect, z['rect'])]
 print(' '.join(hits))
 PY
 )
+    # 0.8.15: the AI graphics actually placed in THIS scene's page (generate.py writes data-ai-id
+    # on each) — they draw anywhere (the user's bg-motion.js: full-frame particles + rings), so
+    # the composited strip is no longer the app's background and cannot be judged as one
+    ai_ids=$( { grep -o 'data-ai-id="[^"]*"' "$scene" 2>/dev/null || true; } | sed 's/^data-ai-id="//; s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    [ -n "$ai_ids" ] && overlap="${overlap:+$overlap; }AI graphic: $ai_ids"
     if [ -n "$overlap" ]; then
       echo "chroma gate skipped: strip overlaps zone/AI graphic ($overlap)"
       DIAG_GATES="$DIAG_GATES; chroma $name: skipped (strip overlap)"

@@ -473,4 +473,10 @@ tl.to(card, {{duration: 0.4, opacity: 0, ease: 'power2.in'}}, 1.2);
         json.dump(element_ids, f, indent=2)
         f.write('\n')
     written.append('src/element_ids.json')
+    # 0.8.15: scene pages are generated-only (project AGENTS.md: 'never edit'); pages a previous
+    # layout wrote and this one did not (the user's project: 130 pages for 58 scenes) go away
+    current = {s['file'] for s in scenes_json}
+    for f in os.listdir(out_dir):
+        if f.startswith('scene_') and f.endswith('.html') and f not in current:
+            os.remove(os.path.join(out_dir, f))
     return written

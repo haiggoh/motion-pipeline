@@ -82,8 +82,9 @@ def main():
     if cx1 - cx0 < 2:
         die(f"strip {args.strip} narrower than 2 Cb columns", 2)
     # 0.8.15: interquartile mean per column (drop the top/bottom quarter of rows): a staircase runs
-    # through EVERY row and survives it; a small object in a few rows — the background's own
-    # particles crossing the strip (full render, scene 10: mean 2.77, IQM 1.04 lossless) — does not.
+    # through EVERY row and survives it; a small object in a few rows — e.g. a particle crossing
+    # the strip (full render, scene 10: mean 2.77, IQM 1.04 lossless) — does not. (That particle
+    # was drawn by the project's AI layer; scenes with AI graphics are now skipped by the caller.)
     # Measured: real encode banding reads HIGHER on it (2.70 vs mean 2.26).
     s = np.sort(cb[cy0:cy1, cx0:cx1].astype(float), axis=0)
     q = s.shape[0] // 4

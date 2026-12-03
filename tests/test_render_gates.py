@@ -289,8 +289,8 @@ def test_rerender_into_a_finished_render_dir_succeeds(tmp_path):
 
 
 def test_gate_ignores_a_background_particle_in_the_strip(tmp_path):
-    """0.8.15: the full render failed scene 10 (2.77) on one of the background's own pink
-    particles crossing the top strip at frame 0 — a 10 px object, not a staircase (the lossless
+    """0.8.15: the full render failed scene 10 (2.77) on a pink particle (drawn by the project's
+    AI layer) crossing the top strip at frame 0 — a 10 px object, not a staircase (the lossless
     intermediate measured the same 2.77). The per-column profile is an interquartile mean, so a
     small object in a few rows is ignored while a staircase through every row is not."""
     from PIL import Image, ImageDraw
@@ -310,3 +310,19 @@ def test_gate_ignores_a_background_particle_in_the_strip(tmp_path):
     r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'), '--video', v,
                         '--frame', '0', '--strip', '96,1824,21,64'], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_gate_skips_a_scene_with_an_ai_graphic_and_names_it(tmp_path):
+    """0.8.15: the full render failed (6.17) on the user's AI-owned ambient layer (bg-motion.js:
+    full-frame drifting particles + rings) drawn over the gate's strip. The skip said 'zone/AI
+    graphic' but only checked zones. A scene page carrying an AI graphic is skipped, named —
+    the composited frame cannot tell the app's background from the AI's drawing."""
+    p = make_project(tmp_path / 'ai')
+    page = os.path.join(p, 'src', 'scene_00_s.html')
+    html = open(page).read().replace('<body>', '<body><div class="ai-graphic ai-below" data-ai-id="bg-ambience"></div>', 1)
+    assert 'data-ai-id="bg-ambience"' in html
+    open(page, 'w').write(html)
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b, banded=True)          # banded would FAIL the gate (exit 6) if measured
+    assert r.returncode == 0, (r.returncode, r.stderr[-300:])
+    assert 'chroma gate skipped' in r.stdout and 'bg-ambience' in r.stdout, r.stdout[-400:]

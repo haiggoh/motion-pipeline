@@ -65,7 +65,10 @@ def test_a_project_left_by_0_8_14_prepares_and_generates_unchanged(tmp_path, cap
     new = transcript.load(os.path.join(d, 'transcript.txt'))
     oldw = {w['id']: w['text'] for w in old['words']}
     assert all(oldw[w['id']] == w['text'] for w in new['words'])      # no anchor moved
+    os.makedirs(os.path.join(d, 'src'), exist_ok=True)
+    open(os.path.join(d, 'src', 'scene_00_default-1.html'), 'w').write('<html>0.8.14 layout</html>')
     generate.generate(d)
+    assert not os.path.exists(os.path.join(d, 'src', 'scene_00_default-1.html'))   # old layout gone
     pages = sorted(glob.glob(os.path.join(d, 'src', 'scene_*.html')))
     assert pages and all('data-ai-id="bg"' in open(p).read() for p in pages)
     road_scene = [p for p in pages if 'data-ai-id="road"' in open(p).read()]
