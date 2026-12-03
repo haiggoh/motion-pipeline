@@ -11,11 +11,10 @@ import os
 
 import pytest
 from projfix import make_project
-from tui_probe import on_screen
 
 from motion_pipeline import project as project_mod
 from motion_pipeline import text_styles
-from motion_pipeline.tui.app import STEPS, MenuApp
+from motion_pipeline.tui.app import STEPS
 
 
 def test_validate_accepts_known_and_rejects_unknown_text_style():
@@ -45,7 +44,7 @@ def test_legacy_project_without_text_style_loads_and_defaults(tmp_path):
 def test_steps_has_text_animation_after_inputs():
     ids = [k for k, _ in STEPS]
     assert ids == ['project', 'colours', 'fonts', 'zones', 'bgtest', 'inputs',
-                   'textstyle', 'graphics', 'render'], ids
+                   'design', 'graphics', 'render'], ids
 
 
 def test_generate_refuses_unknown_text_style_with_valid_names(tmp_path):
@@ -78,53 +77,5 @@ def test_styles_table_shape():
         assert callable(st.layout) and callable(st.tween_js) and st.css
         assert st.tween_js(), f'{name}: tween_js must emit the loop'
 
-
-@pytest.mark.asyncio
-async def test_text_style_screen_lists_styles_and_saves(tmp_path):
-    from motion_pipeline.tui.textstyle_screen import TextStyleScreen
-    pd = tmp_path / 'p'
-    pd.mkdir()
-    project_mod.save(str(pd), project_mod.default_project('p'))
-    app = MenuApp()
-    app.project_dir = str(pd)
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        scr = TextStyleScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        lv = scr.query_one('#styles')
-        assert on_screen(app, lv), 'style list must be visible at 80x24'
-        assert len(lv.children) == len(text_styles.STYLES)
-        labels = [str(c.children[0].render()) for c in lv.children]
-        assert all(st.label in labels[i] for i, st in enumerate(text_styles.STYLES.values())), labels
-        # pick 'typewriter' (2nd-to-last row) and save through the action handler the menu calls
-        target = 'typewriter'
-        scr._selected = target
-        scr.on_action('save')
-        await pilot.pause()
-        saved = json.loads(open(os.path.join(pd, 'project.json')).read())
-        assert saved['text_style'] == target, saved
-        assert 'typewriter' in str(scr.query_one('#status', ).render() if scr.query('#status') else '')
-
-
-@pytest.mark.asyncio
-async def test_style_menu_is_data_driven(tmp_path, monkeypatch):
-    """Adding a table row in STYLES appears in the menu with no screen change (plan Task 4)."""
-    from motion_pipeline.tui.textstyle_screen import TextStyleScreen
-    extra = text_styles.TextStyle(label='Zigzag (test row)', granularity='word', css='',
-                                 layout=lambda *a: [], tween_js=lambda: '')
-    monkeypatch.setitem(text_styles.STYLES, 'zigzag', extra)
-    pd = tmp_path / 'p'
-    pd.mkdir()
-    project_mod.save(str(pd), project_mod.default_project('p'))
-    app = MenuApp()
-    app.project_dir = str(pd)
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        scr = TextStyleScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        lv = scr.query_one('#styles')
-        assert len(lv.children) == len(text_styles.STYLES)
-        labels = [str(c.children[0].render()) for c in lv.children]
-        assert any('Zigzag (test row)' in x for x in labels), labels
+# the screen-level assertions moved to tests/test_design_screen.py (the wizard's page 1 is the
+# data-driven style list now); model-level tests above stay here.

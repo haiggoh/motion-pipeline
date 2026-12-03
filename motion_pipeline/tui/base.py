@@ -137,6 +137,7 @@ Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
 /* feedback lines (Task 4): one empty row above the text, dimmed; errors red */
 .feedback { margin: 1 0 0 0; color: ansi_bright_black; }
 .feedback-error { margin: 0; color: ansi_red; }  /* the one empty row goes before the block (D8) */
+#counter.-over { color: ansi_red; }  /* part 2: over-limit word counter goes error-red, still saves */
 #image { height: auto; }
 .joblog { height: 1fr; min-height: 3; color: ansi_bright_black; }
 .role-row { height: 3; }

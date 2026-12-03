@@ -17,7 +17,7 @@ from motion_pipeline.tui.graphics_screen import GraphicsScreen
 
 def test_step_list_has_graphics_before_render():
     ids = [k for k, _ in STEPS]
-    assert ids == ['project', 'colours', 'fonts', 'zones', 'bgtest', 'inputs', 'textstyle',
+    assert ids == ['project', 'colours', 'fonts', 'zones', 'bgtest', 'inputs', 'design',
                    'graphics', 'render']
 
 

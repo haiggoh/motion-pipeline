@@ -25,7 +25,7 @@ STEPS = [
     ('zones', 'Keep-out zones'),
     ('bgtest', 'Background test'),
     ('inputs', 'Transcript + voiceover'),
-    ('textstyle', 'Text animation'),        # 0.8.0 Task 4 / Q1 — L0 base text style
+    ('design', 'Design decisions'),         # part 2 Part B: the nine-question wizard (was 'Text animation')
     ('graphics', 'Add motion graphics'),   # Task 23 / M5 — gated on fresh saved timings
     ('render', 'Render'),
 ]
@@ -1084,7 +1084,7 @@ class MenuApp(MenuAppBase):
             'zones': lambda: __import__('motion_pipeline.tui.zones_screen', fromlist=['ZonesScreen']).ZonesScreen(),
             'bgtest': lambda: __import__('motion_pipeline.tui.app', fromlist=['BgTestScreen']).BgTestScreen(),
             'inputs': lambda: __import__('motion_pipeline.tui.app', fromlist=['InputsScreen']).InputsScreen(),
-            'textstyle': lambda: __import__('motion_pipeline.tui.textstyle_screen', fromlist=['TextStyleScreen']).TextStyleScreen(),
+            'design': lambda: __import__('motion_pipeline.tui.design_screen', fromlist=['DesignScreen']).DesignScreen(),
             'graphics': lambda: __import__('motion_pipeline.tui.graphics_screen', fromlist=['GraphicsScreen']).GraphicsScreen(),
             'render': lambda: __import__('motion_pipeline.tui.app', fromlist=['RenderScreen']).RenderScreen(),
         }
