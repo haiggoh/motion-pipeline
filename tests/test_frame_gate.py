@@ -157,3 +157,53 @@ def test_word_inside_the_frame_but_in_the_margin_fails(tmp_path):
     _env_or_fail()
     r = _run(_site(tmp_path, [(1760, 300, 60, 'edge')]))
     assert r.returncode == 1 and 'word "edge"' in r.stdout, (r.stdout, r.stderr)
+
+
+def test_card_text_past_the_margin_fails(tmp_path):
+    """Final review: section cards (.card, flex-centred over the whole frame) were never measured."""
+    _env_or_fail()
+    site = _site(tmp_path, [])
+    html = (site / 'index.html').read_text().replace(
+        '<body>', '<body><div class="card" style="position:absolute;inset:0;display:flex;'
+        'align-items:center;justify-content:center;font-size:240px;opacity:0">Zusammenfassung</div>')
+    (site / 'index.html').write_text(html)
+    r = _run(site)
+    assert r.returncode == 1 and 'card "Zusammenfassung"' in r.stdout, (r.stdout, r.stderr)
+
+
+def _stage_portrait(tmp_path, style_name, text, chapter):
+    import json
+
+    from projfix import make_project
+
+    from motion_pipeline import align, generate, project, transcript
+    pd = make_project(str(tmp_path / 'proj'))
+    p = project.load(pd)
+    p.update(text_style=style_name, aspect='9:16', resolution=[1080, 1920])
+    project.save(pd, p)
+    tr = transcript.parse(f'# {chapter}\n{text}\n')
+    json.dump(tr, open(os.path.join(pd, 'transcript_model.json'), 'w'))
+    align.save_timing(os.path.join(pd, 'timing.json'), align.estimate_timings(tr, wpm=140))
+    generate.generate(pd)
+    out = tmp_path / 'out'
+    env = dict(os.environ, MP_PYTHON=os.path.join(ROOT, '.venv', 'bin', 'python'),
+               PATH=os.path.join(MODULES, '.bin') + os.pathsep + os.environ['PATH'])
+    r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
+                        '--variant', 'default', '--mode', 'full', '--out', str(out), '--stage-only'],
+                       capture_output=True, text=True, env=env, timeout=300)
+    assert r.returncode == 0, r.stderr[-800:]
+    return sorted(out.glob('work_*/site'))
+
+
+@pytest.mark.parametrize('style_name', ['slide-up', 'one-word-center'])
+def test_portrait_long_words_and_long_chapter_name_pass_the_real_gate(tmp_path, style_name):
+    """Delivery level at 9:16: a 40-char compound AND a long chapter name ('Zusammenfassung'
+    was 2416 px wide in a 1080 px frame as a card) — every word and card inside the safe area."""
+    chrome = _env_or_fail()
+    sites = _stage_portrait(tmp_path, style_name, 'Die Bundesausbildungsförderungsgesetznovelle '
+                            'betrifft uns alle. Wir lesen sie gemeinsam.', 'Zusammenfassung')
+    assert sites
+    for site in sites:
+        r = subprocess.run(['node', GATE, '--site', str(site), '--width', '1080', '--height', '1920',
+                            '--chrome', chrome, '--modules', MODULES], capture_output=True, text=True)
+        assert r.returncode == 0, (style_name, site.parent.name, r.stdout[-1200:], r.stderr[-400:])

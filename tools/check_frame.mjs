@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // check_frame.mjs — measured frame gate (motion-pipeline 0.8.16): load a staged scene in the
-// pinned chrome-headless-shell, measure every word span AT REST (the style's hidden transform /
-// opacity neutralised) and fail when one leaves the safe area (--margin of W/H off each edge).
+// pinned chrome-headless-shell, measure every word span and section-card text AT REST (the style's
+// hidden transform / opacity neutralised) and fail when one leaves the safe area (--margin of W/H).
 //
 // usage: check_frame.mjs --site DIR --width W --height H [--margin 0.05] [--bleed]
 //                        [--chrome PATH] [--modules NODE_MODULES_DIR] [--name SCENE] [--help]
@@ -11,7 +11,7 @@
 //   --bleed    the style deliberately lets words leave the safe area: report OK, check nothing
 //   --name     scene name for messages (default: the site's parent dir without "work_")
 // exit: 0 inside ("frame gate: OK"), 1 offenders on stdout as
-//       'frame: <scene> word "<text>" box x,y,w,h outside safe x,y,w,h by <px>px',
+//       'frame: <scene> word|card "<text>" box x,y,w,h outside safe x,y,w,h by <px>px',
 //       2 bad args (usage on stderr), 3 setup (no chrome / no puppeteer-core / page error).
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
@@ -80,11 +80,19 @@ try {
   await page.goto(pathToFileURL(path.resolve(index)).href, { waitUntil: 'load', timeout: 60000 });
   await page.evaluate(() => document.fonts.ready);
   // at rest: whatever the style's hidden initial state, measure the word as it is SHOWN
-  await page.addStyleTag({ content: '.line, .line span { transform: none !important; opacity: 1 !important; }' });
-  const boxes = await page.evaluate(() => [...document.querySelectorAll('.line span')].map(el => {
-    const r = el.getBoundingClientRect();
-    return { text: el.textContent, x: r.left, y: r.top, w: r.width, h: r.height };
-  }));
+  await page.addStyleTag({ content: '.line, .line span, .card { transform: none !important; opacity: 1 !important; }' });
+  const boxes = await page.evaluate(() => [
+    ...[...document.querySelectorAll('.line span')].map(el => {
+      const r = el.getBoundingClientRect();
+      return { kind: 'word', text: el.textContent, x: r.left, y: r.top, w: r.width, h: r.height };
+    }),
+    // section cards fill the frame (inset:0): measure their TEXT, not the element (0.8.16 review)
+    ...[...document.querySelectorAll('.card')].map(el => {
+      const rg = document.createRange(); rg.selectNodeContents(el);
+      const r = rg.getBoundingClientRect();
+      return { kind: 'card', text: el.textContent.trim(), x: r.left, y: r.top, w: r.width, h: r.height };
+    }),
+  ]);
   const bad = [];
   for (const b of boxes) {
     if (b.w <= 0 || b.h <= 0) continue;
@@ -93,7 +101,7 @@ try {
   }
   if (bad.length) {
     for (const b of bad.slice(0, 20)) {
-      console.log(`frame: ${scene} word "${b.text}" box ${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)} `
+      console.log(`frame: ${scene} ${b.kind} "${b.text}" box ${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)} `
         + `outside safe ${sx},${sy},${sw},${sh} by ${Math.ceil(b.over)}px`);
     }
     if (bad.length > 20) console.log(`frame: ${scene} … ${bad.length - 20} more word(s) outside the safe area`);

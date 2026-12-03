@@ -112,12 +112,13 @@ def project_roles(project_path, pj):
     return font_gate(project_path, pj)
 
 
-def text_measurer(roles):
-    """text -> width in em, the max over the body and emphasis faces generate embeds (a word
-    may be emphasised); None when no face can be opened, so callers keep the 0.52 estimate."""
+def text_measurer(roles, faces_for=('body', 'emphasis')):
+    """text -> width in em, the max over the faces generate embeds for `faces_for` (body text
+    may be emphasised; cards use the headline face); None when no face can be opened, so
+    callers keep the 0.52 estimate."""
     from PIL import ImageFont
     faces = []
-    for role in ('body', 'emphasis'):
+    for role in faces_for:
         r = roles.get(role)
         try:
             faces.append(ImageFont.truetype(r['file'], 100, index=r.get('index', 0)))
@@ -234,14 +235,29 @@ def text_block(style, lines, W, H, font_px, line_h, zones):
         x, bw, bh = _block_box(fl, W, font_px, line_h, m)
         return x, y, bw, bh
     sx, sy, sw, sh = safe_rect(W, H)
-    if _block_box(fl, W, font_px, line_h, m)[1] > sw and not style.bleed:
-        return None
+    # one word at a time: each word gets its own font size (word_font_px), so the slot only has
+    # to fit its HEIGHT — a long word shrinks itself, never the chapter (final review, 0.8.16)
     for y in (sy + (sh - line_h) // 2, int(H * 0.55), int(H * 0.30), int(H * 0.70),
               int(H * 0.15), sy, sy + sh - line_h):
         if sy <= y <= sy + sh - line_h and \
                 not any(_rects_intersect((sx, y, sw, line_h), z['rect']) for z in zones):
             return sx, y, sw, line_h
     return None
+
+
+def word_font_px(ln, font_px, slot_w, measure=None):
+    """A one-at-a-time word's own font size: the base size, shrunk only if THIS word is wider
+    than the slot."""
+    return min(font_px, int(font_px * slot_w / max(1.0, _line_w(ln, font_px, measure))))
+
+
+def card_font_px(name, W, H, measure=None):
+    """The section card's font size: H/8, shrunk so the name's measured width fits the safe
+    width (it overflowed at 9:16 — 'Zusammenfassung' was 2416 px in a 1080 px frame)."""
+    base = int(H / 8)
+    if not measure or not name:
+        return base
+    return min(base, int(safe_rect(W, H)[2] / max(measure(name), 1e-6)))
 
 
 def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
@@ -282,6 +298,7 @@ def generate(project_path, variant='default', max_seconds=None):
     # 0.8.16: plan with the REAL widths of the faces this page embeds (paginate, text_block)
     import dataclasses
     style = dataclasses.replace(style, measure=text_measurer(roles))
+    card_measure = text_measurer(roles, ('headline',))   # section cards are set in the headline face
     font_px = int(H / 12 * ASPECT_FONT_SCALE.get(aspect, 1.0))
     from .project import active_zones
     zones = active_zones(pj)
@@ -444,8 +461,9 @@ def generate(project_path, variant='default', max_seconds=None):
                 pos = f'left:{x}px;top:{y}px;width:{block_w}px;text-align:center;'
             else:
                 pos = f'left:{x}px;top:{y + li * lh}px;'
+            fs = word_font_px(ln, f_px, block_w, style.measure) if style.one_at_a_time else f_px
             line_html.append(f'<div class="line" data-line="{li}" style="{pos}'
-                             f'font-size:{f_px}px">{sep.join(spans)}</div>')
+                             f'font-size:{fs}px">{sep.join(spans)}</div>')
         card_id = f'card-{slug}'  # ids only from slugs (Task 12) — never the raw section name
         element_ids[sec_name] = card_id
         if sp['paginated']:
@@ -520,7 +538,7 @@ overflow:hidden;height:{lh}px}}
 {ai_css}{style_css}
 .line span.emph{{font-family:'mp-emphasis';font-weight:{roles['emphasis']['weight']};color:{palette['accent']}}}
 .card{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-font-family:'mp-headline';font-size:{int(H / 8)}px;font-weight:{roles['headline']['weight']};color:{palette['text']};
+font-family:'mp-headline';font-size:{card_font_px(sec_name, W, H, card_measure)}px;font-weight:{roles['headline']['weight']};color:{palette['text']};
 background:{palette['background_dark']};opacity:0}}
 </style></head><body>
 <div id="root" data-composition-id="{slug}" data-width="{W}" data-height="{H}" data-fps="{pj['fps']}" data-duration="{duration:.3f}">

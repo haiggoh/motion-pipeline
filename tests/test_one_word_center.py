@@ -75,3 +75,31 @@ def test_fit_uses_the_widest_word_not_a_column():
     lines = style.layout(words, 30, 90)
     assert len(generate.fit_lines(style, lines)) == 1
     assert generate.fit_lines(text_styles.STYLES['slide-up'], lines) == lines
+
+
+def _portrait_owc(tmp_path, text, chapter='Kapitel'):
+    from projfix import make_project
+
+    from motion_pipeline import align, project, transcript
+    pd = make_project(str(tmp_path / 'p'))
+    p = project.load(pd)
+    p.update(text_style='one-word-center', aspect='9:16', resolution=[1080, 1920])
+    project.save(pd, p)
+    tr = transcript.parse(f'# {chapter}\n{text}\n')
+    json.dump(tr, open(os.path.join(pd, 'transcript_model.json'), 'w'))
+    align.save_timing(os.path.join(pd, 'timing.json'), align.estimate_timings(tr, wpm=140))
+    return pd
+
+
+def test_a_long_word_at_9_16_builds_and_only_that_word_shrinks(tmp_path):
+    """Final review (Fable): at 9:16 a 40-char compound made generate refuse the chapter
+    ('does not fit one frame') — a regression — and any long word shrank EVERY word of the
+    chapter via the shared fit loop. Each word now gets its own font size."""
+    pd = _portrait_owc(tmp_path, 'Das Bundesausbildungsförderungsgesetznovelle betrifft uns')
+    generate.generate(pd)
+    html = open(os.path.join(pd, 'src', 'scene_00_kapitel.html')).read()
+    sizes = {re.sub(r'<[^>]+>', '', m.group(2)).strip(): int(m.group(1)) for m in
+             re.finditer(r'<div class="line"[^>]*font-size:(\d+)px">(.*?)</div>', html)}
+    base = sizes['Das']
+    assert sizes['betrifft'] == base and sizes['uns'] == base, sizes          # chapter not shrunk
+    assert sizes['Bundesausbildungsförderungsgesetznovelle'] < base, sizes     # only the long word
