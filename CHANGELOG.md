@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.8.15] — 2026-12-03 — existing projects upgrade themselves: lyric timing, [tags] as sections, anchors kept
+
+Everything found in a real project is fixed in the app, so existing and future projects get it
+without manual edits.
+
+- **Existing projects pick up timing improvements on their own.** `timing.json` is the one
+  generated file a project keeps between renders, and it was only redone when the transcript,
+  voice-over or settings changed — not when the aligner improved. So 0.8.14's better lyric
+  timing never reached a project aligned before it. Timing now records which aligner version
+  made it; an older one re-aligns once on the next render and the log says why. A built-in
+  check makes this permanent: changing the alignment code without bumping its version fails
+  the test suite.
+- **`[Chorus]`-style lyric tags are structure, not words.** A whole-line tag (`[Intro]`,
+  `[Verse 1]`, `[Chorus]` …) starts a section like a `# Heading`: it is no longer shown as
+  lyric text, no longer timed, no longer sent to whisper. Repeats are numbered (Chorus,
+  Chorus 2, …); the transcript file is never rewritten.
+- **AI graphics keep working across that change.** Word ids stay exactly as before (a tag
+  line still uses the ids its tokens had), graphics anchored to the old single `default`
+  section still cover every scene, and an anchor on a former tag means the start of that
+  tag's section. The project's `ai_graphics/` files are never edited.
+- **No more zero-length words** — also not when whisper itself reports a word with no duration.
+- **Banding check:** a particle or other small object crossing the measured strip is ignored
+  (real banding still fails), and a scene that contains an AI graphic is skipped with the
+  graphic named — the check said it skipped AI graphics but only ever skipped keep-out zones.
+  Scenes without AI graphics are fully checked.
+- **Old scene pages are cleaned up.** Every layout change left its scene pages behind in
+  `src/` (a real project: 130 pages for 58 scenes); a render now removes pages it didn't write.
+- A test project exactly as 0.8.14 left it must open, re-align and render with no manual
+  edits — this is part of the test suite now.
+
 ## [0.8.14] — 2026-12-02 — full renders finish, real progress, no banding, better lyric timing
 
 - **Full renders no longer fail on scenes with sound effects.** The SFX inputs were numbered
