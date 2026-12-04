@@ -46,8 +46,16 @@ async def test_counter_updates_live(tmp_path):
         await pilot.pause()
         assert isinstance(app.screen, DesignScreen)
         scr.goto_page('chapters')                      # the page with the Something-else TextArea
-        await pilot.pause()
-        ta = scr.query_one('#other')
+        await _wait_page(scr, pilot, 'chapters')
+        from textual.css.query import NoMatches
+        for _ in range(100):
+            await pilot.pause(0.05)
+            try:
+                ta = scr.query_one('#other'); break
+            except NoMatches:
+                continue
+        else:
+            raise AssertionError('#other never mounted')
         ta.text = 'a b c'
         ta.post_message(type(ta).Changed(ta))   # the real TextArea.Changed path
         await pilot.pause()
@@ -63,7 +71,14 @@ async def test_over_limit_is_red_and_still_saves(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('chapters')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'chapters')
+        from textual.css.query import NoMatches
+        for _ in range(100):
+            await pilot.pause(0.05)
+            try:
+                scr.query_one('#other'); break
+            except NoMatches:
+                continue
         text = ' '.join(['w'] * 201)
         scr.on_other_changed(text)
         await pilot.pause()

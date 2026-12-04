@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.19] — 2026-12-04 — the in-app "Design decisions" wizard replaces "Text animation"
+
+- **Nine design questions in the app**, replacing the single Text-animation step: text animation
+  (the style list, data-driven), text mode, graphics style, density, chapters, colour, SFX,
+  SFX loudness, skills memory. Answers save to a menu-owned `decisions` key in `project.json`
+  (answered questions only — skipping removes the key); the first page's preset also sets
+  `text_style`. Over-limit "something else" text shows a red counter but still saves.
+- **Validation at the boundary:** unknown question/choice, `null` (null is not a skip), empty
+  "other" text, and malformed chapter picks are refused with `decisions.<id>` errors; a project
+  from before this feature loads unchanged.
+- The chapters page needs fresh saved timings and offers per-section checkboxes plus a
+  free-text alternative (the two are mutually exclusive, and the page says so).
+- Pre-ship review fixes: chapter picks save the section name (a real checkbox click), Back and
+  page jumps keep the current selection, and re-opening the wizard prefills from the project.
+
 ## [0.8.18] — 2026-12-04 — the real-render tests run for real
 
 No change to the app itself: this release makes its test suite check what it claims to check.
