@@ -16,6 +16,8 @@ No change to the app itself: this release makes its test suite check what it cla
   the largest difference. A style that really renders like "slide up" still fails, and two quick
   tests pin that behaviour.
 - The release check takes about 12 minutes instead of 3–4, because it now renders for real.
+- **hyperframes 0.10.15** (was 0.10.10), the newest release — and for the first time a pin bump
+  is checked by these real renders instead of passing on skipped tests.
 
 ## [0.8.17] — 2026-12-03 — older projects upgrade themselves when opened
 
