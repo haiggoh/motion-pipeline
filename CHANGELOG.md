@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.18] — 2026-12-04 — the real-render tests run for real
+
+No change to the app itself: this release makes its test suite check what it claims to check.
+
+- **Ten real-render tests had never run in a release check.** They looked for the render
+  toolchain on the system PATH, but the app keeps its own copy in its cache, so they skipped every
+  time and read as passed — at least since 0.8.6. They now find the toolchain the way the app
+  does and get exactly the environment a real render gets. They run in every release check now.
+- **A skipped real-render test now fails the check.** When the toolchain is present, any of these
+  tests skipping stops the release instead of passing silently.
+- **The text-style check measured the wrong moment.** Once unhidden, one style ("words appear")
+  looked identical to "slide up". It isn't: styles differ only while a word is animating, and the
+  check looked at one frame that fell between two words. It now compares every 5th frame and takes
+  the largest difference. A style that really renders like "slide up" still fails, and two quick
+  tests pin that behaviour.
+- The release check takes about 12 minutes instead of 3–4, because it now renders for real.
+- **hyperframes 0.10.15** (was 0.10.10), the newest release — and for the first time a pin bump
+  is checked by these real renders instead of passing on skipped tests.
+
 ## [0.8.17] — 2026-12-03 — older projects upgrade themselves when opened
 
 - **Older projects bring themselves up to date.** When a project made with an earlier version
