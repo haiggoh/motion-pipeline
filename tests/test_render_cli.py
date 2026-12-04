@@ -102,10 +102,10 @@ def test_test_render_first_section_only_and_real_project_untouched(tmp_path, cap
 @pytest.mark.slow
 def test_test_render_real_produces_a_master(tmp_path):
     """A4(d): a real test render (toolchain present) writes scene_*.mov — 0.8.13 Task 2b: under
-    scratch/test-render/, never into renders/. Skips when hyperframes is absent."""
-    import shutil
-    if not (shutil.which('hyperframes') or os.environ.get('MP_HYPERFRAMES')):
-        pytest.skip('hyperframes render toolchain not installed')
+    scratch/test-render/, never into renders/. Skips only when the app's own resolver finds no
+    toolchain (render_cli.render resolves it in-process; no PATH needed)."""
+    from render_env import render_env_or_skip
+    render_env_or_skip()
     d = make_project(tmp_path / 'p')
     for f in ('transcript.txt', 'transcript_model.json', 'timing.json'):
         p = os.path.join(d, f)

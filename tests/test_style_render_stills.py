@@ -1,33 +1,37 @@
 """Task 7b F1 (0.8.0 plan): per-style render stills — one scratch project per text style,
 render frames 0-59 in test mode, extract frame 0 / 15 / 50, assert the master exists, the
 landed frame differs from frame 0 (text actually appeared), non-default styles differ from
-slide-up's landed frame, and the zone gate (exit 6) did not fire. Self-skips without
-hyperframes on PATH (the normal gate env); run with `source tools/env.sh` sourced.
+slide-up's landed frame, and the zone gate (exit 6) did not fire. The toolchain is found the
+way the app finds it (tests/render_env.py) — it used to need hyperframes on PATH, so it
+skipped on every gate.
 
 Discriminant: a style whose tween_js is stubbed to empty leaves the words at their hidden
 initial CSS -> the landed frame EQUALS frame 0 -> this test goes RED.
 """
 import os
-import shutil
 import subprocess
 
 import pytest
 from projfix import ROOT, make_project
+from render_env import render_env_or_skip
 
 from motion_pipeline import generate, text_styles
 from motion_pipeline import project as project_mod
 
-pytestmark = [pytest.mark.slow,
-              pytest.mark.skipif(shutil.which('hyperframes') is None,
-                                 reason='hyperframes not on PATH (source tools/env.sh)')]
+pytestmark = pytest.mark.slow
 
 FRAMES = (0, 120, 230)   # t=0 (words hidden), mid-scene, last frame of the 3.85 s scene
 # NOTE: --frames 0-59 (the plan's test cap) shows only the card — gsap appends the word
 # tweens after the card tweens, so words land later than 1 s. 0-230 at 60 fps covers the
 # word landings, which is where the styles actually diverge.
+# Style discrimination samples EVERY 5th frame (2026-12-04): styles differ only while a word is
+# mid-tween (0.25-0.35 s per word), so ONE probe frame can fall between words — f120 (2.0 s) did,
+# and words-appear read as "equals slide-up" (0.14) although it peaks at 4.3 elsewhere.
+SWEEP = range(0, 231, 5)
 
 
 def _render_style(base, name):
+    env = render_env_or_skip()
     pd = make_project(str(base / name / 'proj'))
     p = project_mod.load(pd)
     p['text_style'] = name
@@ -37,7 +41,7 @@ def _render_style(base, name):
     r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
                         '--project', pd, '--variant', 'default', '--mode', 'test',
                         '--frames', '0-230', '--out', out],
-                       capture_output=True, text=True, timeout=900)
+                       capture_output=True, text=True, timeout=900, env=env)
     assert r.returncode == 0 and r.returncode != 6, (r.returncode, r.stderr[-600:])
     masters = [f for f in os.listdir(out) if f.endswith('.mov')]
     assert masters, f'no master in {out}'
@@ -50,13 +54,23 @@ def _frame(master, n, dst):
     return dst
 
 
+def _sweep(master, dst_dir):
+    """Every 5th frame in ONE decode: {n: png} for n in SWEEP."""
+    os.makedirs(dst_dir, exist_ok=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-i', master, '-vf', "select='not(mod(n\\,5))'",
+                    '-fps_mode', 'vfr', '-y', os.path.join(dst_dir, 's%03d.png')], check=True)  # ffmpeg 9 dropped -vsync
+    got = {n: os.path.join(dst_dir, f's{i + 1:03d}.png') for i, n in enumerate(SWEEP)}
+    assert all(os.path.isfile(p) for p in got.values()), f'sweep short in {dst_dir}'
+    return got
+
+
 @pytest.fixture(scope='module')
 def stills(tmp_path_factory):
     base = tmp_path_factory.mktemp('stills')
     out = {}
     for name in sorted(text_styles.STYLES):
         _pd, master = _render_style(base, name)
-        out[name] = {n: _frame(master, n, str(base / name / f'f{n}.png')) for n in FRAMES}
+        out[name] = _sweep(master, str(base / name / 'sweep'))   # FRAMES ⊂ SWEEP
     return out
 
 
@@ -73,10 +87,13 @@ def test_style_render_still(stills, name):
     assert (f0 ^ f230).mean() > 0.5, f'{name}: landed frame == frame 0 — text never appeared (tween_js empty?)'
     assert (f0 ^ f120).mean() > 0.5 or (f120 ^ f230).mean() > 0.5, f'{name}: no visible motion'
     if name != text_styles.DEFAULT:
-        # 0.8.5 L0: tweens are positional now, so every style CONVERGES at the landed frame —
-        # style discrimination must be measured mid-animation (f120), not at f230
-        ref = a(stills[text_styles.DEFAULT][120])
-        assert (f120 ^ ref).mean() > 1.0, f'{name}: mid frame equals slide-up — style not rendered'
+        # the LARGEST difference from slide-up over the sweep: a real style differs while its
+        # words are mid-tween; a style rendered as slide-up stays ~0 on every frame
+        ref = stills[text_styles.DEFAULT]
+        diffs = {n: float((a(s[n]) ^ a(ref[n])).mean()) for n in SWEEP}
+        top = max(diffs, key=lambda n: diffs[n])
+        assert diffs[top] > 1.0, (f'{name}: equals slide-up on every sampled frame — style not '
+                                  f'rendered (max {diffs[top]:.3f} at frame {top})')
 
 
 def test_short_test_render_shows_words(tmp_path):
@@ -87,13 +104,14 @@ def test_short_test_render_shows_words(tmp_path):
     import numpy as np
     from PIL import Image
 
+    env = render_env_or_skip()
     pd = make_project(str(tmp_path / 'proj'))
     generate.generate(pd)
     out = os.path.join(pd, 'renders', 'short')
     r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
                         '--project', pd, '--variant', 'default', '--mode', 'test',
                         '--frames', '0-59', '--out', out],
-                       capture_output=True, text=True, timeout=900)
+                       capture_output=True, text=True, timeout=900, env=env)
     assert r.returncode == 0, (r.returncode, r.stderr[-600:])
     master = os.path.join(out, next(f for f in os.listdir(out) if f.endswith('.mov')))
     f0 = _frame(master, 0, str(tmp_path / 'f0.png'))

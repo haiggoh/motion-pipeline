@@ -1,12 +1,12 @@
 """Task 11 SLOW tests (plan 2026-11-16): real renders proving the embedded face is used and
 the font gate exits 5 on a missing face. Need the render toolchain — run only in the full
-suite incl. slow (hyperframes on PATH); skipped otherwise."""
+suite incl. slow; the toolchain is found the way the app finds it (tests/render_env.py)."""
 import json
 import os
-import shutil
 import subprocess
 
 import pytest
+from render_env import render_env_or_skip
 from test_generate import DARK, make_project
 
 from motion_pipeline import generate, project
@@ -14,16 +14,14 @@ from motion_pipeline.scheme import save_scheme
 
 pytestmark = pytest.mark.slow
 
-HF = shutil.which('hyperframes')
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(HF is None, reason='hyperframes not installed (run motion-pipeline --setup-render)')]
-
 
 def _render(d, variant='default'):
+    env = render_env_or_skip()
     generate.generate(d, variant)
     r = subprocess.run(['bash', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                               'tools', 'render_scene.sh'),
                         '--project', d, '--variant', variant, '--mode', 'test'],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=env)
     return r
 
 

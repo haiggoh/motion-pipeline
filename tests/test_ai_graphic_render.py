@@ -4,11 +4,11 @@ frame at/after wN vs before it (frame pixels compared via ffmpeg crop+luma, not 
 import glob
 import json
 import os
-import shutil
 import subprocess
 
 import pytest
 from projfix import ROOT, make_project
+from render_env import render_env_or_skip
 
 from motion_pipeline import generate
 
@@ -34,8 +34,7 @@ def _mean_luma(source, rect):
 
 
 def test_ai_graphic_renders_at_its_word(tmp_path):
-    if not (shutil.which('hyperframes') or os.environ.get('MP_HYPERFRAMES')):
-        pytest.skip('hyperframes render toolchain not installed')
+    env = render_env_or_skip()
     pd = make_project(tmp_path / 'p')
     p = json.load(open(os.path.join(pd, 'project.json')))
     p['zones'] = [{'section': 'Welcome', 'rect': ZONE0}]
@@ -59,7 +58,7 @@ def test_ai_graphic_renders_at_its_word(tmp_path):
     out = tmp_path / 'out'
     r = subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
                         '--variant', 'default', '--mode', 'test', '--out', str(out)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr[-2000:]
     # masters are .mov and work/frames is deleted on success — extract the two stills from
     # the master at the word's scene-relative time instead of globbing post-cleanup frames
