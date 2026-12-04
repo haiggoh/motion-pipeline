@@ -12,7 +12,7 @@ from render_env import render_env_or_skip
 
 from motion_pipeline import generate
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.real_render]
 
 ZONE0 = [760, 440, 400, 200]  # x, y, w, h — inside the 1920x1080 frame, away from centred text
 

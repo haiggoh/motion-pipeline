@@ -100,6 +100,7 @@ def test_test_render_first_section_only_and_real_project_untouched(tmp_path, cap
 
 
 @pytest.mark.slow
+@pytest.mark.real_render
 def test_test_render_real_produces_a_master(tmp_path):
     """A4(d): a real test render (toolchain present) writes scene_*.mov — 0.8.13 Task 2b: under
     scratch/test-render/, never into renders/. Skips only when the app's own resolver finds no

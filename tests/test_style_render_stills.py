@@ -18,7 +18,7 @@ from render_env import render_env_or_skip
 from motion_pipeline import generate, text_styles
 from motion_pipeline import project as project_mod
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.real_render]
 
 FRAMES = (0, 120, 230)   # t=0 (words hidden), mid-scene, last frame of the 3.85 s scene
 # NOTE: --frames 0-59 (the plan's test cap) shows only the card — gsap appends the word
@@ -28,6 +28,16 @@ FRAMES = (0, 120, 230)   # t=0 (words hidden), mid-scene, last frame of the 3.85
 # mid-tween (0.25-0.35 s per word), so ONE probe frame can fall between words — f120 (2.0 s) did,
 # and words-appear read as "equals slide-up" (0.14) although it peaks at 4.3 elsewhere.
 SWEEP = range(0, 231, 5)
+STYLE_DIFF_MIN = 1.0   # measured 2026-12-04: a style forced to render as slide-up maxes at 0.513
+                       # (render noise); a real style peaks at 1.2-4.3. tests/test_style_diff_checker.py
+                       # pins both sides.
+
+
+def max_style_diff(frames, ref, load):
+    """-> (frame, diff): the LARGEST mean xor between two styles' frames over SWEEP."""
+    diffs = {n: float((load(frames[n]) ^ load(ref[n])).mean()) for n in SWEEP}
+    top = max(diffs, key=lambda n: diffs[n])
+    return top, diffs[top]
 
 
 def _render_style(base, name):
@@ -89,11 +99,9 @@ def test_style_render_still(stills, name):
     if name != text_styles.DEFAULT:
         # the LARGEST difference from slide-up over the sweep: a real style differs while its
         # words are mid-tween; a style rendered as slide-up stays ~0 on every frame
-        ref = stills[text_styles.DEFAULT]
-        diffs = {n: float((a(s[n]) ^ a(ref[n])).mean()) for n in SWEEP}
-        top = max(diffs, key=lambda n: diffs[n])
-        assert diffs[top] > 1.0, (f'{name}: equals slide-up on every sampled frame — style not '
-                                  f'rendered (max {diffs[top]:.3f} at frame {top})')
+        top, diff = max_style_diff(s, stills[text_styles.DEFAULT], a)
+        assert diff > STYLE_DIFF_MIN, (f'{name}: equals slide-up on every sampled frame — style '
+                                       f'not rendered (max {diff:.3f} at frame {top})')
 
 
 def test_short_test_render_shows_words(tmp_path):

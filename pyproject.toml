@@ -31,6 +31,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
     "slow: real render / venv install (minutes); the full gate runs them, the inner loop uses -m 'not slow'",
     "flaky: load-sensitive TUI/PTY/venv tests — run in their own low-parallelism shard (.rtc/pre-flight.sh), never in the parallel gate",
+    "real_render: needs the real render toolchain (tests/render_env.py); the session FAILS if one skips while render_cli.preflight() finds it",
 ]
 
 [tool.ruff.lint.per-file-ignores]

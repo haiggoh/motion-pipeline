@@ -12,7 +12,7 @@ from test_generate import DARK, make_project
 from motion_pipeline import generate, project
 from motion_pipeline.scheme import save_scheme
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.real_render]
 
 
 def _render(d, variant='default'):

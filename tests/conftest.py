@@ -70,3 +70,27 @@ def _no_free_agents_prefetch(monkeypatch):
     from motion_pipeline import free_agents
     monkeypatch.setattr(free_agents, '_pending', None)
     monkeypatch.setattr(free_agents, 'prefetch', lambda: None)
+
+
+# ---- 0.8.18: a real-render test must never skip again while the toolchain is present ----
+# Ten real-render tests skipped on every gate since <= 0.8.6 (they looked for hyperframes on
+# PATH) and read green. Each now carries @pytest.mark.real_render; a skipped one fails the WHOLE
+# session when render_cli.preflight() finds the toolchain. Reports reach the xdist controller.
+_REAL_RENDER_SKIPS = []
+
+
+def pytest_runtest_logreport(report):
+    if report.skipped and 'real_render' in report.keywords:
+        _REAL_RENDER_SKIPS.append(report.nodeid)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if not _REAL_RENDER_SKIPS or hasattr(session.config, 'workerinput'):
+        return                      # workers report; the controller (or a plain run) decides
+    from render_env import toolchain_present
+    if toolchain_present():
+        print(f'\nreal_render guard: {len(_REAL_RENDER_SKIPS)} real-render test(s) SKIPPED although '
+              'render_cli.preflight() finds the toolchain — a skip must not hide them:')
+        for n in _REAL_RENDER_SKIPS:
+            print(f'  {n}')
+        session.exitstatus = 1
