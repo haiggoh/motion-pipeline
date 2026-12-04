@@ -56,8 +56,12 @@ class DesignScreen(SubmenuScreen):
         if p:
             for k, v in p.get('decisions', {}).items():
                 self._answers[k] = v
+            # an older project's text_style is the page-1 answer when no decision was saved yet
+            if 'text_animation' not in self._answers and p.get('text_style'):
+                self._answers['text_animation'] = p['text_style']
 
     def goto_page(self, qid):
+        self._collect_page()          # navigation keeps the current page's selection too
         self._page = [q.id for q in self._qs()].index(qid)
         import asyncio
         self._render_task = asyncio.get_running_loop().create_task(self.render_page())
@@ -132,14 +136,20 @@ class DesignScreen(SubmenuScreen):
                 names = []
         cur = self._answers.get('chapters')
         cur_list = cur if isinstance(cur, list) else []
+        self._chapter_names = {}
         for i, name in enumerate(names):
             cb = Checkbox(name, id=f'chk-{i}', disabled=disabled)
+            self._chapter_names[f'chk-{i}'] = name
             if name in cur_list:
                 cb.value = True
             await page.mount(cb)
+        other_cb = Checkbox('Something else:', id='chk-other', disabled=disabled)
+        await page.mount(other_cb)
+        await page.mount(Static('free text replaces the chapter picks', id='other-note', classes='muted'))
         await page.mount(TextArea(id='other', classes='hidden'))
         await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
         if isinstance(cur, dict):
+            other_cb.value = True
             page.query_one('#other', TextArea).remove_class('hidden')
             page.query_one('#other', TextArea).text = cur.get('other', '')
             self.on_other_changed(cur.get('other', ''))
@@ -163,6 +173,13 @@ class DesignScreen(SubmenuScreen):
     def on_text_area_changed(self, event: TextArea.Changed):
         self.on_other_changed(event.text_area.text)
 
+    def on_checkbox_changed(self, event: Checkbox.Changed):
+        if event.checkbox.id == 'chk-other' and self.query('#other'):
+            ta = self.query_one('#other', TextArea)
+            ta.set_class(not event.checkbox.value, 'hidden')
+            if event.checkbox.value:
+                self.on_other_changed(ta.text)
+
     def on_radio_set_changed(self, event: RadioSet.Changed):
         if not self.query('#other'):
             return
@@ -177,6 +194,7 @@ class DesignScreen(SubmenuScreen):
         bid = event.button.id
         import asyncio
         if bid == 'back':
+            self._collect_page()          # keep the current page's selection
             if self._page > 0:
                 self._page -= 1
                 asyncio.get_running_loop().create_task(self.render_page())
@@ -199,14 +217,16 @@ class DesignScreen(SubmenuScreen):
     def _collect_page(self):
         q = self._qs()[self._page]
         if q.id == 'chapters':
-            chosen = [cb.label for cb in self.query('#page Checkbox') if cb.value and cb.id != 'chk-other']
             other = self.query_one('#other', TextArea).text if not self.query_one('#other').has_class('hidden') else ''
-            if other.strip():
+            if other.strip():   # mutually exclusive, and the page says so: free text wins
                 self._answers['chapters'] = {'other': other}
-            elif chosen:
-                self._answers['chapters'] = chosen
             else:
-                self._answers.pop('chapters', None)
+                chosen = [self._chapter_names.get(cb.id, str(cb.label))
+                          for cb in self.query('#page Checkbox') if cb.value and cb.id != 'chk-other']
+                if chosen:
+                    self._answers['chapters'] = chosen
+                else:
+                    self._answers.pop('chapters', None)
             return
         rs = self.query_one('#options', RadioSet)
         sel = [r for r in rs.query(RadioButton) if r.value]

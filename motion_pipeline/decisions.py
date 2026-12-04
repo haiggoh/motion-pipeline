@@ -54,7 +54,9 @@ def validate_decisions(d) -> None:
     {"other": …} whose text is empty → ValueError naming `decisions.<id>`. Length is NEVER checked
     (over-limit is a red counter, not a refusal)."""
     if not isinstance(d, dict):
-        raise TypeError("decisions must be a JSON object (key 'decisions')")
+        # ValueError, not TypeError: every caller catches (ValueError, OSError) — a list-valued
+        # decisions key must surface as a normal load error, not an uncaught crash (review 2026-12-04)
+        raise ValueError("decisions must be a JSON object (key 'decisions')")  # noqa: TRY004
     qs = {q.id: q for q in questions()}
     for k, v in d.items():
         if k not in qs:

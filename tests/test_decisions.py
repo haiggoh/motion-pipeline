@@ -87,7 +87,7 @@ def test_skipped_lists_absent_ids_and_hides_loudness_when_no_sfx():
     assert 'text_mode' in s and 'skills' in s
     p2 = {'decisions': {'sfx': 'subtle'}}
     assert 'sfx_loudness' in decisions.skipped(p2)
-    assert decisions.skipped({}) == IDS[:-0] or set(decisions.skipped({})) == set(IDS)  # no decisions at all
+    assert set(decisions.skipped({})) == set(IDS)   # no decisions key at all: every question skipped
 
 
 def test_project_without_decisions_loads_and_saves_unchanged(tmp_path):

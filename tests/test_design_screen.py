@@ -276,3 +276,60 @@ async def test_navigation_buttons_and_summary_page(tmp_path):
         assert scr.query('#save'), 'last page must have the Save button'
         summary = str(scr.query_one('#summary').render())
         assert 'skipped — the AI will ask' in summary, summary
+
+
+@pytest.mark.asyncio
+async def test_click_radio_button_through_next_and_save(tmp_path):
+    """Real UI path: click a RadioButton (not answer_current), Next, Save."""
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_page(scr, pilot, 'text_animation')
+        scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
+        await pilot.click('#opt-line-art')
+        await pilot.pause()
+        scr.query_one('#next', Button).press()
+        await _wait_page(scr, pilot, 'density')
+        scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
+        scr.query_one('#save', Button).press()
+        await pilot.pause()
+        assert _saved(d)['decisions']['style'] == 'line-art', _saved(d).get('decisions')
+
+
+@pytest.mark.asyncio
+async def test_click_chapter_checkbox_through_save(tmp_path, monkeypatch):
+    """BLOCKER regression: clicking a chapter Checkbox must save the section NAME (str), not Content."""
+    import json as _json
+
+    from motion_pipeline import align
+    monkeypatch.setattr(align, 'timing_is_fresh', lambda pd, p=None: True)
+    app, d = _app_with_project(tmp_path)
+    model = _json.load(open(os.path.join(d, 'transcript_model.json')))
+    model['sections'] = [{'name': 'Intro'}, {'name': 'Chorus 2'}]
+    _json.dump(model, open(os.path.join(d, 'transcript_model.json'), 'w'))
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
+        assert not scr.chapters_disabled()
+        from textual.css.query import NoMatches
+        for _ in range(100):                       # checkboxes mount after the title
+            await pilot.pause(0.05)
+            try:
+                scr.query_one('#chk-1'); break
+            except NoMatches:
+                continue
+        else:
+            raise AssertionError('#chk-1 never mounted')
+        await pilot.click('#chk-1')
+        await pilot.pause()
+        scr.query_one('#save', Button).press() if scr.query('#save') else None
+        scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
+        scr.query_one('#save', Button).press()
+        await pilot.pause()
+        dec = _saved(d).get('decisions', {})
+        assert dec.get('chapters') == ['Chorus 2'], dec
+        assert str(scr.query_one('#error').render()) == '', scr.query_one('#error').render()
