@@ -224,3 +224,27 @@ def test_a_timed_out_ladder_query_is_not_retried_as_the_full_roster(tmp_path, mo
     with pytest.raises(free_agents.InventoryTimeout):
         free_agents.models(fa, env={})
     assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4']   # asked ONCE
+
+
+def test_cancelled_inventory_future_does_not_raise_in_its_thread(monkeypatch):
+    """Leaving the Graphics screen cancels the awaited future; the loader thread finishing later
+    must not raise InvalidStateError into threading.excepthook (0.8.19: seen as a pytest
+    unhandled-thread warning on every Graphics-screen run)."""
+    import threading
+    gate, errors = threading.Event(), []
+
+    def slow():
+        gate.wait(5)
+        return None, [], ''
+    monkeypatch.setattr(free_agents, 'load_state', slow)
+    monkeypatch.setattr(threading, 'excepthook', lambda a: errors.append(a.exc_type))
+    fut = free_agents.load_async()
+    assert fut.cancel()                      # what asyncio.wrap_future does when the screen goes
+    gate.set()
+    for t in threading.enumerate():
+        if t.name == 'free-agents-inventory':
+            t.join(5)
+    assert errors == []
+    nxt = free_agents.load_async()           # the next visit must get a live load, not the corpse
+    assert nxt is not fut and not nxt.cancelled()
+    assert nxt.result(timeout=5) == (None, [], '')

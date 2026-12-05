@@ -14,6 +14,7 @@ Model lists are resolved LIVE through a preference ladder (never a hardcoded mod
   (3) raw --inventory order.
 """
 import concurrent.futures
+import contextlib
 import os
 import shlex
 import subprocess
@@ -211,14 +212,18 @@ def load_async(refresh=False):
     so it never runs on the UI thread. Reuses the last run; refresh=True starts a new one once
     that run has finished (a visit refreshes for the NEXT visit, e.g. after a new API key)."""
     global _pending
-    if _pending is None or (refresh and _pending.done()):
+    if _pending is None or _pending.cancelled() or (refresh and _pending.done()):
         fut = concurrent.futures.Future()
 
         def run():
             try:
-                fut.set_result(load_state())
+                res, exc = load_state(), None
             except Exception as e:   # anything else: the screen shows it instead of spinning forever
-                fut.set_exception(e)
+                res, exc = None, e
+            # a cancelled future (its screen or the app went away) takes no result: setting one
+            # raised InvalidStateError in this thread
+            with contextlib.suppress(concurrent.futures.InvalidStateError):
+                fut.set_exception(exc) if exc else fut.set_result(res)
         threading.Thread(target=run, name='free-agents-inventory', daemon=True).start()
         _pending = fut
     return _pending
