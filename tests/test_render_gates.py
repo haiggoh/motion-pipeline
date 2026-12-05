@@ -76,7 +76,11 @@ def make_project(tmp_path, duration=2.0, zones=None, banded=False, fps=25):
          'words': [{'id': 'w0', 'text': 'hello', 'section': 'S', 'emphasized': False}]}))
     (p / 'src' / 'scenes.json').write_text(json.dumps(
         [{'index': 0, 'name': 'S', 'slug': 's', 'start': 0.0, 'end': duration, 'file': 'scene_00_s.html'}]))
-    (p / 'src' / 'scene_00_s.html').write_text('<html><head></head><body></body></html>')  # --banded seds in here
+    # --banded seds in here; the root div carries data-duration like every generated page (the
+    # 0.8.19 background-only check shortens it to one frame)
+    (p / 'src' / 'scene_00_s.html').write_text(
+        f'<html><head></head><body><div id="root" data-composition-id="s" data-duration="{duration:.3f}">'
+        '</div></body></html>')
     # Task 15: the mux step after the gates needs timing.json
     import sys as _sys
     _sys.path.insert(0, ROOT)
@@ -150,6 +154,68 @@ def test_zone_overlap_fails_before_hyperframes(tmp_path):
     assert r.returncode == 6, (r.returncode, r.stderr[-400:])
     assert 'zone gate' in r.stderr
     assert open(calls).read().strip() == '', 'hyperframes must not be called after a zone-gate failure'
+
+
+def _crashing_zone_project(tmp_path):
+    """A project check_zone.py cannot even load (invalid text_style -> ValueError)."""
+    p = make_project(tmp_path / 'c')
+    pj_path = os.path.join(p, 'project.json')
+    pj = json.load(open(pj_path))
+    pj['text_style'] = 'no-such-style'
+    json.dump(pj, open(pj_path, 'w'))
+    return p
+
+
+def test_check_zone_crash_exits_3(tmp_path):
+    """0.8.19: an uncaught exception used to exit 1 — the same code as 'offenders found'."""
+    p = _crashing_zone_project(tmp_path)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_zone.py'), '--project', p],
+                       capture_output=True, text=True)
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'check_zone: crashed: ValueError' in r.stderr
+
+
+def test_zone_check_crash_is_not_reported_as_a_zone_hit(tmp_path):
+    """0.8.19 (seen 2026-12-04: ModuleNotFoundError PIL -> 'intersects a keep-out zone'): a crashed
+    check is a setup failure (exit 3), never a layout verdict (exit 6)."""
+    p = _crashing_zone_project(tmp_path)
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'zone gate: check_zone.py crashed (rc 3)' in r.stderr
+    assert 'keep-out zone' not in r.stderr
+    assert open(calls).read().strip() == '', 'hyperframes must not be called after a crashed zone check'
+
+
+def test_check_zone_crash_of_any_kind_exits_3(tmp_path):
+    """QC (GLM 5.3): narrowing the handler to ValueError stayed green — an OSError must exit 3 too."""
+    p = make_project(tmp_path / 'od')
+    pj = os.path.join(p, 'project.json')
+    os.chmod(pj, 0)                                     # exists, unreadable -> PermissionError (an OSError)
+    try:
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_zone.py'), '--project', p],
+                           capture_output=True, text=True)
+    finally:
+        os.chmod(pj, 0o644)                             # let pytest clean tmp_path
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'check_zone: crashed: PermissionError' in r.stderr
+
+
+def test_an_import_time_crash_is_not_a_zone_hit(tmp_path):
+    """QC (GLM 5.3): an import that fails BEFORE check_zone's handler exists exits 1 — the
+    offenders code. The 2026-12-04 incident shape: ModuleNotFoundError, rc 1, no OFFENDER line.
+    render_scene.sh must call that a crash (exit 3), never a keep-out-zone verdict."""
+    p = make_project(tmp_path / 'it')
+    b, _calls = make_bin(tmp_path)
+    fake_py = tmp_path / 'fake-python'
+    fake_py.write_text('#!/bin/sh\ncase "$1" in *check_zone.py)\n'
+                       '  echo "ModuleNotFoundError: No module named \'PIL\'" >&2; exit 1;;\nesac\n'
+                       f'exec {sys.executable} "$@"\n')
+    fake_py.chmod(0o755)
+    r = run_render(p, bin_dir=b, extra_env={'MP_PYTHON': str(fake_py)})
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'zone gate: check_zone.py crashed (rc 1)' in r.stderr
+    assert 'keep-out zone' not in r.stderr
 
 
 def test_disk_guard_scales_with_duration(tmp_path):
@@ -376,17 +442,57 @@ def test_gate_ignores_a_background_particle_in_the_strip(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_gate_skips_a_scene_with_an_ai_graphic_and_names_it(tmp_path):
-    """0.8.15: the full render failed (6.17) on the user's AI-owned ambient layer (bg-motion.js:
-    full-frame drifting particles + rings) drawn over the gate's strip. The skip said 'zone/AI
-    graphic' but only checked zones. A scene page carrying an AI graphic is skipped, named —
-    the composited frame cannot tell the app's background from the AI's drawing."""
+def _ai_project(tmp_path):
+    """0.8.15: the user's AI-owned ambient layer (bg-motion.js: full-frame drifting particles +
+    rings) draws over the gate's strip, so the composited master cannot be judged as the app's
+    background. 0.8.19 (user: 'Add background-only check'): judge the page WITHOUT it instead."""
     p = make_project(tmp_path / 'ai')
     page = os.path.join(p, 'src', 'scene_00_s.html')
     html = open(page).read().replace('<body>', '<body><div class="ai-graphic ai-below" data-ai-id="bg-ambience"></div>', 1)
     assert 'data-ai-id="bg-ambience"' in html
     open(page, 'w').write(html)
+    return p
+
+
+def test_an_ai_scene_gets_the_background_only_check(tmp_path):
+    p = _ai_project(tmp_path)
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    assert 'chroma gate: scene_00_s OK (background-only; AI graphic: bg-ambience)' in r.stdout, r.stdout[-400:]
+    assert 'chroma gate skipped' not in r.stdout
+    renders = [ln for ln in open(calls).read().splitlines() if ln.startswith('render')]
+    assert len(renders) == 2 and any('bgframes' in ln for ln in renders), renders   # master + 1-frame bg
+
+
+def test_a_banded_background_under_an_ai_graphic_fails_the_gate(tmp_path):
+    p = _ai_project(tmp_path)
     b, _calls = make_bin(tmp_path)
-    r = run_render(p, bin_dir=b, banded=True)          # banded would FAIL the gate (exit 6) if measured
-    assert r.returncode == 0, (r.returncode, r.stderr[-300:])
-    assert 'chroma gate skipped' in r.stdout and 'bg-ambience' in r.stdout, r.stdout[-400:]
+    r = run_render(p, bin_dir=b, banded=True)
+    assert r.returncode == 6, (r.returncode, r.stderr[-400:])
+    assert 'chroma gate FAILED for scene_00_s (background-only' in r.stderr
+
+
+def test_the_background_check_measures_the_background_not_the_master(tmp_path):
+    """QC (GLM 5.3): 'check the MASTER instead of bg.mp4' stayed green, because both were banded or
+    both clean. Here an AI graphic ITSELF bands the strip (its script sets __BANDED): the master is
+    banded by the AI's own drawing, the page without it is clean — only the right file passes."""
+    p = make_project(tmp_path / 'ab')
+    page = os.path.join(p, 'src', 'scene_00_s.html')
+    html = open(page).read().replace(
+        '</body>', '<script src="ai_graphics/x.js" data-ai-id="band">window.__BANDED=true</script></body>', 1)
+    open(page, 'w').write(html)
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    assert 'chroma gate: scene_00_s OK (background-only; AI graphic: band)' in r.stdout, r.stdout[-400:]
+
+
+def test_a_zone_over_the_strip_still_skips_the_chroma_gate(tmp_path):
+    """A keep-out zone over the strip is the USER's content: no background-only render for it."""
+    p = make_project(tmp_path / 'zs', zones=[{'section': 'S', 'rect': [0, 0, 1920, 60], 'aspect': '16:9'}])
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b, banded=True)          # banded would FAIL the gate if measured
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    assert 'chroma gate skipped: strip overlaps zone' in r.stdout, r.stdout[-400:]
+    assert 'bgframes' not in open(calls).read()

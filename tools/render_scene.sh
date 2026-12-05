@@ -178,13 +178,35 @@ PY
 # shellcheck disable=SC2154  # rc is assigned inside the trap string, evaluated at fire time
 trap 'rc=$?; [ $rc -ne 0 ] && diag "FAILED rc=$rc $DIAG_ERR"' EXIT
 
+# encode_master <input> <output.mp4> [<vf prefix>] — THE master x264 encode, the single
+# RGB->YUV conversion. One definition (0.8.19): the background-only chroma check must measure
+# exactly what a master gets. Uses $QPMAX and the loop's $name at call time.
+encode_master() {
+  ffmpeg -v error -y -i "$1" \
+    -vf "${3:-}scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le" \
+    -an -c:v libx264 -preset veryfast -tune grain -profile:v high422 -pix_fmt yuv422p10le \
+    -b:v 49M -maxrate 60M -bufsize 60M -x264-params "qpmax=$QPMAX" \
+    -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
+    -metadata title="$name" "$2"
+}
+
 # zone gate BEFORE any capture (Task 13): recomputes the layout; a failure stops before minutes
 # are spent. exit 6.
 if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
-  if ! "$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT"; then
+  zone_rc=0
+  zone_out=$("$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT" 2>&1) || zone_rc=$?
+  printf '%s\n' "$zone_out"
+  # a zone VERDICT is rc 1 AND an OFFENDER line: Python exits 1 for ANY uncaught error too —
+  # including an import that fails before check_zone's own handler exists (QC 2026-12-05)
+  if [ "$zone_rc" = 1 ] && grep -q '^OFFENDER ' <<<"$zone_out"; then
     echo "zone gate: a text block intersects an active keep-out zone — see above (exit 6)" >&2
     DIAG_ERR='zone gate: text block intersects an active keep-out zone'
     exit 6
+  elif [ "$zone_rc" != 0 ]; then
+    # 0.8.20: a crash (import error, bad project.json) is a setup failure, never a layout verdict
+    echo "zone gate: check_zone.py crashed (rc $zone_rc) — see above (exit 3)" >&2
+    DIAG_ERR='zone gate: check crashed'
+    exit 3
   fi
   DIAG_GATES='zone gate: OK'
   # 0.8.16 frame gate inputs: frame size, the ONE margin constant (generate.SAFE_MARGIN), the
@@ -295,12 +317,7 @@ for scene in "${SCENES[@]}"; do
   # Task 15: the video-only encode is TEMPORARY ($work) — it is muxed into the .mov and deleted
   # 0.8.14 qpmax (default 18): on easy content the 49M ABR undershot (1.3 MB/s) and flattened steep chroma
   # gradients inside 8x8 blocks (gate 2.37 vs 1.0 lossless); the cap keeps the lossless value
-  ffmpeg -v error -y -i "$work/raw.mkv" \
-    -vf "${trimvf}scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le" \
-    -an -c:v libx264 -preset veryfast -tune grain -profile:v high422 -pix_fmt yuv422p10le \
-    -b:v 49M -maxrate 60M -bufsize 60M -x264-params "qpmax=$QPMAX" \
-    -color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv \
-    -metadata title="$name" "$work/video.mp4" || exit 1
+  encode_master "$work/raw.mkv" "$work/video.mp4" "$trimvf" || exit 1
   # Task 15: mux VO+SFX into the scene master .mov (video stream copied bit-exact, E9)
   "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name$SUFFIX.mov" "$ROOT" "$SUFFIX" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
 import json, os, sys
@@ -347,10 +364,46 @@ PY
     # on each) — they draw anywhere (the user's bg-motion.js: full-frame particles + rings), so
     # the composited strip is no longer the app's background and cannot be judged as one
     ai_ids=$( { grep -o 'data-ai-id="[^"]*"' "$scene" 2>/dev/null || true; } | sed 's/^data-ai-id="//; s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//')
-    [ -n "$ai_ids" ] && overlap="${overlap:+$overlap; }AI graphic: $ai_ids"
     if [ -n "$overlap" ]; then
-      echo "chroma gate skipped: strip overlaps zone/AI graphic ($overlap)"
+      # a keep-out zone over the strip is the user's own content: nothing to judge there
+      echo "chroma gate skipped: strip overlaps zone (${overlap}${ai_ids:+; AI graphic: $ai_ids})"
       DIAG_GATES="$DIAG_GATES; chroma $name: skipped (strip overlap)"
+    elif [ -n "$ai_ids" ]; then
+      # 0.8.19 (user: "Add background-only check"): the AI graphics draw over the strip, so judge
+      # the app's OWN background — the same page without them, ONE frame, the master's encode.
+      # A 1-frame encode reads slightly LOWER than frame 0 of a full encode (no lookahead): measured
+      # 2026-12-05 on projects/test's real background, 1.39 vs 1.43 (qpmax 16 and 18). So this check
+      # holds the proxy to 1.9 instead of 2.0 (2.5x the measured gap): it may fail a background a
+      # hair under the master limit, never pass one over it.
+      if ! bg_fps=$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json"); then
+        echo "chroma gate: cannot read the fps for the background-only check of $name (exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only fps unreadable for $name"
+        exit 3
+      fi
+      if ! "$PY" "$TOOLS/bg_only_site.py" --site "$site" --out "$work/bgsite" --fps "$bg_fps"; then
+        echo "chroma gate: could not stage the background-only page for $name (exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only staging failed for $name"
+        exit 3
+      fi
+      if ! (cd "$work/bgsite" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$bg_fps" --quality high --format png-sequence --output "$work/bgframes" > "$work/bg-render.log" 2>&1 < /dev/null) \
+         || [ ! -f "$work/bgframes/frame_000001.png" ]; then
+        echo "chroma gate: background-only render FAILED for $name (see $work/bg-render.log, exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only render failed for $name"
+        exit 3
+      fi
+      if ! encode_master "$work/bgframes/frame_000001.png" "$work/bg.mp4"; then
+        echo "chroma gate: background-only encode FAILED for $name (exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only encode failed for $name"
+        exit 3
+      fi
+      if "$PY" "$TOOLS/check_chroma_steps.py" --video "$work/bg.mp4" --frame 0 --strip "$strip" --max-step 1.9; then
+        echo "chroma gate: $name OK (background-only; AI graphic: $ai_ids)"
+        DIAG_GATES="$DIAG_GATES; chroma $name: OK (background-only)"
+      else
+        echo "chroma gate FAILED for $name (background-only, strip $strip; AI graphic: $ai_ids) — master kept in $OUT, render_info not VERIFIED (exit 6)" >&2
+        DIAG_ERR="chroma gate FAILED for $name (background-only)"
+        exit 6
+      fi
     elif ! "$PY" "$TOOLS/check_chroma_steps.py" --video "$OUT/$name$SUFFIX.mov" --frame 0 --strip "$strip" --max-step 2.0; then
       echo "chroma gate FAILED for $name (strip $strip) — master kept in $OUT, render_info not VERIFIED (exit 6)" >&2
       DIAG_ERR="chroma gate FAILED for $name"

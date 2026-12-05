@@ -43,7 +43,11 @@ def test_invalid_override_and_missing_dependency_are_named(tmp_path):
     env = dict(os.environ, MP_HYPERFRAMES=str(tmp_path / 'nope'))
     r = _cli('--check', env=env)
     assert r.returncode == 2 and 'MP_HYPERFRAMES' in r.stderr
-    env = dict(os.environ, PATH='/usr/bin:/bin')   # no ffmpeg
+    empty_cache = tmp_path / 'cache'
+    empty_cache.mkdir()
+    # no ffmpeg: not on PATH AND not in the app cache (the static fallback copy there made this
+    # pass or fail by machine state — 0.8.19)
+    env = dict(os.environ, PATH='/usr/bin:/bin', MP_CACHE_DIR=str(empty_cache))
     r = _cli('--check', env=env)
     assert r.returncode == 3 and 'missing dependency: ffmpeg' in r.stderr and 'brew install' in r.stderr
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.19] — 2026-12-04 — the in-app "Design decisions" wizard replaces "Text animation"
+## [0.9.0] — 2026-12-05 — the in-app "Design decisions" wizard replaces "Text animation"
 
 - **Nine design questions in the app**, replacing the single Text-animation step: text animation
   (the style list, data-driven), text mode, graphics style, density, chapters, colour, SFX,
@@ -14,6 +14,56 @@
   free-text alternative (the two are mutually exclusive, and the page says so).
 - Pre-ship review fixes: chapter picks save the section name (a real checkbox click), Back and
   page jumps keep the current selection, and re-opening the wizard prefills from the project.
+
+_In progress for 0.9.0: Part C (text modes from the AI's picks, playbook section 0 from the
+decisions, skills per project) and better lyric recognition on sung vocals._
+
+## [0.8.21] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
+
+- **Banding is checked again in projects with AI graphics.** A scene whose AI graphics draw over
+  the top strip used to skip the banding (chroma) check entirely. The render now also captures one
+  frame of the same page WITHOUT the AI graphics (a few seconds per scene), encodes it exactly like
+  the master and checks that: `chroma gate: <scene> OK (background-only; AI graphic: …)`. A
+  keep-out zone over the strip still skips, as before (that strip is your own content).
+- **A crashed zone check no longer says your text hits a keep-out zone.** Any error inside the
+  zone check (a missing module, an invalid project file) was reported as "a text block intersects
+  an active keep-out zone (exit 6)". It now reads `zone gate: check_zone.py crashed (rc 3)` with
+  the real error above it, and exits 3 (a setup problem, not a layout verdict).
+- **The Graphics screen's model list survives leaving the screen early.** Leaving it while the
+  free-agents inventory was still loading cancelled the shared result, so every later visit got
+  the cancelled one; the loader thread also crashed (seen as a warning in every test run). The
+  screen now waits without cancelling the shared load, and a cancelled one is never reused.
+- Release gate: the five text-style test renders now run in parallel (the stills file ~8 → ~4
+  min), and they compare frames by how many pixels actually MOVED, not by an XOR average that
+  turned invisible ±1 encoder noise into a false "this style rendered differently" — a style
+  rendered as slide-up now fails as it should. Gate reports name every failing test (`-rfEs`).
+  Two tests that depended on the machine (a cached ffmpeg, start-up time under heavy load) are
+  hermetic now.
+- hyperframes 0.10.15 and ffmpeg 9.1 are still the newest (checked at release).
+
+## [0.8.20] — 2026-12-05 — the paid session uses your own Claude setup
+
+- **"Start Claude session" no longer borrows another Claude session's credentials.** When the
+  terminal the menu runs in was itself started from a running Claude session, every new window
+  inherited that session's environment, including its API key. The paid session then opened on
+  that key instead of yours, and failed once that key's budget was used up. The menu now
+  recognises such an inherited environment, ignores its credentials, and starts the session the
+  way your own Claude setup does.
+
+## [0.8.19] — 2026-12-05 — a paid Claude session next to the free models
+
+- **Add motion graphics: start a paid Claude session** (newest Opus or Sonnet) next to the free
+  models. Pick the model and effort, choose "Start Claude session", and it opens in a new
+  Terminal window like the free session: it reads the playbook, asks about the style, and only
+  adds files in ai_graphics/. It is offered even when free-agents is not installed; without
+  Claude Code the row says how to get it. The model is always Claude Code's newest Opus or
+  Sonnet, never a fixed version.
+- When run-to-completion is installed, the launch is checked: the screen says whether the
+  session started and answered, instead of only that a window opened.
+- Leaving the app while the free model list was still loading no longer raises an error in
+  the background.
+- One test checked a missing ffmpeg by hiding it from PATH, but the app's own ffmpeg copy in
+  its cache still answered, so the test failed on machines that had one. It now hides both.
 
 ## [0.8.18] — 2026-12-04 — the real-render tests run for real
 
