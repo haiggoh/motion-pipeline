@@ -218,6 +218,22 @@ def test_an_import_time_crash_is_not_a_zone_hit(tmp_path):
     assert 'keep-out zone' not in r.stderr
 
 
+def test_rejected_arguments_are_named_not_called_a_crash(tmp_path):
+    """0.8.21 deferred minor M-a: rc 2 from check_zone.py is argparse rejecting its arguments —
+    report THAT (still exit 3, never a zone verdict), not 'crashed'."""
+    p = make_project(tmp_path / 'ra')
+    b, _calls = make_bin(tmp_path)
+    fake_py = tmp_path / 'fake-python'
+    fake_py.write_text('#!/bin/sh\ncase "$1" in *check_zone.py)\n'
+                       '  echo "check_zone.py: error: unrecognized arguments: --bogus" >&2; exit 2;;\nesac\n'
+                       f'exec {sys.executable} "$@"\n')
+    fake_py.chmod(0o755)
+    r = run_render(p, bin_dir=b, extra_env={'MP_PYTHON': str(fake_py)})
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'zone gate: check_zone.py rejected its arguments (rc 2)' in r.stderr, r.stderr[-400:]
+    assert 'crashed' not in r.stderr and 'keep-out zone' not in r.stderr
+
+
 def test_disk_guard_scales_with_duration(tmp_path):
     p = make_project(tmp_path / 'big', duration=600.0)  # 600 s at 25 fps, 1080p -> GBs
     b, calls = make_bin(tmp_path, with_df=True)         # fake df: ~1 GB free

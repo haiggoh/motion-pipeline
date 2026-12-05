@@ -202,6 +202,12 @@ if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
     echo "zone gate: a text block intersects an active keep-out zone — see above (exit 6)" >&2
     DIAG_ERR='zone gate: text block intersects an active keep-out zone'
     exit 6
+  elif [ "$zone_rc" = 2 ]; then
+    # 0.9.0 (deferred minor M-a): rc 2 is argparse rejecting the arguments — name that, never
+    # "crashed"; still a setup failure (exit 3), never a zone verdict
+    echo "zone gate: check_zone.py rejected its arguments (rc 2) — see above (exit 3)" >&2
+    DIAG_ERR='zone gate: check_zone rejected its arguments'
+    exit 3
   elif [ "$zone_rc" != 0 ]; then
     # 0.8.20: a crash (import error, bad project.json) is a setup failure, never a layout verdict
     echo "zone gate: check_zone.py crashed (rc $zone_rc) — see above (exit 3)" >&2

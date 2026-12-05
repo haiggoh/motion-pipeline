@@ -21,6 +21,8 @@ import sys
 
 AI_SCRIPT = re.compile(r'<script\b[^>]*\bdata-ai-id="[^"]*"[^>]*>.*?</script>\s*', re.DOTALL)
 DURATION = re.compile(r'(data-duration=")[0-9.]+(")')
+# the composition root generate.py emits (generate.py:588): <div id="root" data-composition-id=...>
+ROOT_TAG = re.compile(r'<div\b(?=[^>]*\bid="root")(?=[^>]*\bdata-composition-id=")[^>]*>')
 HIDE = '<style>.ai-graphic{display:none!important}</style>'
 
 
@@ -32,9 +34,15 @@ def stage(site, out, fps):
         html = f.read()
     # rounded UP: 1/30 s at 3 decimals is 0.033 = 0.99 frames (QC 2026-12-05)
     one = math.ceil(1000 / fps) / 1000
-    html, n = DURATION.subn(lambda m: f'{m.group(1)}{one:.3f}{m.group(2)}', html, count=1)
+    # 0.9.0 (deferred minor M-b): rewrite the ROOT's data-duration only — count=1 on the whole
+    # file hit the first match anywhere (a comment, an AI fragment); those stay untouched
+    m = ROOT_TAG.search(html)
+    if not m:
+        return 'no composition root (id="root" data-composition-id) in index.html — cannot render one frame'
+    tag, n = DURATION.subn(lambda mm: f'{mm.group(1)}{one:.3f}{mm.group(2)}', m.group(0), count=1)
     if n != 1:
-        return 'no data-duration on the composition — cannot render one frame'
+        return 'no data-duration on the composition root — cannot render one frame'
+    html = html[:m.start()] + tag + html[m.end():]
     if '</head>' not in html:
         return 'no </head> to inject the layer-hiding style into'
     html = AI_SCRIPT.sub('', html).replace('</head>', HIDE + '</head>', 1)
