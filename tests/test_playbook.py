@@ -47,10 +47,13 @@ def test_playbook_sections_present(tmp_path):
     pd = make_project(tmp_path / 'p')
     generate.generate(pd)
     text = open(playbook.write_playbook(pd)).read()
-    for h in ('## 0 Start with questions', '## 1 The three zones', '## 2 Files and manifest',
+    # 0.9.0 Part C: section 0 is generated from the in-app decisions; sections 10 (text modes)
+    # and 11 (skills) were added by Tasks 7-8
+    for h in ('## 0 Decisions already made', '## 1 The three zones', '## 2 Files and manifest',
               '## 3 The page API + mp_lib', '## 4 Timing rules', '## 5 Layout rules',
               '## 6 Determinism rules', '## 7 Sound effects', '## 8 Check your work',
-              '## 9 Done criteria + hand back'):
+              '## 9 Done criteria + hand back', '## 10 Text modes and keep-out zones',
+              '## 11 Skills'):
         assert h in text, h
 
 
