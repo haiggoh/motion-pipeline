@@ -13,8 +13,9 @@ Lookup order for A (portable, no hardcoded checkout or cache version):
 import os
 import shlex
 import shutil
+import subprocess
 
-from .free_agents import _version_key
+from .free_agents import _applescript_string, _version_key
 
 MODELS = (('Opus', 'opus'), ('Sonnet', 'sonnet'))
 RTC_NAME = 'launch-claude-session'
@@ -80,3 +81,52 @@ def direct_inner(cmd, model, effort, project_dir, prompt):
     lead = list(cmd) + (['--'] if tuple(cmd) != ('claude',) else [])
     argv = lead + ['--model', model, '--effort', effort, '--', prompt]
     return f'cd {shlex.quote(project_dir)} && ' + ' '.join(shlex.quote(a) for a in argv)
+
+
+RTC_TIMEOUT_S = 300      # rtc waits <= 90 s for the start and <= 180 s for the first reply
+OSASCRIPT_TIMEOUT_S = 30
+
+
+def parse_rtc(returncode, stdout):
+    """rtc's verdict lines -> (ok, route-neutral status). Its lines carry the route, the lane
+    host and session ids, so they are read here and never shown."""
+    tokens = {line.split(' ', 1)[0].rstrip(':') for line in (stdout or '').splitlines()}
+    if returncode == 0 and 'REPLIED' in tokens:
+        return True, 'Claude session started and replied'
+    if returncode == 0 and 'STARTED' in tokens:
+        return True, 'Claude session started'
+    if returncode == 1 and 'NO_REPLY' in tokens:
+        return False, 'Claude session started but has not replied yet — check its window'
+    if returncode == 1 and 'NOT_STARTED' in tokens:
+        return False, 'Claude session did not start — check the new Terminal window'
+    return False, f'could not open a Claude session (launcher exit {returncode})'
+
+
+def _run(argv, timeout):
+    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=timeout)
+
+
+def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None, path=None):
+    """ONE launch attempt -> (ok, status). rtc when found, else the direct command via
+    osascript. A failed rtc launch is reported, never retried another way (two windows)."""
+    run = runner or _run
+    rtc = find_rtc_launcher(env, home, path)
+    if rtc:
+        try:
+            r = run(rtc_argv(rtc, model, effort, project_dir, prompt), RTC_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            return False, 'Claude session launch timed out'
+        return parse_rtc(r.returncode, r.stdout)
+    cmd = find_direct_command(path)
+    if cmd is None:
+        return False, 'Claude Code is not installed'
+    inner = direct_inner(cmd, model, effort, project_dir, prompt)
+    argv = ['osascript', '-e', 'tell application "Terminal" to do script ' + _applescript_string(inner)]
+    try:
+        r = run(argv, OSASCRIPT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return False, f'osascript timed out — manual fallback: {inner}'
+    if r.returncode != 0:
+        return False, (f'osascript failed (exit {r.returncode}): {(r.stderr or "").strip()} '
+                       f'— manual fallback: {inner}')
+    return True, 'Claude session opening in a new Terminal window'
