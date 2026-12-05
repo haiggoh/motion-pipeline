@@ -335,7 +335,8 @@ def test_launch_nothing_installed(tmp_path):
 # 2026-12-05 dogfood: the paid session opened on a capped old key while the user had moved on.)
 
 LEAKED = {'CLAUDECODE': '1', 'CLAUDE_PID': '4242', 'CLAUDE_CODE_SESSION_ID': 's',
-          'CLAUDE_CODE_CHILD_SESSION': '1', 'ANTHROPIC_AUTH_TOKEN': 'old-key',
+          'CLAUDE_CODE_CHILD_SESSION': '1', 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'CLAUDE_PROJECT_DIR': '/x',
+          'CLAUDE_CODE_MESSAGING_TOKEN': 't', 'ANTHROPIC_AUTH_TOKEN': 'old-key',
           'ANTHROPIC_BASE_URL': 'https://gw.example', 'ANTHROPIC_CUSTOM_MODEL_OPTION': 'menu-label',
           'PATH': '/usr/bin', 'HOME': '/h'}
 
@@ -352,8 +353,7 @@ def test_leaked_session_credentials_do_not_count_as_the_shells(tmp_path, marker)
 
 def test_leaked_vars_lists_what_a_new_window_must_drop():
     got = set(cs.leaked_vars(LEAKED))
-    assert {'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION',
-            'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'} <= got
+    assert got == set(LEAKED) - {'PATH', 'HOME', 'ANTHROPIC_CUSTOM_MODEL_OPTION'}   # exactly the leaks
     assert not got & {'PATH', 'HOME', 'ANTHROPIC_CUSTOM_MODEL_OPTION'}     # harmless: kept
     assert cs.leaked_vars({'ANTHROPIC_AUTH_TOKEN': 'k', 'PATH': '/usr/bin'}) == ()   # a real shell
 
@@ -378,7 +378,9 @@ def test_launch_direct_in_a_leaked_env_uses_the_wrapper_and_drops_the_old_key(tm
     (argv, _t), = r.calls
     inner = _unapplescript(argv[2][len('tell application "Terminal" to do script '):])
     parts = shlex.split(inner)
-    assert ok and parts[3] == 'env' and 'ANTHROPIC_AUTH_TOKEN' in parts and 'CLAUDECODE' in parts
+    assert ok and parts[3] == 'env'
+    dropped = {parts[i + 1] for i, x in enumerate(parts) if x == '-u'}
+    assert dropped == set(cs.leaked_vars(LEAKED)) and len(dropped) > 2       # every leak, not 2
     assert parts[parts.index(WRAPPER[0]):parts.index(WRAPPER[0]) + len(WRAPPER)] == list(WRAPPER)
 
 
@@ -390,6 +392,8 @@ def test_launch_rtc_runs_without_the_leaked_vars(tmp_path):
     sent = r.envs[0]
     assert sent is not None
     assert not {'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_PID'} & set(sent)
+    assert not set(cs.leaked_vars(LEAKED)) & set(sent)                            # none of them
+    assert set(sent) == set(env) - set(cs.leaked_vars(env))                    # only the leaks go
     assert sent['PATH'] == '/usr/bin' and sent['ANTHROPIC_CUSTOM_MODEL_OPTION'] == 'menu-label'
     # a real shell's own credentials still reach rtc unchanged
     r2 = Runner(0, 'STARTED pid=1\n')
