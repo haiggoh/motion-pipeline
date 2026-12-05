@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.20] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
+
+- **Banding is checked again in projects with AI graphics.** A scene whose AI graphics draw over
+  the top strip used to skip the banding (chroma) check entirely. The render now also captures one
+  frame of the same page WITHOUT the AI graphics (a few seconds per scene), encodes it exactly like
+  the master and checks that: `chroma gate: <scene> OK (background-only; AI graphic: …)`. A
+  keep-out zone over the strip still skips, as before (that strip is your own content).
+- **A crashed zone check no longer says your text hits a keep-out zone.** Any error inside the
+  zone check (a missing module, an invalid project file) was reported as "a text block intersects
+  an active keep-out zone (exit 6)". It now reads `zone gate: check_zone.py crashed (rc 3)` with
+  the real error above it, and exits 3 (a setup problem, not a layout verdict).
+- **The Graphics screen's model list survives leaving the screen early.** Leaving it while the
+  free-agents inventory was still loading cancelled the shared result, so every later visit got
+  the cancelled one; the loader thread also crashed (seen as a warning in every test run). The
+  screen now waits without cancelling the shared load, and a cancelled one is never reused.
+- Release gate: the five text-style test renders now run in parallel (the stills file ~8 → ~4
+  min), and they compare frames by how many pixels actually MOVED, not by an XOR average that
+  turned invisible ±1 encoder noise into a false "this style rendered differently" — a style
+  rendered as slide-up now fails as it should. Gate reports name every failing test (`-rfEs`).
+  Two tests that depended on the machine (a cached ffmpeg, start-up time under heavy load) are
+  hermetic now.
+- Also contains the post-0.8.19 review fix from main (route-neutral osascript failure status;
+  `available()` survives a bad rtc override).
+- hyperframes 0.10.15 and ffmpeg 9.1 are still the newest (checked at release).
+
 ## [0.8.19] — 2026-12-05 — a paid Claude session next to the free models
 
 - **Add motion graphics: start a paid Claude session** (newest Opus or Sonnet) next to the free
