@@ -232,3 +232,226 @@ async def test_refresh_adopts_a_new_install_even_when_the_models_match(tmp_path,
                 break
             await pilot.pause(0.05)
         assert scr._fa is new, scr._fa.root
+
+
+# ---- paid Claude session row (plan 2026-12-05 Task 3) -----------------------------------
+
+from motion_pipeline import claude_session  # noqa: E402
+
+CL_NEEDLE = claude_session._KNOWN_WRAPPERS[0][0].lower()
+
+
+def _texts(screen):
+    from textual.widgets import Button, Static
+    out = [str(w.render()) for w in screen.query(Static)]
+    out += [str(b.label) for b in screen.query(Button)]
+    return out
+
+
+async def _open_graphics(pilot, app):
+    await pilot.pause()
+    app.push_screen(GraphicsScreen())
+    await pilot.pause()
+    await _fa_settled(pilot, app)
+
+
+@pytest.mark.asyncio
+async def test_paid_row_shows_without_free_agents(tmp_path, monkeypatch):
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    monkeypatch.setattr(claude_session, 'available', lambda *a, **k: True)
+    from textual.widgets import Button, Select
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        assert app.screen.query('#fa-install-hint')                  # free-agents really absent
+        bar = app.screen.query_one('#cl-bar')
+        assert bar.region.width > 0 and bar.region.height > 0         # laid out on screen
+        assert app.screen.query_one('#cl-model', Select).value == 'opus'
+        assert app.screen.query_one('#cl-effort', Select).value == 'max'
+        btn = app.screen.query_one('#cl-launch', Button)
+        assert str(btn.label) == 'Start Claude session' and btn.region.width > 0
+        assert btn.styles.border_top[0] == 'round'                   # same frame as the free button
+        assert any('Paid Claude session' in str(h.render()) for h in app.screen.query('.route-head'))
+        assert not app.screen.query('#cl-install-hint')
+
+
+@pytest.mark.asyncio
+async def test_paid_row_hint_when_nothing_installed(tmp_path, monkeypatch):
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)   # conftest: no host launchers
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        assert not app.screen.query('#cl-launch') and not app.screen.query('#cl-model')
+        hint = str(app.screen.query_one('#cl-install-hint').render())
+        assert 'Claude Code is not installed' in hint and 'claude.com/claude-code' in hint
+
+
+def _record_launch(monkeypatch, result=(True, 'Claude session started and replied'), gate=None):
+    calls = []
+
+    def fake(model, effort, project_dir, prompt, **kw):
+        calls.append((model, effort, project_dir, prompt))
+        if gate is not None:
+            gate.wait(10)
+        return result
+    monkeypatch.setattr(claude_session, 'available', lambda *a, **k: True)
+    monkeypatch.setattr(claude_session, 'launch', fake)
+    return calls
+
+
+async def _settle(pilot, cond, timeout=5.0):
+    for _ in range(int(timeout / 0.05)):
+        if cond():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError('condition never met')
+
+
+@pytest.mark.asyncio
+async def test_paid_launch_passes_selected_model_effort_and_project(tmp_path, monkeypatch):
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    calls = _record_launch(monkeypatch)
+    from textual.widgets import Button, Select, Static
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        app.screen.query_one('#cl-model', Select).value = 'sonnet'
+        app.screen.query_one('#cl-effort', Select).value = 'high'
+        await pilot.pause()
+        app.screen.query_one('#cl-launch', Button).press()
+        await _settle(pilot, lambda: calls and 'replied' in str(app.screen.query_one('#status', Static).render()))
+        model, effort, project, prompt = calls[0]
+        assert (model, effort, project) == ('sonnet', 'high', pd)
+        assert prompt == app.screen.hand_off_prompt()                  # the shared first prompt
+        assert 'MOTION_GRAPHICS_PLAYBOOK.md' in prompt
+        assert str(app.screen.query_one('#status', Static).render()) == 'Claude session started and replied'
+        assert app.screen.query_one('#cl-launch', Button).disabled is False   # re-enabled
+
+
+@pytest.mark.asyncio
+async def test_paid_failure_goes_to_the_error_line(tmp_path, monkeypatch):
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    _record_launch(monkeypatch, result=(False, 'Claude session did not start — check the new Terminal window'))
+    from textual.widgets import Button, Static
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        app.screen.query_one('#cl-launch', Button).press()
+        await _settle(pilot, lambda: 'did not start' in str(app.screen.query_one('#error', Static).render()))
+
+
+@pytest.mark.asyncio
+async def test_paid_double_click_launches_once(tmp_path, monkeypatch):
+    import threading
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    gate = threading.Event()
+    calls = _record_launch(monkeypatch, gate=gate)
+    from textual.widgets import Button
+    app = MenuApp()
+    app.project_dir = pd
+    try:
+        async with app.run_test(size=(120, 60)) as pilot:
+            await _open_graphics(pilot, app)
+            btn = app.screen.query_one('#cl-launch', Button)
+            btn.press()
+            await pilot.pause()
+            assert btn.disabled is True                                # in flight: disabled
+            btn.press()
+            app.screen._launch_paid()                                  # even a direct second call
+            await _settle(pilot, lambda: len(calls) >= 1)
+            await pilot.pause(0.2)
+            gate.set()
+            await _settle(pilot, lambda: btn.disabled is False)
+            assert len(calls) == 1
+    finally:
+        gate.set()
+
+
+@pytest.mark.asyncio
+async def test_paid_result_after_leaving_screen_does_not_raise(tmp_path, monkeypatch):
+    import threading
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    gate = threading.Event()
+    calls = _record_launch(monkeypatch, gate=gate)
+    from textual.widgets import Button
+    app = MenuApp()
+    app.project_dir = pd
+    try:
+        async with app.run_test(size=(120, 60)) as pilot:
+            await _open_graphics(pilot, app)
+            app.screen.query_one('#cl-launch', Button).press()
+            await _settle(pilot, lambda: len(calls) == 1)
+            app.pop_screen()                                           # user leaves mid-launch
+            await pilot.pause()
+            gate.set()                                                 # the result lands late
+            await pilot.pause(0.5)
+            assert not isinstance(app.screen, GraphicsScreen)
+    finally:
+        gate.set()
+    # run_test re-raises any exception the app hit; reaching here means none did
+
+
+@pytest.mark.asyncio
+async def test_paid_no_project_shows_error(monkeypatch):
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    calls = _record_launch(monkeypatch)
+    from textual.widgets import Button, Static
+    app = MenuApp()
+    app.project_dir = None
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        app.screen.query_one('#cl-launch', Button).press()
+        await pilot.pause(0.2)
+        assert 'step 0' in str(app.screen.query_one('#error', Static).render())
+        assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('rc,out', [
+    (0, 'STARTED pid=1 session=s route=launcher lane=llmgw.example\nREPLIED transcript=/t\n'),
+    (0, 'STARTED pid=1 session=s route=launcher lane=llmgw.example\n'),
+    (1, 'NOT_STARTED: no new interactive session\n'),
+    (1, 'STARTED pid=1 session=s route=launcher lane=llmgw.example\nNO_REPLY within 180s\n'),
+    (2, 'bad arguments\n'),
+])
+async def test_graphics_screen_text_is_route_neutral(tmp_path, monkeypatch, rc, out):
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    calls = _record_launch(monkeypatch, result=claude_session.parse_rtc(rc, out))
+    from textual.widgets import Button
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        app.screen.query_one('#cl-launch', Button).press()
+        await _settle(pilot, lambda: calls and not app.screen.query_one('#cl-launch', Button).disabled)
+        texts = _texts(app.screen)
+        assert len(texts) > 5                                          # a real screen, not an empty one
+        joined = '\n'.join(texts).lower()
+        assert CL_NEEDLE not in joined and 'lane=' not in joined and 'llmgw' not in joined
+
+
+
+@pytest.mark.asyncio
+async def test_paid_row_does_not_take_the_initial_focus(tmp_path, monkeypatch):
+    """The action list keeps the first focus (↑/↓ and Enter work as before) — the new row sits
+    above it in the layout but must not steal focus from it."""
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    monkeypatch.setattr(claude_session, 'available', lambda *a, **k: True)
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(120, 60)) as pilot:
+        await _open_graphics(pilot, app)
+        await pilot.pause()
+        assert app.screen.focused is not None and app.screen.focused.id == 'actions', app.screen.focused
