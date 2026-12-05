@@ -43,7 +43,11 @@ def test_invalid_override_and_missing_dependency_are_named(tmp_path):
     env = dict(os.environ, MP_HYPERFRAMES=str(tmp_path / 'nope'))
     r = _cli('--check', env=env)
     assert r.returncode == 2 and 'MP_HYPERFRAMES' in r.stderr
-    env = dict(os.environ, PATH='/usr/bin:/bin')   # no ffmpeg
+    # no ffmpeg: PATH without brew AND an empty app cache — 0.8.19: the host's cached static
+    # fallback (~/.cache/motion-pipeline/ffmpeg-*, from --setup-render) made this pass for real
+    empty = tmp_path / 'empty-cache'
+    empty.mkdir()
+    env = dict(os.environ, PATH='/usr/bin:/bin', MP_CACHE_DIR=str(empty))
     r = _cli('--check', env=env)
     assert r.returncode == 3 and 'missing dependency: ffmpeg' in r.stderr and 'brew install' in r.stderr
 
