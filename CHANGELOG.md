@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.20] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
+## [0.8.21] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
 
 - **Banding is checked again in projects with AI graphics.** A scene whose AI graphics draw over
   the top strip used to skip the banding (chroma) check entirely. The render now also captures one
@@ -21,9 +21,16 @@
   rendered as slide-up now fails as it should. Gate reports name every failing test (`-rfEs`).
   Two tests that depended on the machine (a cached ffmpeg, start-up time under heavy load) are
   hermetic now.
-- Also contains the post-0.8.19 review fix from main (route-neutral osascript failure status;
-  `available()` survives a bad rtc override).
 - hyperframes 0.10.15 and ffmpeg 9.1 are still the newest (checked at release).
+
+## [0.8.20] — 2026-12-05 — the paid session uses your own Claude setup
+
+- **"Start Claude session" no longer borrows another Claude session's credentials.** When the
+  terminal the menu runs in was itself started from a running Claude session, every new window
+  inherited that session's environment, including its API key. The paid session then opened on
+  that key instead of yours, and failed once that key's budget was used up. The menu now
+  recognises such an inherited environment, ignores its credentials, and starts the session the
+  way your own Claude setup does.
 
 ## [0.8.19] — 2026-12-05 — a paid Claude session next to the free models
 

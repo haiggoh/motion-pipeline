@@ -60,7 +60,26 @@ _CREDENTIAL_VARS = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE
                     'CLAUDE_CODE_OAUTH_TOKEN')
 
 
+# set only inside a RUNNING Claude Code session: an env that has them was inherited from one
+# (e.g. Terminal.app started by a session), so its credentials are that session's, not the user's
+_SESSION_MARKERS = ('CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID')
+_SESSION_VARS = _SESSION_MARKERS + (
+    'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR', 'CLAUDE_ENV_FILE',
+    'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
+    'CLAUDE_CODE_SESSION_ATTENDED')
+
+
+def leaked_vars(env):
+    """The parent-session vars (its markers + credentials) a new window must not inherit; ()
+    when the env is a real shell's."""
+    if not any(env.get(m) for m in _SESSION_MARKERS):
+        return ()
+    return tuple(v for v in _SESSION_VARS + _CREDENTIAL_VARS if v in env)
+
+
 def _shell_has_credentials(env):
+    if leaked_vars(env):
+        return False
     return any(env.get(v) for v in _CREDENTIAL_VARS) or any(
         k.startswith('CLAUDE_CODE_USE_') and v for k, v in env.items())
 
@@ -94,10 +113,12 @@ def rtc_argv(rtc, model, effort, project_dir, prompt):
             '--label', 'motion-pipeline graphics', '--', '--model', model, '--effort', effort]
 
 
-def direct_inner(cmd, model, effort, project_dir, prompt):
+def direct_inner(cmd, model, effort, project_dir, prompt, scrub=()):
     """The shell line a new Terminal window runs. A wrapper takes Claude's flags after its own
-    `--`; the prompt is always a positional after `--` (interactive, never -p)."""
-    lead = list(cmd) + (['--'] if tuple(cmd) != ('claude',) else [])
+    `--`; the prompt is always a positional after `--` (interactive, never -p). `scrub` vars are
+    dropped first (`env -u`): the window inherits Terminal.app's env, leaks included."""
+    drop = ['env'] + [x for v in scrub for x in ('-u', v)] if scrub else []
+    lead = drop + list(cmd) + (['--'] if tuple(cmd) != ('claude',) else [])
     argv = lead + ['--model', model, '--effort', effort, '--', prompt]
     return f'cd {shlex.quote(project_dir)} && ' + ' '.join(shlex.quote(a) for a in argv)
 
@@ -121,25 +142,28 @@ def parse_rtc(returncode, stdout):
     return False, f'could not open a Claude session (launcher exit {returncode})'
 
 
-def _run(argv, timeout):
-    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=timeout)
+def _run(argv, timeout, env=None):
+    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=timeout,
+                          env=env)
 
 
 def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None, path=None):
     """ONE launch attempt -> (ok, status). rtc when found, else the direct command via
     osascript. A failed rtc launch is reported, never retried another way (two windows)."""
     run = runner or _run
+    scrub = leaked_vars(os.environ if env is None else env)
     rtc = find_rtc_launcher(env, home, path)
     if rtc:
+        clean = {k: v for k, v in (os.environ if env is None else env).items() if k not in scrub}
         try:
-            r = run(rtc_argv(rtc, model, effort, project_dir, prompt), RTC_TIMEOUT_S)
+            r = run(rtc_argv(rtc, model, effort, project_dir, prompt), RTC_TIMEOUT_S, env=clean)
         except subprocess.TimeoutExpired:
             return False, 'Claude session launch timed out'
         return parse_rtc(r.returncode, r.stdout)
     cmd = find_direct_command(path, env)
     if cmd is None:
         return False, 'Claude Code is not installed'
-    inner = direct_inner(cmd, model, effort, project_dir, prompt)
+    inner = direct_inner(cmd, model, effort, project_dir, prompt, scrub)
     argv = ['osascript', '-e', 'tell application "Terminal" to do script ' + _applescript_string(inner)]
     try:
         r = run(argv, OSASCRIPT_TIMEOUT_S)
