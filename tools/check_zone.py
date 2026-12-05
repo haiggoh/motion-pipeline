@@ -41,6 +41,10 @@ def main(argv=None):
     bad = 0
     taken = set()
     zones = project.active_zones(p)
+    # part 2 Task 6: the gate checks the REDUCED layout a key-words page actually shows
+    from motion_pipeline import ai_layer
+    mode = generate.text_mode(p)
+    picks = ai_layer.load_text_picks(a.project, tr['words'])
     for sec in tr['sections']:
         words = [w for w in tr['words'] if w['section'] == sec['name']]
         if not words:
@@ -58,7 +62,10 @@ def main(argv=None):
             zs = zs_c + [z for z in zones if z['section'] == pg['name']]
             f_px = pg['font_px']
             line_h = int(f_px * 1.25)
-            lines = style.layout(pg['words'], max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+            vis = generate.visible_words(pg['words'], mode, picks)
+            if not vis:
+                continue      # an empty key-words page has no text block to collide
+            lines = style.layout(vis, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
                                  measure=style.measure)
             block = generate.text_block(style, lines, W, H, f_px, line_h, zs)   # what generate emits
             if block is None:

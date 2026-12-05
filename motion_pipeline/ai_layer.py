@@ -171,6 +171,49 @@ def load_manifest(project_dir, words, extra_names=None):
     return out
 
 
+def load_text_picks(project_dir, words):
+    """part 2 Task 6: the AI's text picks from the manifest's optional sibling key
+      "text": {"keywords": ["w12", ...], "takeover": [{"from": "w88", "to": "w101"}]}
+    -> {'keywords': set of ids, 'takeover': [(from_id, to_id), ...]} (both empty when absent).
+    `words` = transcript model words, in transcript order. Overlapping spans are accepted."""
+    out = {'keywords': set(), 'takeover': []}
+    path = os.path.join(project_dir, MANIFEST)
+    if not os.path.isfile(path):
+        return out
+    with open(path) as f:
+        try:
+            m = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(f'{MANIFEST}: not valid JSON ({e})') from e
+    t = m.get('text') if isinstance(m, dict) else None
+    if t is None:
+        return out
+    if not isinstance(t, dict):
+        raise ValueError(f'{MANIFEST} text: want {{"keywords": [...], "takeover": [...]}}')
+    order = {w['id']: i for i, w in enumerate(words)}
+    kw = t.get('keywords', [])
+    if not isinstance(kw, list):
+        raise ValueError(f'{MANIFEST} text.keywords: want a list of word ids')
+    for wid in kw:
+        if wid not in order:
+            raise ValueError(f'{MANIFEST} text.keywords: unknown word id {wid!r}')
+    out['keywords'] = set(kw)
+    spans = t.get('takeover', [])
+    if not isinstance(spans, list):
+        raise ValueError(f'{MANIFEST} text.takeover: want a list of {{"from", "to"}} spans')
+    for i, s in enumerate(spans):
+        where = f'{MANIFEST} text.takeover[{i}]'
+        if not isinstance(s, dict) or set(s) != {'from', 'to'}:
+            raise ValueError(f'{where}: want {{"from": <word id>, "to": <word id>}}')
+        for k in ('from', 'to'):
+            if s[k] not in order:
+                raise ValueError(f'{where}.{k}: unknown word id {s[k]!r}')
+        if order[s['from']] > order[s['to']]:
+            raise ValueError(f'{where}: "from" {s["from"]!r} comes after "to" {s["to"]!r} in the transcript')
+        out['takeover'].append((s['from'], s['to']))
+    return out
+
+
 SFX_EXTS = ('.wav', '.aif', '.aiff', '.flac', '.mp3', '.m4a')
 
 

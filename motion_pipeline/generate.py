@@ -266,6 +266,45 @@ def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
     return _block_y(lines, W, H, font_px, line_h, zones, bleed) is not None
 
 
+KEYWORD_MODES = ('keywords', 'keywords-takeover')
+TAKEOVER_MODES = ('takeover', 'keywords-takeover')
+
+
+def text_mode(pj):
+    """The CURRENT decisions.text_mode preset; absent or {"other": ...} reads as 'full'."""
+    m = (pj.get('decisions') or {}).get('text_mode')
+    return m if isinstance(m, str) else 'full'
+
+
+def visible_words(words, mode, picks):
+    """part 2 Task 6: the words a page SHOWS — only the key words in a key-words mode with a
+    non-empty keyword set, else all of them. generate and tools/check_zone.py both lay out this."""
+    if mode in KEYWORD_MODES and picks['keywords']:
+        return [w for w in words if w['id'] in picks['keywords']]
+    return words
+
+
+def takeover_js(mode, picks, times, start, end):
+    """Positional tl.set lines hiding the page's text lines for each takeover span's overlap with
+    this page [start, end) (absolute seconds); overlapping spans union. visibility, not opacity:
+    the styles reveal lines/spans by opacity, which a takeover must not overwrite."""
+    if mode not in TAKEOVER_MODES:
+        return []
+    spans = sorted((max(times[a]['start'], start) - start, min(times[b]['end'], end) - start)
+                   for a, b in picks['takeover']
+                   if times[a]['start'] < end and times[b]['end'] > start)
+    merged = []
+    for h, s in spans:
+        if merged and h <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], s)
+        else:
+            merged.append([h, s])
+    sel = "document.querySelectorAll('.line')"
+    return [ln for h, s in merged for ln in (
+        f"tl.set({sel}, {{visibility: 'hidden'}}, {h:.3f});",
+        f"tl.set({sel}, {{visibility: 'visible'}}, {s:.3f});")]
+
+
 def generate(project_path, variant='default', max_seconds=None):
     """Generate src/ for one project+variant (the variant's colour overlay applied to the base
     scheme — scheme.resolve_variant). Returns the list of written files."""
@@ -381,6 +420,8 @@ def generate(project_path, variant='default', max_seconds=None):
     ai = ai_layer.load_manifest(project_path, tr['words'],
                                 extra_names=[s['name'] for s in scenes]
                                 + [s['topic'] for s in scenes] + [s['chapter'] for s in scenes])
+    mode = text_mode(pj)
+    picks = ai_layer.load_text_picks(project_path, tr['words'])
     ai_out = os.path.join(out_dir, 'ai_graphics')
     _sh.rmtree(ai_out, ignore_errors=True)
     for g in ai:
@@ -415,10 +456,11 @@ def generate(project_path, variant='default', max_seconds=None):
         words = sp['words']
         rel = {w['id']: {'start': times[w['id']]['start'] - start,
                          'end': times[w['id']]['end'] - start} for w in words}
+        vis = visible_words(words, mode, picks)   # key-words mode: the page shows only these
         if style.one_at_a_time:
             # each word hides when the next starts (stable sort: of two words sharing a start the
             # later one in the transcript wins, the earlier gets out <= start and never shows)
-            order = sorted((w['id'] for w in words), key=lambda i: rel[i]['start'])
+            order = sorted((w['id'] for w in vis), key=lambda i: rel[i]['start'])
             for a, b in itertools.pairwise(order):
                 rel[a]['out'] = rel[b]['start']
         # D1': a chapter's zones apply to all its pages (topic- and page-named zones too)
@@ -428,10 +470,11 @@ def generate(project_path, variant='default', max_seconds=None):
         # chapter (D2 byte-identity), the base font for a paginated page; plan_pages
         # already guaranteed the fit, this is the safety net that keeps the error named
         f_px = sp['font_px']
-        lines = style.layout(words, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
-                             measure=style.measure)
+        lines = style.layout(vis, max(8, int(W * 0.84 / (f_px * 0.52))), f_px,
+                             measure=style.measure) if vis else []
         lh = int(f_px * 1.25)
-        tb = text_block(style, lines, W, H, f_px, lh, zs)
+        # a key-words page without a key word renders an empty text block (check-graphics names it)
+        tb = text_block(style, lines, W, H, f_px, lh, zs) if lines else (0, 0, 0, 0)
         if tb is None:
             raise ValueError(f'section "{sec_name}" does not fit one frame at {aspect} — '
                              'split it with a # heading or move the zone')
@@ -526,6 +569,7 @@ def generate(project_path, variant='default', max_seconds=None):
             t0 = rel[lines[li + 1][0][0]['id']]['start']
             dim_js.append(f"tl.to(document.querySelectorAll('.line[data-line=\"{li}\"] span'), "
                           f"{{color: '{palette['secondary_text']}', duration: 0.3}}, {t0:.3f});")
+        dim_js += takeover_js(mode, picks, times, start, end)   # nothing outside takeover modes
         dim_js_s = '\n'.join(dim_js)
         page = f"""<!doctype html><html><head><meta charset="utf-8"><style>
 {font_css}

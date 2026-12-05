@@ -365,22 +365,52 @@ def prepare_inputs(project_dir, progress=None):
     return p
 
 
+def _text_mode_warnings(project_dir, p, model, picks):
+    """part 2 Task 6: warn (stdout, exit code unchanged) when the CURRENT text_mode lacks picks of
+    its kind, and name key-words pages that hold no key word. Stale other-kind picks are ignored."""
+    from .generate import KEYWORD_MODES, TAKEOVER_MODES, text_mode
+    mode = text_mode(p)
+    for kind, modes in (('keywords', KEYWORD_MODES), ('takeover', TAKEOVER_MODES)):
+        if mode in modes and not picks[kind]:
+            print(f"check-graphics: warning: text_mode '{mode}' is set but manifest.json has no "
+                  f'"{kind}" picks — full text renders')
+    if mode not in KEYWORD_MODES or not picks['keywords']:
+        return
+    # pages from the last generate (src/scenes.json), else one page per chapter
+    sp = os.path.join(project_dir, 'src', 'scenes.json')
+    idx = {w['id']: i for i, w in enumerate(model['words'])}
+    pages = []
+    for e in (load_json(sp) if os.path.isfile(sp) else model.get('sections', [])):
+        if e.get('words'):
+            lo, hi = idx.get(e['words'][0], 0), idx.get(e['words'][-1], -1)
+            ids = {w['id'] for w in model['words'][lo:hi + 1]}
+        else:
+            ids = {w['id'] for w in model['words'] if w['section'] == e['name']}
+        pages.append((e['name'], ids))
+    bare = [name for name, ids in pages if not ids & picks['keywords']]
+    if bare:
+        print(f'check-graphics: warning: no key word on page(s) {", ".join(bare)} — '
+              'their text block stays empty')
+
+
 def check_graphics(project_dir):
     """Task 22: validate the AI manifest (+ SFX + licences) and that every referenced file is used.
     exit 0 ok / 1 problems listed / 3 project error."""
     from . import ai_layer
     from . import project as pm
     try:
-        pm.load(project_dir)
+        p = pm.load(project_dir)
         timing = load_json(os.path.join(project_dir, 'timing.json')) \
             if os.path.isfile(os.path.join(project_dir, 'timing.json')) else {'words': []}
         model = load_json(os.path.join(project_dir, 'transcript_model.json')) \
             if os.path.isfile(os.path.join(project_dir, 'transcript_model.json')) \
             else {'sections': [], 'words': timing.get('words', [])}
         entries = ai_layer.load_manifest(project_dir, model['words'])
+        picks = ai_layer.load_text_picks(project_dir, model['words'])
     except (ValueError, OSError, json.JSONDecodeError) as e:
         print(f'check-graphics: project error: {e}', file=sys.stderr)
         return 3
+    _text_mode_warnings(project_dir, p, model, picks)
     # every ai_graphics file must be referenced by a manifest entry
     gdir = os.path.join(project_dir, ai_layer.DIR)
     referenced = {g['file'] for g in entries if g.get('file')}  # shapes: entries reference no file
