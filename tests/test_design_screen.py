@@ -16,15 +16,32 @@ async def _wait_page(scr, pilot, qid):
     qs = decisions.questions()
     i = [q.id for q in qs].index(qid)
     want = f'Design decisions — {i + 1} of {len(qs)}: {qs[i].title}'
+    import time
+
     from textual.css.query import NoMatches
-    for _ in range(100):
+    deadline = time.monotonic() + 10     # generous: -n 12 starves the event loop
+    while time.monotonic() < deadline:
         await pilot.pause(0.05)
+        task = getattr(scr, '_render_task', None)
+        if task is not None and not task.done():
+            continue                     # the title updates FIRST; the body is still mounting
         try:
-            if str(scr.query_one('#page-title').render()) == want:
+            if (str(scr.query_one('#page-title').render()) == want
+                    and scr.query('#page-buttons')):   # mounted last by render_page
                 return
         except NoMatches:
             continue
-    raise AssertionError(f'page never rendered: {want!r}')
+    raise AssertionError(f'page never fully rendered: {want!r}')
+
+async def _wait_saved(scr, pilot):
+    """A pressed Save is a queued message: wait for its status line, never one pause."""
+    import time
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        await pilot.pause(0.05)
+        if str(scr.query_one('#status').render()).startswith('saved') or str(scr.query_one('#error').render()):
+            return
+    raise AssertionError('Save never reported a result')
 
 def _app_with_project(tmp_path):
     d = make_project(str(tmp_path / 'p'))
@@ -101,7 +118,7 @@ async def test_skip_leaves_key_absent(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('style')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'style')
         scr.skip_current()
         scr.save()
         await pilot.pause()
@@ -117,7 +134,7 @@ async def test_answer_then_skip_removes_key(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('style')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'style')
         scr.answer_current('bold-shapes')
         scr.save()
         await pilot.pause()
@@ -152,11 +169,11 @@ async def test_chapters_disabled_before_timings(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('chapters')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'chapters')
         assert scr.chapters_disabled(), 'chapters page must be disabled without fresh timings'
         scr.answer_current('key-moments')          # another page saves fine
         scr.goto_page('density')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'density')
         scr.answer_current('key-moments')
         scr.save()
         await pilot.pause()
@@ -227,7 +244,7 @@ async def test_page_header_tracks_page_number_and_title(tmp_path):
         qs = decisions.questions()
         assert str(scr.query_one('#page-title').render()) == f'Design decisions — 1 of {len(qs)}: {qs[0].title}'
         scr.goto_page('sfx')
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'sfx')
         i = [q.id for q in qs].index('sfx')
         assert str(scr.query_one('#page-title').render()) == f'Design decisions — {i + 1} of {len(qs)}: {qs[i].title}'
 
@@ -278,7 +295,7 @@ async def test_navigation_buttons_and_summary_page(tmp_path):
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
-        await pilot.pause()
+        await _wait_page(scr, pilot, 'text_animation')
         scr.query_one('#next', Button).press()
         await _wait_page(scr, pilot, 'text_mode')
         assert scr.current_id() == 'text_mode', scr.current_id()
@@ -309,8 +326,30 @@ async def test_click_radio_button_through_next_and_save(tmp_path):
         await _wait_page(scr, pilot, 'density')
         scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
         scr.query_one('#save', Button).press()
-        await pilot.pause()
+        await _wait_saved(scr, pilot)
         assert _saved(d)['decisions']['style'] == 'line-art', _saved(d).get('decisions')
+
+
+@pytest.mark.asyncio
+async def test_wait_page_returns_only_once_the_page_is_fully_mounted(tmp_path, monkeypatch):
+    """The title updates before the body mounts; under load a title-only wait returned while
+    #back/#next/#save were still missing (NoMatches under -n 12). Widen that window on purpose."""
+    import asyncio
+    slow_single = DesignScreen._render_single
+
+    async def _slow(self, page, q):
+        await asyncio.sleep(0.4)
+        await slow_single(self, page, q)
+    monkeypatch.setattr(DesignScreen, '_render_single', _slow)
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await _wait_page(scr, pilot, 'text_animation')
+        scr.goto_page('style')
+        await _wait_page(scr, pilot, 'style')
+        assert scr.query('#back') and scr.query('#next'), 'buttons must be mounted when the wait returns'
+        assert scr.query('#options RadioButton'), 'options must be mounted when the wait returns'
 
 
 @pytest.mark.asyncio
@@ -341,10 +380,9 @@ async def test_click_chapter_checkbox_through_save(tmp_path, monkeypatch):
             raise AssertionError('#chk-1 never mounted')
         await pilot.click('#chk-1')
         await pilot.pause()
-        scr.query_one('#save', Button).press() if scr.query('#save') else None
         scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
         scr.query_one('#save', Button).press()
-        await pilot.pause()
+        await _wait_saved(scr, pilot)
         dec = _saved(d).get('decisions', {})
         assert dec.get('chapters') == ['Chorus 2'], dec
         assert str(scr.query_one('#error').render()) == '', scr.query_one('#error').render()
