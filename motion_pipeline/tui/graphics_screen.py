@@ -25,7 +25,7 @@ def _pbcopy(text):
 
 class GraphicsScreen(SubmenuScreen):
     TITLE = 'Add motion graphics'
-    ACTIONS: ClassVar[list] = [('open', 'Open the playbook'), ('reveal', 'Show the project folder in Finder'),
+    ACTIONS: ClassVar[list] = [('reveal', 'Show the project folder in Finder'),
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
 
     CSS = '#fa-slot { height: auto; }'
@@ -131,10 +131,8 @@ class GraphicsScreen(SubmenuScreen):
             text = (
                 f'1. Your timings are saved ({n_words} words, {label}). Graphics '
                 f'attach to them, so a new VO take re-times them automatically.\n'
-                f'2. Give your AI two things: this project folder ({show_path(str(pd))}) and the '
-                f'playbook {playbook.OUT_NAME} inside it.\n'
-                '3. Tell it: "Read MOTION_GRAPHICS_PLAYBOOK.md first and follow it." '
-                '(the "Copy the hand-off prompt" action copies this to the clipboard.)\n'
+                f'2. Give your AI this project folder ({show_path(str(pd))}).\n'
+                '3. Use "Copy the hand-off prompt" to copy the starting prompt to your AI.\n'
                 '4. The AI only adds files in ai_graphics/ — it never changes your settings. '
                 'When it is done, choose "Check AI graphics" here, then render in step 7.')
         yield Static(text, id='instructions')
@@ -182,9 +180,7 @@ class GraphicsScreen(SubmenuScreen):
         return free_agents.FIRST_PROMPT.format(playbook=self.playbook_path())
 
     def on_action(self, action_id):
-        if action_id == 'open':
-            subprocess.Popen(['open', self.playbook_path()])
-        elif action_id == 'reveal':
+        if action_id == 'reveal':
             subprocess.Popen(['open', '-R', self.require_project()])
         elif action_id == 'copy':
             _pbcopy(self.hand_off_prompt())

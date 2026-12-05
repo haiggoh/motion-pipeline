@@ -131,7 +131,9 @@ def test_launch_builds_quoted_osascript_roundtrip(tmp_path):
     parts = shlex.split(inner)
     assert parts == ['cd', project, '&&', fa.launcher, 'nvidia-glm53', '--effort', 'high',
                      '--prompt', prompt]
-    assert playbook_path in prompt and 'AskUserQuestion' in prompt
+    # 0.9.0 Task 7: the new hand-off prompt points at the playbook's section 0 decisions
+    assert playbook_path in prompt and 'Section 0 lists what I already decided' in prompt
+    assert 'AskUserQuestion' not in prompt
     # link form: --prompt carries the playbook path in the text; --prompt-file never used
     assert '--prompt' in parts and '--prompt-file' not in parts
     assert parts[parts.index('--effort') + 1] == 'high'  # explicit effort, never a stored default

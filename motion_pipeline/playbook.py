@@ -11,6 +11,65 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates',
 OUT_NAME = 'MOTION_GRAPHICS_PLAYBOOK.md'
 
 
+def _decisions_sections(p, chapter_names):
+    """part 2 Task 7: (decisions_made, ask_only) for section 0 — the app's answers, and the
+    skipped questions with the same option sets the wizard offers."""
+    from . import decisions
+    dec = p.get('decisions', {})
+    made, ask = [], []
+    skipped = set(decisions.skipped(p))
+    for q in decisions.questions():
+        opts = q.options or tuple((c, c) for c in chapter_names)
+        labels = dict(opts)
+        if q.id in dec:
+            v = dec[q.id]
+            if isinstance(v, dict):
+                made.append(f'- {q.title} — the user\'s own brief: "{v["other"]}"')
+            elif isinstance(v, list):
+                made.append(f'- {q.title} — {", ".join(v)}')
+            elif q.multi:                       # chapters given as free text
+                made.append(f'- {q.title} — the user\'s own brief: "{v}"')
+            else:
+                made.append(f'- {q.title} — {labels.get(v, v)}')
+        elif q.id in skipped:
+            pick = 'pick any' if q.multi else 'pick one'
+            ask.append(f'- {q.title} (`{q.id}`, {pick}): '
+                       + ' / '.join(lbl for _id, lbl in opts) + ' / something else')
+    return ('\n'.join(made) or '(none yet — every question below is open)',
+            '\n'.join(ask) or 'Nothing skipped — summarise the plan and ask for a go.')
+
+
+_KEYWORDS_HOW = ('- Key words: add `"keywords": ["w12", ...]` (word ids from the scene table) to the '
+                 'manifest\'s `"text"` key. A page then shows ONLY its key words; a page without one '
+                 'shows no text (check-graphics names it). Pick the words that carry the meaning.')
+_TAKEOVER_HOW = ('- Takeovers: add `"takeover": [{"from": "w88", "to": "w101"}]` to the manifest\'s '
+                 '`"text"` key. The page\'s text is hidden from the first word\'s start to the last '
+                 'word\'s end while your graphic carries the moment — use it for a chart, a big number '
+                 'or a full-frame illustration, not for ordinary lines. Keep a span inside the scene it '
+                 'belongs to; one that crosses pages hides the text on each page for the overlap.')
+
+
+def _text_mode_section(p):
+    """part 2 Task 7: section 10, rendered from decisions.text_mode (the Task 6 "text" key)."""
+    v = p.get('decisions', {}).get('text_mode')
+    shape = ('Shape: `"text": {...}` next to `"graphics"` in `ai_graphics/manifest.json`; word ids '
+             'only, never seconds. `--check-graphics` validates the ids and warns when the mode '
+             'has no picks yet (then full text renders).')
+    if v == 'full':
+        return ('Text mode: full text — every word renders. Write no "text" key; keep your graphics '
+                'inside the keep-out zones so they never cover the text.')
+    if v == 'keywords':
+        return f'Text mode: key words only.\n{_KEYWORDS_HOW}\n{shape}'
+    if v == 'takeover':
+        return f'Text mode: full text with takeovers.\n{_TAKEOVER_HOW}\n{shape}'
+    if v == 'keywords-takeover':
+        return f'Text mode: key words plus takeovers.\n{_KEYWORDS_HOW}\n{_TAKEOVER_HOW}\n{shape}'
+    lead = (f'Text mode: the user\'s own brief: "{v["other"]}" — map it onto the modes below.'
+            if isinstance(v, dict) else
+            'Text mode was skipped — ask it (section 0). Full text needs no "text" key; otherwise:')
+    return f'{lead}\n{_KEYWORDS_HOW}\n{_TAKEOVER_HOW}\n{shape}'
+
+
 def write_playbook(project_dir):
     """Render the playbook into <project>/MOTION_GRAPHICS_PLAYBOOK.md; returns the path."""
     p = project_mod.load(project_dir)
@@ -69,6 +128,8 @@ def write_playbook(project_dir):
     example_words = [w['id'] for w in words if w.get('section') == scenes[0]['name']] if scenes else []
     example_word = example_words[0] if example_words else (words[0]['id'] if words else 'w0')
     example_section = scenes[0]['name'] if scenes else 'Intro'
+    chapter_names = (load_json(tr_path).get('sections', []) if os.path.isfile(tr_path) else [])
+    decisions_made, ask_only = _decisions_sections(p, [s['name'] for s in chapter_names])
     text = read_text(TEMPLATE)
     for key, val in {
         'project_name': p['name'], 'width': W, 'height': H, 'fps': fps, 'aspect': p['aspect'],
@@ -76,6 +137,8 @@ def write_playbook(project_dir):
         'zones_table': zones_table, 'project_dir': project_dir,
         'manifest_entries': manifest_entries, 'example_word': example_word,
         'example_section': example_section,
+        'decisions_made': decisions_made, 'ask_only': ask_only,
+        'text_mode_section': _text_mode_section(p),
     }.items():
         text = text.replace('{' + key + '}', str(val))
     out = os.path.join(project_dir, OUT_NAME)

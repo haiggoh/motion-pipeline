@@ -15,8 +15,21 @@
 - Pre-ship review fixes: chapter picks save the section name (a real checkbox click), Back and
   page jumps keep the current selection, and re-opening the wizard prefills from the project.
 
-_In progress for 0.9.0: Part C (text modes from the AI's picks, playbook section 0 from the
-decisions, skills per project) and better lyric recognition on sung vocals._
+- **Text modes from the AI's picks** (Part C Task 6): `keywords` shows only the picked words on
+  a page, `takeover` hides a page's text over a word span; both come from a `"text"` key in
+  `ai_graphics/manifest.json`, validated by `--check-graphics` (per-kind warning when the mode's
+  picks are missing — full text then renders), and the zone gate measures the reduced layout.
+- **The playbook's section 0 is generated from the in-app decisions** (Part C Task 7): answered
+  questions are listed (a quoted "something else" is the user's own brief), only skipped ones are
+  asked; the hand-off prompt agrees with section 0; a new section 10 explains the text-mode
+  picks; the wrap-up asks before deleting the test renders in `scratch/ai-test/`; the graphics
+  step no longer offers "Open the playbook".
+- Deferred 0.8.21 minors folded in: a zone-gate rc 2 now reads "check_zone.py rejected its
+  arguments", not "crashed" (still exit 3), and the background-only chroma check rewrites the
+  composition root's `data-duration` only, never an earlier one in the file.
+
+_In progress for 0.9.0: Part C skills-per-project (Task 8) and better lyric recognition on sung
+vocals (measurement spike)._
 
 ## [0.8.21] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
 

@@ -8,14 +8,15 @@ Project facts (live): frame {width}x{height} at {fps} fps, aspect {aspect}. Pale
 {palette_table}
 Fonts per role: {fonts_table}
 
-## 0 Start with questions
+## 0 Decisions already made
 
-Before designing anything, ask the user with AskUserQuestion (multiple choice, recommended option
-first): overall style (clean line-art / bold shapes / data-viz / iconographic), density (key
-moments only / every section / continuous), which sections get graphics (multi-select from the
-scene table below), colour use (palette accent only / full palette), SFX character (subtle UI
-clicks and whooshes / cinematic hits / none) and loudness. Then summarise the plan and ask for a
-go.
+The user answered these in the app (step "Design decisions"). Do not ask them again; a quoted
+text is the user's own brief — follow it.
+{decisions_made}
+
+Ask only these (the user skipped them — ask with AskUserQuestion, multiple choice, recommended
+option first, plus "something else"):
+{ask_only}
 
 ## 1 The three zones
 
@@ -128,4 +129,10 @@ viewed still per graphic.
 Tell the user to open the menu's Render step. Never edit menu-owned files (this playbook,
 `AGENTS.md`, `project.json`), never render the masters yourself.
 
+Before handing back, ask the user whether to delete the test renders in scratch/ai-test/ — delete them only on a yes.
+
 Current manifest entries: {manifest_entries}
+
+## 10 Text modes and keep-out zones
+
+{text_mode_section}

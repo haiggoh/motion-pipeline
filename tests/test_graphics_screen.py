@@ -51,7 +51,9 @@ async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(t
         tr = json.load(open(os.path.join(pd, 'transcript_model.json')))
         # 0.8.3: sections are called chapters (D1'); pages appear once a generate has run
         assert f'{len(tr["words"])} words' in text and f'{len(tr["sections"])} chapters' in text
-        assert 'MOTION_GRAPHICS_PLAYBOOK.md' in text and pd in text
+        # 0.9.0 Task 7: the playbook is app-owned — the instructions never name it, the hand-off
+        # prompt (which the AI reads) carries it instead
+        assert 'Copy the hand-off prompt' in text and pd in text
         assert os.path.isfile(os.path.join(pd, 'MOTION_GRAPHICS_PLAYBOOK.md'))  # regenerated on visit
         # free-agents absent: no Selects, the install hint + manual route instead
         assert not app.screen.query('#fa-model') and not app.screen.query('#fa-effort')
@@ -78,7 +80,9 @@ async def test_copy_prompt_pipes_link_form_to_pbcopy(tmp_path, monkeypatch):
         await pilot.pause()
     text = captured['text']
     assert os.path.join(pd, 'MOTION_GRAPHICS_PLAYBOOK.md') in text
-    assert 'Read' in text and 'follow it exactly' in text and 'AskUserQuestion' in text
+    # 0.9.0 Task 7: the copied prompt points the AI at the playbook's section 0 decisions
+    assert 'Read' in text and 'follow it exactly' in text
+    assert 'Section 0 lists what I already decided' in text and 'AskUserQuestion' not in text
 
 
 @pytest.mark.asyncio

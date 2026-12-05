@@ -234,8 +234,9 @@ def prefetch():
     load_async()
 
 
-FIRST_PROMPT = ('Read {playbook} first and follow it exactly. Begin with section 0: ask me '
-                'your design questions with AskUserQuestion before you create or change any file.')
+FIRST_PROMPT = ('Read {playbook} first and follow it exactly. Section 0 lists what I already decided '
+                'in the app — ask me only the questions it marks as skipped, then summarise and '
+                'ask for a go.')
 
 
 def _applescript_string(s):
