@@ -181,10 +181,17 @@ trap 'rc=$?; [ $rc -ne 0 ] && diag "FAILED rc=$rc $DIAG_ERR"' EXIT
 # zone gate BEFORE any capture (Task 13): recomputes the layout; a failure stops before minutes
 # are spent. exit 6.
 if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
-  if ! "$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT"; then
+  zone_rc=0
+  "$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT" || zone_rc=$?
+  if [ "$zone_rc" = 1 ]; then
     echo "zone gate: a text block intersects an active keep-out zone — see above (exit 6)" >&2
     DIAG_ERR='zone gate: text block intersects an active keep-out zone'
     exit 6
+  elif [ "$zone_rc" != 0 ]; then
+    # 0.8.19: a crash (import error, bad project.json) is a setup failure, never a layout verdict
+    echo "zone gate: check_zone.py crashed (rc $zone_rc) — see above (exit 3)" >&2
+    DIAG_ERR='zone gate: check crashed'
+    exit 3
   fi
   DIAG_GATES='zone gate: OK'
   # 0.8.16 frame gate inputs: frame size, the ONE margin constant (generate.SAFE_MARGIN), the

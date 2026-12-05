@@ -152,6 +152,37 @@ def test_zone_overlap_fails_before_hyperframes(tmp_path):
     assert open(calls).read().strip() == '', 'hyperframes must not be called after a zone-gate failure'
 
 
+def _crashing_zone_project(tmp_path):
+    """A project check_zone.py cannot even load (invalid text_style -> ValueError)."""
+    p = make_project(tmp_path / 'c')
+    pj_path = os.path.join(p, 'project.json')
+    pj = json.load(open(pj_path))
+    pj['text_style'] = 'no-such-style'
+    json.dump(pj, open(pj_path, 'w'))
+    return p
+
+
+def test_check_zone_crash_exits_3(tmp_path):
+    """0.8.19: an uncaught exception used to exit 1 — the same code as 'offenders found'."""
+    p = _crashing_zone_project(tmp_path)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_zone.py'), '--project', p],
+                       capture_output=True, text=True)
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'check_zone: crashed: ValueError' in r.stderr
+
+
+def test_zone_check_crash_is_not_reported_as_a_zone_hit(tmp_path):
+    """0.8.19 (seen 2026-12-04: ModuleNotFoundError PIL -> 'intersects a keep-out zone'): a crashed
+    check is a setup failure (exit 3), never a layout verdict (exit 6)."""
+    p = _crashing_zone_project(tmp_path)
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'zone gate: check_zone.py crashed (rc 3)' in r.stderr
+    assert 'keep-out zone' not in r.stderr
+    assert open(calls).read().strip() == '', 'hyperframes must not be called after a crashed zone check'
+
+
 def test_disk_guard_scales_with_duration(tmp_path):
     p = make_project(tmp_path / 'big', duration=600.0)  # 600 s at 25 fps, 1080p -> GBs
     b, calls = make_bin(tmp_path, with_df=True)         # fake df: ~1 GB free

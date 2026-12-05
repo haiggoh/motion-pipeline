@@ -76,4 +76,11 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    # 0.8.19: exit 1 means "offenders" only — a crash is exit 3, so render_scene.sh can tell them apart
+    try:
+        sys.exit(main())
+    except Exception as e:  # noqa: BLE001 — top-level crash handler: ANY crash must map to exit 3
+        import traceback
+        traceback.print_exc()
+        print(f'check_zone: crashed: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(3)
