@@ -238,13 +238,16 @@ async def test_refresh_adopts_a_new_install_even_when_the_models_match(tmp_path,
 
 from motion_pipeline import claude_session  # noqa: E402
 
-CL_NEEDLE = claude_session._KNOWN_WRAPPERS[0][0].lower()
+CL_NEEDLES = [w[0].lower() for w in claude_session._KNOWN_WRAPPERS]
 
 
 def _texts(screen):
-    from textual.widgets import Button, Static
+    """Everything a user can read: labels, buttons, dropdown values and the job log."""
+    from textual.widgets import Button, RichLog, Select, Static
     out = [str(w.render()) for w in screen.query(Static)]
     out += [str(b.label) for b in screen.query(Button)]
+    out += [str(s.value) + ' ' + str(s.query_one('SelectCurrent').render()) for s in screen.query(Select)]
+    out += [line.text for log in screen.query(RichLog) for line in log.lines]
     return out
 
 
@@ -331,6 +334,7 @@ async def test_paid_launch_passes_selected_model_effort_and_project(tmp_path, mo
         assert prompt == app.screen.hand_off_prompt()                  # the shared first prompt
         assert 'MOTION_GRAPHICS_PLAYBOOK.md' in prompt
         assert str(app.screen.query_one('#status', Static).render()) == 'Claude session started and replied'
+        assert str(app.screen.query_one('#error', Static).render()) == ''
         assert app.screen.query_one('#cl-launch', Button).disabled is False   # re-enabled
 
 
@@ -346,6 +350,7 @@ async def test_paid_failure_goes_to_the_error_line(tmp_path, monkeypatch):
         await _open_graphics(pilot, app)
         app.screen.query_one('#cl-launch', Button).press()
         await _settle(pilot, lambda: 'did not start' in str(app.screen.query_one('#error', Static).render()))
+        assert str(app.screen.query_one('#status', Static).render()) == ''   # not shown as progress too
 
 
 @pytest.mark.asyncio
@@ -438,7 +443,9 @@ async def test_graphics_screen_text_is_route_neutral(tmp_path, monkeypatch, rc, 
         texts = _texts(app.screen)
         assert len(texts) > 5                                          # a real screen, not an empty one
         joined = '\n'.join(texts).lower()
-        assert CL_NEEDLE not in joined and 'lane=' not in joined and 'llmgw' not in joined
+        assert not [n for n in CL_NEEDLES if n in joined]
+        assert 'lane=' not in joined and 'llmgw' not in joined and 'route=' not in joined
+        assert 'opus' in joined                                        # the dropdown text IS scanned
 
 
 
