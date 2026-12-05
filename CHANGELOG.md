@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.19] — 2026-12-05 — a paid Claude session next to the free models
+
+- **Add motion graphics: start a paid Claude session** (newest Opus or Sonnet) next to the free
+  models. Pick the model and effort, choose "Start Claude session", and it opens in a new
+  Terminal window like the free session: it reads the playbook, asks about the style, and only
+  adds files in ai_graphics/. It is offered even when free-agents is not installed; without
+  Claude Code the row says how to get it. The model is always Claude Code's newest Opus or
+  Sonnet, never a fixed version.
+- When run-to-completion is installed, the launch is checked: the screen says whether the
+  session started and answered, instead of only that a window opened.
+- Leaving the app while the free model list was still loading no longer raises an error in
+  the background.
+- One test checked a missing ffmpeg by hiding it from PATH, but the app's own ffmpeg copy in
+  its cache still answered, so the test failed on machines that had one. It now hides both.
+
 ## [0.8.18] — 2026-12-04 — the real-render tests run for real
 
 No change to the app itself: this release makes its test suite check what it claims to check.
