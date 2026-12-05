@@ -52,6 +52,17 @@ def test_ai_layers_are_hidden_and_the_composition_is_one_frame(tmp_path):
     assert 'data-duration="0.040"' in html and 'data-duration="3.850"' not in html   # 1/25 s
 
 
+def test_one_frame_is_never_rounded_below_a_frame(tmp_path):
+    """QC (GLM 5.3): 1/30 s at 3 decimals is 0.033 = 0.99 frames — hyperframes could render none."""
+    import re
+    for fps in (24, 25, 30, 50, 60, 90):
+        (tmp_path / str(fps)).mkdir()
+        r, out = _stage(tmp_path / str(fps), fps=str(fps))
+        assert r.returncode == 0, r.stderr
+        d = float(re.search(r'data-duration="([0-9.]+)"', (out / 'index.html').read_text()).group(1))
+        assert 1 <= d * fps < 2, (fps, d)
+
+
 def test_a_page_it_cannot_shorten_is_refused(tmp_path):
     r, _out = _stage(tmp_path, page=PAGE.replace(' data-duration="3.850"', ''))
     assert r.returncode == 3 and 'data-duration' in r.stderr

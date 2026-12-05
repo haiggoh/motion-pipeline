@@ -194,13 +194,16 @@ encode_master() {
 # are spent. exit 6.
 if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
   zone_rc=0
-  "$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT" || zone_rc=$?
-  if [ "$zone_rc" = 1 ]; then
+  zone_out=$("$PY" "$TOOLS/check_zone.py" --project "$PROJECT" --variant "$VARIANT" 2>&1) || zone_rc=$?
+  printf '%s\n' "$zone_out"
+  # a zone VERDICT is rc 1 AND an OFFENDER line: Python exits 1 for ANY uncaught error too —
+  # including an import that fails before check_zone's own handler exists (QC 2026-12-05)
+  if [ "$zone_rc" = 1 ] && grep -q '^OFFENDER ' <<<"$zone_out"; then
     echo "zone gate: a text block intersects an active keep-out zone — see above (exit 6)" >&2
     DIAG_ERR='zone gate: text block intersects an active keep-out zone'
     exit 6
   elif [ "$zone_rc" != 0 ]; then
-    # 0.8.19: a crash (import error, bad project.json) is a setup failure, never a layout verdict
+    # 0.8.20: a crash (import error, bad project.json) is a setup failure, never a layout verdict
     echo "zone gate: check_zone.py crashed (rc $zone_rc) — see above (exit 3)" >&2
     DIAG_ERR='zone gate: check crashed'
     exit 3
@@ -363,14 +366,20 @@ PY
     ai_ids=$( { grep -o 'data-ai-id="[^"]*"' "$scene" 2>/dev/null || true; } | sed 's/^data-ai-id="//; s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//')
     if [ -n "$overlap" ]; then
       # a keep-out zone over the strip is the user's own content: nothing to judge there
-      echo "chroma gate skipped: strip overlaps zone ($overlap)"
+      echo "chroma gate skipped: strip overlaps zone (${overlap}${ai_ids:+; AI graphic: $ai_ids})"
       DIAG_GATES="$DIAG_GATES; chroma $name: skipped (strip overlap)"
     elif [ -n "$ai_ids" ]; then
       # 0.8.19 (user: "Add background-only check"): the AI graphics draw over the strip, so judge
       # the app's OWN background — the same page without them, ONE frame, the master's encode.
-      # shortcut: a 1-frame encode's rate control can differ slightly from frame 0 of a full master
-      # (lookahead); the qpmax floor bounds both. Upgrade to N frames if the two ever disagree.
-      bg_fps=$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")
+      # A 1-frame encode reads slightly LOWER than frame 0 of a full encode (no lookahead): measured
+      # 2026-12-05 on projects/test's real background, 1.39 vs 1.43 (qpmax 16 and 18). So this check
+      # holds the proxy to 1.9 instead of 2.0 (2.5x the measured gap): it may fail a background a
+      # hair under the master limit, never pass one over it.
+      if ! bg_fps=$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json"); then
+        echo "chroma gate: cannot read the fps for the background-only check of $name (exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only fps unreadable for $name"
+        exit 3
+      fi
       if ! "$PY" "$TOOLS/bg_only_site.py" --site "$site" --out "$work/bgsite" --fps "$bg_fps"; then
         echo "chroma gate: could not stage the background-only page for $name (exit 3)" >&2
         DIAG_ERR="chroma gate: background-only staging failed for $name"
@@ -382,8 +391,12 @@ PY
         DIAG_ERR="chroma gate: background-only render failed for $name"
         exit 3
       fi
-      encode_master "$work/bgframes/frame_000001.png" "$work/bg.mp4" || exit 1
-      if "$PY" "$TOOLS/check_chroma_steps.py" --video "$work/bg.mp4" --frame 0 --strip "$strip" --max-step 2.0; then
+      if ! encode_master "$work/bgframes/frame_000001.png" "$work/bg.mp4"; then
+        echo "chroma gate: background-only encode FAILED for $name (exit 3)" >&2
+        DIAG_ERR="chroma gate: background-only encode failed for $name"
+        exit 3
+      fi
+      if "$PY" "$TOOLS/check_chroma_steps.py" --video "$work/bg.mp4" --frame 0 --strip "$strip" --max-step 1.9; then
         echo "chroma gate: $name OK (background-only; AI graphic: $ai_ids)"
         DIAG_GATES="$DIAG_GATES; chroma $name: OK (background-only)"
       else

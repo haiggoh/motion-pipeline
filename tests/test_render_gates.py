@@ -187,6 +187,37 @@ def test_zone_check_crash_is_not_reported_as_a_zone_hit(tmp_path):
     assert open(calls).read().strip() == '', 'hyperframes must not be called after a crashed zone check'
 
 
+def test_check_zone_crash_of_any_kind_exits_3(tmp_path):
+    """QC (GLM 5.3): narrowing the handler to ValueError stayed green — an OSError must exit 3 too."""
+    p = make_project(tmp_path / 'od')
+    pj = os.path.join(p, 'project.json')
+    os.chmod(pj, 0)                                     # exists, unreadable -> PermissionError (an OSError)
+    try:
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_zone.py'), '--project', p],
+                           capture_output=True, text=True)
+    finally:
+        os.chmod(pj, 0o644)                             # let pytest clean tmp_path
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'check_zone: crashed: PermissionError' in r.stderr
+
+
+def test_an_import_time_crash_is_not_a_zone_hit(tmp_path):
+    """QC (GLM 5.3): an import that fails BEFORE check_zone's handler exists exits 1 — the
+    offenders code. The 2026-12-04 incident shape: ModuleNotFoundError, rc 1, no OFFENDER line.
+    render_scene.sh must call that a crash (exit 3), never a keep-out-zone verdict."""
+    p = make_project(tmp_path / 'it')
+    b, _calls = make_bin(tmp_path)
+    fake_py = tmp_path / 'fake-python'
+    fake_py.write_text('#!/bin/sh\ncase "$1" in *check_zone.py)\n'
+                       '  echo "ModuleNotFoundError: No module named \'PIL\'" >&2; exit 1;;\nesac\n'
+                       f'exec {sys.executable} "$@"\n')
+    fake_py.chmod(0o755)
+    r = run_render(p, bin_dir=b, extra_env={'MP_PYTHON': str(fake_py)})
+    assert r.returncode == 3, (r.returncode, r.stderr[-400:])
+    assert 'zone gate: check_zone.py crashed (rc 1)' in r.stderr
+    assert 'keep-out zone' not in r.stderr
+
+
 def test_disk_guard_scales_with_duration(tmp_path):
     p = make_project(tmp_path / 'big', duration=600.0)  # 600 s at 25 fps, 1080p -> GBs
     b, calls = make_bin(tmp_path, with_df=True)         # fake df: ~1 GB free
@@ -440,6 +471,21 @@ def test_a_banded_background_under_an_ai_graphic_fails_the_gate(tmp_path):
     r = run_render(p, bin_dir=b, banded=True)
     assert r.returncode == 6, (r.returncode, r.stderr[-400:])
     assert 'chroma gate FAILED for scene_00_s (background-only' in r.stderr
+
+
+def test_the_background_check_measures_the_background_not_the_master(tmp_path):
+    """QC (GLM 5.3): 'check the MASTER instead of bg.mp4' stayed green, because both were banded or
+    both clean. Here an AI graphic ITSELF bands the strip (its script sets __BANDED): the master is
+    banded by the AI's own drawing, the page without it is clean — only the right file passes."""
+    p = make_project(tmp_path / 'ab')
+    page = os.path.join(p, 'src', 'scene_00_s.html')
+    html = open(page).read().replace(
+        '</body>', '<script src="ai_graphics/x.js" data-ai-id="band">window.__BANDED=true</script></body>', 1)
+    open(page, 'w').write(html)
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    assert 'chroma gate: scene_00_s OK (background-only; AI graphic: band)' in r.stdout, r.stdout[-400:]
 
 
 def test_a_zone_over_the_strip_still_skips_the_chroma_gate(tmp_path):

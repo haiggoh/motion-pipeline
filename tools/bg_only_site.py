@@ -13,6 +13,7 @@ whose AI graphics draw over the gate's strip.
 exit: 0 staged, 2 bad arguments, 3 no index.html / no data-duration / no </head> to inject into.
 """
 import argparse
+import math
 import os
 import re
 import shutil
@@ -29,7 +30,9 @@ def stage(site, out, fps):
         return f'no index.html in {site}'
     with open(html_path, encoding='utf-8') as f:
         html = f.read()
-    html, n = DURATION.subn(lambda m: f'{m.group(1)}{1 / fps:.3f}{m.group(2)}', html, count=1)
+    # rounded UP: 1/30 s at 3 decimals is 0.033 = 0.99 frames (QC 2026-12-05)
+    one = math.ceil(1000 / fps) / 1000
+    html, n = DURATION.subn(lambda m: f'{m.group(1)}{one:.3f}{m.group(2)}', html, count=1)
     if n != 1:
         return 'no data-duration on the composition — cannot render one frame'
     if '</head>' not in html:
