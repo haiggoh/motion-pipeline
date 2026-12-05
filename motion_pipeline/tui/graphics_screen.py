@@ -9,10 +9,13 @@ from typing import ClassVar
 from textual.containers import Horizontal, Vertical
 from textual.widgets import RichLog, Select, Static
 
-from .. import free_agents, playbook
+from .. import claude_session, free_agents, playbook
 from ..util import load_json
 from .base import SubmenuScreen, show_path
 from .jobs import run_command
+
+
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
 
 def _pbcopy(text):
@@ -26,6 +29,8 @@ class GraphicsScreen(SubmenuScreen):
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
 
     CSS = '#fa-slot { height: auto; }'
+    # first focus as before the paid row existed: the free model picker when shown, else the actions
+    AUTO_FOCUS = '#fa-model, #actions'
 
     def compose(self):
         # 0.8.16: the inventory (3-8 s) loads off the UI thread — prefetched at startup, shared
@@ -52,7 +57,7 @@ class GraphicsScreen(SubmenuScreen):
             yield Horizontal(
                 Select([(m['display'], m['alias']) for m in models] or [('(no keyed models)', '')],
                        id='fa-model', value=top, classes='variant-select'),
-                Select([(e, e) for e in ('low', 'medium', 'high', 'xhigh', 'max')],
+                Select([(e, e) for e in EFFORTS],
                        id='fa-effort', value='max', classes='variant-select'),
                 Button('Start free AI session', id='fa-launch'),   # rounded frame via #fa-launch CSS
                 id='fa-bar')
@@ -64,6 +69,20 @@ class GraphicsScreen(SubmenuScreen):
             yield Static('free-agents is not installed — install it from '
                          'github.com/haiggoh/free-agents to run this step on free inference'
                          f'{why}.', id='fa-install-hint', classes='muted')
+
+    def _paid_widgets(self):
+        from textual.widgets import Button
+        if claude_session.available():
+            yield Horizontal(
+                Select(list(claude_session.MODELS), id='cl-model', value='opus', classes='variant-select'),
+                Select([(e, e) for e in EFFORTS], id='cl-effort', value='max', classes='variant-select'),
+                Button('Start Claude session', id='cl-launch'),
+                id='cl-bar')
+            yield Static('Opens a Claude session in a new Terminal window for this project — '
+                         'uses your Claude account.', classes='muted')
+        else:
+            yield Static('Claude Code is not installed — get it from claude.com/claude-code to '
+                         'run this step with Claude.', id='cl-install-hint', classes='muted')
 
     async def _await_fa(self, fut, only_if_changed=False):
         import asyncio
@@ -95,6 +114,9 @@ class GraphicsScreen(SubmenuScreen):
         with Vertical(id='fa-slot'):
             if self._fa_loaded:
                 yield from self._fa_widgets()
+        # paid route: shown with or without free-agents; the route is picked by the launcher
+        yield Static('Paid Claude session:', classes='route-head')
+        yield from self._paid_widgets()
         # Manual route: the fallback for an external model (Claude/GPT/…)
         yield Static('Manual route (any external model):', classes='route-head')
         if n_words is None:
@@ -180,6 +202,38 @@ class GraphicsScreen(SubmenuScreen):
     def on_button_pressed(self, event) -> None:
         if getattr(event.button, 'id', None) == 'fa-launch':
             self._launch_free()
+        elif getattr(event.button, 'id', None) == 'cl-launch':
+            self._launch_paid()
+
+    def _launch_paid(self):
+        from textual.widgets import Button
+        btn = self.query_one('#cl-launch', Button)
+        if btn.disabled:          # one launch in flight at a time
+            return
+        try:
+            project, prompt = self.require_project(), self.hand_off_prompt()
+        except ValueError as e:
+            self.query_one('#error', Static).update(str(e))
+            return
+        model = self.query_one('#cl-model', Select).value
+        effort = self.query_one('#cl-effort', Select).value
+        btn.disabled = True
+        self.query_one('#error', Static).update('')
+        self.query_one('#status', Static).update('opening a Claude session…')
+        # screen-owned: Textual cancels it if the user leaves, so the result never hits a gone screen
+        self.run_worker(self._run_paid(model, effort, project, prompt), group='claude-session')
+
+    async def _run_paid(self, model, effort, project, prompt):
+        import asyncio
+        try:
+            ok, status = await asyncio.to_thread(claude_session.launch, model, effort, project, prompt)
+        except Exception as e:   # the screen shows it instead of staying disabled forever
+            ok, status = False, f'could not open a Claude session ({e})'
+        from textual.widgets import Button
+        self.query_one('#status' if ok else '#error', Static).update(status)
+        if not ok:
+            self.query_one('#status', Static).update('')
+        self.query_one('#cl-launch', Button).disabled = False
 
     def _launch_free(self):
         fa = self._fa

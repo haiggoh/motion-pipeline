@@ -54,6 +54,23 @@ def _no_host_free_agents(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(free_agents, 'detect', detect)
 
 
+@pytest.fixture(autouse=True)
+def _no_host_claude_launchers(tmp_path_factory, monkeypatch):
+    """Default claude_session lookups never find the HOST's rtc launcher, wrapper or claude (a
+    test would open a real Terminal window and spend real budget). Explicit args still win."""
+    from motion_pipeline import claude_session as cs
+    rtc, direct, empty = cs.find_rtc_launcher, cs.find_direct_command, str(tmp_path_factory.mktemp('nocl'))
+
+    def find_rtc_launcher(env=None, home=None, path=None):
+        return rtc(env={} if env is None else env, home=empty if home is None else home,
+                   path='' if path is None else path)
+
+    def find_direct_command(path=None, env=None):
+        return direct(path='' if path is None else path, env={} if env is None else env)
+    monkeypatch.setattr(cs, 'find_rtc_launcher', find_rtc_launcher)
+    monkeypatch.setattr(cs, 'find_direct_command', find_direct_command)
+
+
 @pytest.fixture
 def fresh_config(_isolated_config, monkeypatch, tmp_path):
     d = tmp_path / 'freshcfg'

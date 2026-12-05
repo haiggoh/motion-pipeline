@@ -212,7 +212,6 @@ def load_async(refresh=False):
     so it never runs on the UI thread. Reuses the last run; refresh=True starts a new one once
     that run has finished (a visit refreshes for the NEXT visit, e.g. after a new API key)."""
     global _pending
-    # 0.8.19: a cancelled run is never handed out again — the next visit starts a fresh one
     if _pending is None or _pending.cancelled() or (refresh and _pending.done()):
         fut = concurrent.futures.Future()
 
@@ -221,12 +220,10 @@ def load_async(refresh=False):
                 res, exc = load_state(), None
             except Exception as e:   # anything else: the screen shows it instead of spinning forever
                 res, exc = None, e
-            # a cancelled future cannot be settled; that must not crash this thread (0.8.19)
+            # a cancelled future (its screen or the app went away) takes no result: setting one
+            # raised InvalidStateError in this thread
             with contextlib.suppress(concurrent.futures.InvalidStateError):
-                if exc is not None:
-                    fut.set_exception(exc)
-                else:
-                    fut.set_result(res)
+                fut.set_exception(exc) if exc else fut.set_result(res)
         threading.Thread(target=run, name='free-agents-inventory', daemon=True).start()
         _pending = fut
     return _pending
