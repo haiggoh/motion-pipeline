@@ -218,9 +218,78 @@ def test_a_timed_out_ladder_query_is_not_retried_as_the_full_roster(tmp_path, mo
     fa, log = _logging_fa(tmp_path)
     inv = os.path.join(fa.root, 'bin', 'remote-session.sh')
     lines = open(inv).read().splitlines(keepends=True)
-    lines.insert(2, 'sleep 5\n')      # after the argv log line: each call logs once, then hangs
+    lines.insert(2, 'exec sleep 30\n')   # after the argv log line: each call logs once, then hangs
     open(inv, 'w').write(''.join(lines))
-    monkeypatch.setattr(free_agents, 'INVENTORY_TIMEOUT_S', 0.5)
+    # 0.8.19: 0.5 s lost to process start-up at load avg ~25 (no argv.log at all); 3 s is margin,
+    # and `exec` makes the killed process the sleeper itself (no orphan holding the pipe)
+    monkeypatch.setattr(free_agents, 'INVENTORY_TIMEOUT_S', 3)
     with pytest.raises(free_agents.InventoryTimeout):
         free_agents.models(fa, env={})
     assert log.read_text().splitlines() == ['--inventory nvidia-gemini38 nvidia-mistral-large4']   # asked ONCE
+
+
+# ---- 0.8.19: the shared inventory future survives a cancelled consumer ----
+# Every full gate warned "Exception in thread free-agents-inventory": InvalidStateError CANCELLED.
+# asyncio.wrap_future() in GraphicsScreen._await_fa cancelled the SHARED future when its worker
+# was cancelled; the thread's set_result then raised, and every later visit got the cancelled one.
+
+def _blocking_load_state(monkeypatch):
+    import threading
+    gate = threading.Event()
+    monkeypatch.setattr(free_agents, 'load_state', lambda: (gate.wait(5), (None, [], 'fake'))[1])
+    return gate
+
+
+def _thread_errors(monkeypatch):
+    import threading
+    errors = []
+    monkeypatch.setattr(threading, 'excepthook', lambda args: errors.append(args.exc_type))
+    return errors
+
+
+def _join_inventory_thread():
+    import threading
+    for t in threading.enumerate():
+        if t.name == 'free-agents-inventory':
+            t.join(5)
+
+
+def test_a_cancelled_inventory_future_never_raises_in_its_thread(monkeypatch):
+    gate, errors = _blocking_load_state(monkeypatch), _thread_errors(monkeypatch)
+    fut = free_agents.load_async()
+    assert fut.cancel()
+    gate.set()
+    _join_inventory_thread()
+    assert errors == []
+
+
+def test_a_cancelled_future_is_not_handed_to_the_next_visit(monkeypatch):
+    gate = _blocking_load_state(monkeypatch)
+    first = free_agents.load_async()
+    first.cancel()
+    gate.set()
+    _join_inventory_thread()
+    nxt = free_agents.load_async()
+    assert nxt is not first and not nxt.cancelled()
+    assert nxt.result(5) == (None, [], 'fake')
+
+
+def test_cancelling_the_screen_worker_does_not_cancel_the_shared_future(monkeypatch):
+    import asyncio
+    from motion_pipeline.tui.graphics_screen import GraphicsScreen
+    gate = _blocking_load_state(monkeypatch)
+    fut = free_agents.load_async()
+
+    async def scenario():
+        task = asyncio.ensure_future(GraphicsScreen._await_fa(object(), fut))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(scenario())
+    assert not fut.cancelled(), 'a consumer cancelled the future every visit shares'
+    gate.set()
+    assert fut.result(5) == (None, [], 'fake')

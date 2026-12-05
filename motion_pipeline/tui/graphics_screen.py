@@ -68,7 +68,8 @@ class GraphicsScreen(SubmenuScreen):
     async def _await_fa(self, fut, only_if_changed=False):
         import asyncio
         try:
-            res = await asyncio.wrap_future(fut)
+            # shield: a cancelled worker must not cancel the SHARED future through wrap_future (0.8.19)
+            res = await asyncio.shield(asyncio.wrap_future(fut))
         except Exception as e:
             res = None, [], str(e)
         def key(fa, ms, err):   # the INSTALL counts too: same models from a new cache dir must swap
