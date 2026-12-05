@@ -65,8 +65,8 @@ def _no_host_claude_launchers(tmp_path_factory, monkeypatch):
         return rtc(env={} if env is None else env, home=empty if home is None else home,
                    path='' if path is None else path)
 
-    def find_direct_command(path=None):
-        return direct(path='' if path is None else path)
+    def find_direct_command(path=None, env=None):
+        return direct(path='' if path is None else path, env={} if env is None else env)
     monkeypatch.setattr(cs, 'find_rtc_launcher', find_rtc_launcher)
     monkeypatch.setattr(cs, 'find_direct_command', find_direct_command)
 

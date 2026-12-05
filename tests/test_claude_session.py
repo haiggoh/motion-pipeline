@@ -79,9 +79,27 @@ def test_wrapper_preferred_over_plain_claude_then_none(tmp_path):
     _exe(str(both / WRAPPER[0]))
     _exe(str(both / 'claude'))
     _exe(str(plain / 'claude'))
-    assert cs.find_direct_command(path=str(both)) == WRAPPER
-    assert cs.find_direct_command(path=str(plain)) == ('claude',)
-    assert cs.find_direct_command(path='') is None
+    assert cs.find_direct_command(path=str(both), env={}) == WRAPPER
+    assert cs.find_direct_command(path=str(plain), env={}) == ('claude',)
+    assert cs.find_direct_command(path='', env={}) is None
+
+
+def test_shell_credentials_prefer_plain_claude_over_the_wrapper(tmp_path):
+    """Path B follows rtc's order: credentials already in the shell -> plain claude uses them
+    (the wrapper would stop at its per-folder key picker, seen in the 0.8.19 dogfood)."""
+    both = tmp_path / 'both'
+    _exe(str(both / WRAPPER[0]))
+    _exe(str(both / 'claude'))
+    for var in ('ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
+                'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK'):
+        assert cs.find_direct_command(path=str(both), env={var: 'x'}) == ('claude',), var
+    # credential-free model-menu labels are NOT a route
+    labels = {'ANTHROPIC_CUSTOM_MODEL_OPTION': 'x', 'ANTHROPIC_CUSTOM_MODEL_OPTION_NAME': 'y'}
+    assert cs.find_direct_command(path=str(both), env=labels) == WRAPPER
+    assert cs.find_direct_command(path=str(both), env={}) == WRAPPER
+    only_wrapper = tmp_path / 'w'
+    _exe(str(only_wrapper / WRAPPER[0]))
+    assert cs.find_direct_command(path=str(only_wrapper), env={'ANTHROPIC_BASE_URL': 'x'}) == WRAPPER
 
 
 def test_available_needs_either_route(tmp_path):

@@ -55,19 +55,35 @@ def find_rtc_launcher(env=None, home=None, path=None):
     return shutil.which(RTC_NAME, path=path) if path else None
 
 
-def find_direct_command(path=None):
+# Claude Code reads these from the shell: when set, plain `claude` already has a route
+_CREDENTIAL_VARS = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+                    'CLAUDE_CODE_OAUTH_TOKEN')
+
+
+def _shell_has_credentials(env):
+    return any(env.get(v) for v in _CREDENTIAL_VARS) or any(
+        k.startswith('CLAUDE_CODE_USE_') and v for k, v in env.items())
+
+
+def find_direct_command(path=None, env=None):
+    """rtc's order without rtc: the shell's own credentials (plain claude) -> a known wrapper
+    -> plain claude (its login). The new window's login shell gets the same profile env."""
     path = os.environ.get('PATH', '') if path is None else path
+    env = os.environ if env is None else env
     if not path:
         return None
+    has_claude = shutil.which('claude', path=path) is not None
+    if has_claude and _shell_has_credentials(env):
+        return ('claude',)
     for w in _KNOWN_WRAPPERS:
         if shutil.which(w[0], path=path):
             return w
-    return ('claude',) if shutil.which('claude', path=path) else None
+    return ('claude',) if has_claude else None
 
 
 def available(env=None, home=None, path=None):
     return (find_rtc_launcher(env, home, path) is not None
-            or find_direct_command(path) is not None)
+            or find_direct_command(path, env) is not None)
 
 
 def rtc_argv(rtc, model, effort, project_dir, prompt):
@@ -117,7 +133,7 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
         except subprocess.TimeoutExpired:
             return False, 'Claude session launch timed out'
         return parse_rtc(r.returncode, r.stdout)
-    cmd = find_direct_command(path)
+    cmd = find_direct_command(path, env)
     if cmd is None:
         return False, 'Claude Code is not installed'
     inner = direct_inner(cmd, model, effort, project_dir, prompt)
