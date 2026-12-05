@@ -396,7 +396,7 @@ def _text_mode_warnings(project_dir, p, model, picks):
 def check_graphics(project_dir):
     """Task 22: validate the AI manifest (+ SFX + licences) and that every referenced file is used.
     exit 0 ok / 1 problems listed / 3 project error."""
-    from . import ai_layer
+    from . import ai_layer, skills_registry
     from . import project as pm
     try:
         p = pm.load(project_dir)
@@ -407,6 +407,7 @@ def check_graphics(project_dir):
             else {'sections': [], 'words': timing.get('words', [])}
         entries = ai_layer.load_manifest(project_dir, model['words'])
         picks = ai_layer.load_text_picks(project_dir, model['words'])
+        skills_registry.load_project_skills(project_dir)   # part 2 Task 8: skills.json validated
     except (ValueError, OSError, json.JSONDecodeError) as e:
         print(f'check-graphics: project error: {e}', file=sys.stderr)
         return 3
@@ -431,7 +432,7 @@ def check_graphics(project_dir):
         for root, _dirs, files in os.walk(gdir):
             for f in files:
                 rel = os.path.relpath(os.path.join(root, f), gdir)
-                if rel.startswith('sfx/') or rel == 'manifest.json':
+                if rel.startswith('sfx/') or rel in ('manifest.json', os.path.basename(skills_registry.SKILLS_FILE)):
                     continue
                 if rel not in referenced:
                     problems.append(f'unreferenced file: {rel}')

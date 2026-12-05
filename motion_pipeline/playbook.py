@@ -70,6 +70,30 @@ def _text_mode_section(p):
     return f'{lead}\n{_KEYWORDS_HOW}\n{_TAKEOVER_HOW}\n{shape}'
 
 
+_LOOKUP_HOW = ('search the web for popular 2D/3D motion-design skills/plugins, prefer high GitHub '
+               'star counts, suggest 3–5 with stars and a one-line why, and install only what the '
+               'user picks; save a memory in your own memory system if you have one. When the user '
+               'names an earlier project\'s look, read that project\'s ai_graphics/skills.json and '
+               'manifest.json (read-only).')
+
+
+def _skills_section(p, known_skills):
+    """part 2 Task 8: section 11 body — known skills from earlier projects + the look-up decision."""
+    v = p.get('decisions', {}).get('skills')
+    lines = ['Skills used in earlier projects:', known_skills, '']
+    if v == 'built-ins':
+        lines.append('Decision: built-ins only — do not look up skills on the web unless the user asks.')
+    elif isinstance(v, dict):
+        lines.append(f'Decision: the user\'s own brief: "{v["other"]}"')
+        lines.append('Otherwise: ' + _LOOKUP_HOW)
+    else:   # 'look-up', or skipped (section 0 asks it and the user agrees)
+        lines.append('Decision: look up skills — ' + _LOOKUP_HOW)
+    lines.append('Record every skill you install in `ai_graphics/skills.json` '
+                 '([{"name", "source", "stars", "installed_via", "used_for"}]) — the app merges it '
+                 'into the projects-wide skills-used.json on the next playbook write.')
+    return '\n'.join(lines)
+
+
 def write_playbook(project_dir):
     """Render the playbook into <project>/MOTION_GRAPHICS_PLAYBOOK.md; returns the path."""
     p = project_mod.load(project_dir)
@@ -130,6 +154,13 @@ def write_playbook(project_dir):
     example_section = scenes[0]['name'] if scenes else 'Intro'
     chapter_names = (load_json(tr_path).get('sections', []) if os.path.isfile(tr_path) else [])
     decisions_made, ask_only = _decisions_sections(p, [s['name'] for s in chapter_names])
+    from . import config, skills_registry
+    root = config.projects_root()
+    known = skills_registry.rebuild(root) if root else {}
+    known_skills = ('\n'.join(f'- `{name}` (source: {e["source"]}) — used in: '
+                              + ', '.join(f'`{q["project"]}`' for q in e.get('projects', []))
+                              for name, e in sorted(known.items()))
+                    or '(none yet — the first project to use a skill starts the list)')
     text = read_text(TEMPLATE)
     for key, val in {
         'project_name': p['name'], 'width': W, 'height': H, 'fps': fps, 'aspect': p['aspect'],
@@ -139,6 +170,7 @@ def write_playbook(project_dir):
         'example_section': example_section,
         'decisions_made': decisions_made, 'ask_only': ask_only,
         'text_mode_section': _text_mode_section(p),
+        'skills_section': _skills_section(p, known_skills),
     }.items():
         text = text.replace('{' + key + '}', str(val))
     out = os.path.join(project_dir, OUT_NAME)

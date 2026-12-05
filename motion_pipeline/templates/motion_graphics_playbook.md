@@ -136,3 +136,7 @@ Current manifest entries: {manifest_entries}
 ## 10 Text modes and keep-out zones
 
 {text_mode_section}
+
+## 11 Skills
+
+{skills_section}

@@ -28,8 +28,14 @@
   arguments", not "crashed" (still exit 3), and the background-only chroma check rewrites the
   composition root's `data-duration` only, never an earlier one in the file.
 
-_In progress for 0.9.0: Part C skills-per-project (Task 8) and better lyric recognition on sung
-vocals (measurement spike)._
+- **Skills per project and a projects-wide list** (Part C Task 8): the AI records every installed
+  skill in `ai_graphics/skills.json`; on each playbook write the app rebuilds
+  `<projects home>/skills-used.json` from every project's file (entries of deleted projects are
+  kept, malformed files are skipped with a warning), and the playbook's new section 11 lists the
+  known skills plus the look-up decision ("built-ins only" disables web look-ups).
+  `--check-graphics` validates `skills.json` and no longer flags it as an unreferenced file.
+
+_In progress for 0.9.0: better lyric recognition on sung vocals (measurement spike)._
 
 ## [0.8.21] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
 
