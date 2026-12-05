@@ -11,8 +11,8 @@ import pytest
 from motion_pipeline import claude_session as cs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NEEDLE = 'joy' + 'ia'          # built, so this file never carries the literal itself
 WRAPPER = cs._KNOWN_WRAPPERS[0]
+NEEDLE = WRAPPER[0].lower()     # derived: renaming the wrapper moves the guard with it
 
 
 def _exe(path):
@@ -34,9 +34,11 @@ def test_rtc_env_override_wins_and_invalid_fails_loudly(tmp_path):
     stub = _exe(str(tmp_path / 'lcs'))
     assert cs.find_rtc_launcher(env={'MP_LAUNCH_CLAUDE_SESSION': stub}, home=str(tmp_path / 'h'),
                                 path='') == stub
-    with pytest.raises(ValueError, match='MP_LAUNCH_CLAUDE_SESSION'):
-        cs.find_rtc_launcher(env={'MP_LAUNCH_CLAUDE_SESSION': str(tmp_path / 'nope')},
-                             home=str(tmp_path / 'h'), path='')
+    for bad in (str(tmp_path / 'nope'), _exe(str(tmp_path / 'not-exec'))):
+        os.path.isfile(bad) and os.chmod(bad, 0o644)            # exists, but not executable
+        with pytest.raises(ValueError, match=r'MP_LAUNCH_CLAUDE_SESSION=.*' + os.path.basename(bad)):
+            cs.find_rtc_launcher(env={'MP_LAUNCH_CLAUDE_SESSION': bad}, home=str(tmp_path / 'h'),
+                                 path='')
 
 
 def test_rtc_cache_highest_numeric_version(tmp_path):
@@ -48,8 +50,21 @@ def test_rtc_cache_highest_numeric_version(tmp_path):
     stale = '2.0.0'                             # newer dir WITHOUT the executable: skipped
     os.makedirs(os.path.join(home, '.claude', 'plugins', 'cache', 'market', 'run-to-completion',
                              stale, 'bin'))
+    os.chmod(_rtc_cache(home, '3.0.0'), 0o644)  # newest dir, file present but NOT executable: skipped
     got = cs.find_rtc_launcher(env={}, home=home, path='')
     assert got is not None and os.sep + best + os.sep in got, got
+
+
+def test_rtc_lookup_precedence_env_then_cache_then_path(tmp_path):
+    env_stub = _exe(str(tmp_path / 'env-lcs'))
+    home = str(tmp_path / 'home')
+    cache_stub = _rtc_cache(home, '1.0.0')
+    bindir = tmp_path / 'bin'
+    path_stub = _exe(str(bindir / 'launch-claude-session'))
+    kw = {'home': home, 'path': str(bindir)}
+    assert cs.find_rtc_launcher(env={'MP_LAUNCH_CLAUDE_SESSION': env_stub}, **kw) == env_stub
+    assert cs.find_rtc_launcher(env={}, **kw) == cache_stub
+    assert cs.find_rtc_launcher(env={}, home=str(tmp_path / 'empty'), path=str(bindir)) == path_stub
 
 
 def test_rtc_path_fallback_then_none(tmp_path):
@@ -76,10 +91,23 @@ def test_available_needs_either_route(tmp_path):
     assert cs.available(env={}, home=str(tmp_path / 'h'), path='') is False
 
 
-def test_suite_never_reaches_the_hosts_launchers():
+def test_suite_never_reaches_the_hosts_launchers(tmp_path, monkeypatch):
     """conftest isolation: default lookups must not find this machine's rtc / claude (a test
-    would otherwise open real windows and spend real budget)."""
+    would otherwise open real windows and spend real budget). A host that HAS all three is
+    planted, so the check cannot pass just because this machine happens to be empty."""
+    home, bindir = tmp_path / 'host-home', tmp_path / 'host-bin'
+    _rtc_cache(str(home), '1.0.0')
+    _exe(str(bindir / 'launch-claude-session'))
+    _exe(str(bindir / WRAPPER[0]))
+    _exe(str(bindir / 'claude'))
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('PATH', str(bindir) + os.pathsep + os.environ.get('PATH', ''))
+    monkeypatch.setenv('MP_LAUNCH_CLAUDE_SESSION', str(bindir / 'launch-claude-session'))
+    assert cs.find_rtc_launcher(env=dict(os.environ), home=str(home), path=str(bindir))  # planted host IS findable
     assert cs.available() is False
+    r = Runner()
+    assert cs.launch('opus', 'max', '/p', 'P', runner=r) == (False, 'Claude Code is not installed')
+    assert r.calls == []
 
 
 # ---- commands ----------------------------------------------------------------------------
@@ -120,18 +148,41 @@ def _files_naming(paths):
     return hits
 
 
-def test_wrapper_name_only_in_claude_session_module(tmp_path):
-    planted = tmp_path / 'planted.md'
-    planted.write_text(f'uses {NEEDLE.upper()} credentials\n')
-    assert _files_naming([str(planted)]) == [str(planted)]      # the guard can see a leak
-    tracked = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-                             cwd=ROOT, capture_output=True,
-                             check=True).stdout.decode().split('\0')
-    tracked = [os.path.join(ROOT, t) for t in tracked if t]
-    assert len(tracked) > 50                                    # a real listing, not an empty one
-    hits = [os.path.relpath(h, ROOT) for h in _files_naming(tracked)]
+def _repo_files(root):
+    """Every file git would ship or could pick up: tracked AND untracked-not-ignored."""
+    out = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+                         cwd=root, capture_output=True, check=True).stdout.decode().split('\0')
+    return [os.path.join(root, t) for t in out if t]
+
+
+def test_repo_listing_sees_an_untracked_leak(tmp_path):
+    repo = tmp_path / 'r'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / 'tracked.txt').write_text('clean\n')
+    subprocess.run(['git', '-C', str(repo), 'add', 'tracked.txt'], check=True)
+    (repo / 'new-notes.md').write_text(f'uses {NEEDLE.upper()} credentials\n')   # never committed
+    (repo / '.gitignore').write_text('ignored.md\n')
+    (repo / 'ignored.md').write_text(NEEDLE)                                   # ignored: never shipped
+    hits = sorted(os.path.basename(h) for h in _files_naming(_repo_files(str(repo))))
+    assert hits == ['new-notes.md']
+
+
+def test_wrapper_name_only_in_claude_session_module():
+    files = _repo_files(ROOT)
+    assert len(files) > 50                                      # a real listing, not an empty one
+    hits = [os.path.relpath(h, ROOT) for h in _files_naming(files)]
     assert hits == [os.path.join('motion_pipeline', 'claude_session.py')], hits
 
+
+def test_no_model_version_id_in_the_package():
+    """Aliases only: a hardcoded model id keeps working until the next model, then goes stale."""
+    import re
+    pat = re.compile(r'claude-(?:opus|sonnet|haiku)-\d')
+    pkg = os.path.join(ROOT, 'motion_pipeline')
+    hits = [p for p in _repo_files(ROOT) if p.startswith(pkg + os.sep) and p.endswith('.py')
+            and pat.search(open(p, encoding='utf-8').read())]
+    assert hits == []
 
 # ---- rtc outcome -> route-neutral status (lines copied from launch-claude-session 1.7.12) ----
 
