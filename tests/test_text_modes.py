@@ -48,6 +48,9 @@ def _rel(d, wid, scene_start):
     return t[wid]['start'] - scene_start, t[wid]['end'] - scene_start
 
 
+TAKEOVER = r"^tl\.set\(document\.querySelectorAll\('\.line'\), \{visibility: '(\w+)'\}, ([\d.]+)\);$"
+
+
 def _check_graphics(d):
     return subprocess.run([sys.executable, '-m', 'motion_pipeline.render_cli', '--check-graphics', d],
                           capture_output=True, text=True, cwd=ROOT)
@@ -97,6 +100,7 @@ def test_empty_picks_fall_back_to_full_text_with_warning(tmp_path):
     r = _check_graphics(d)
     assert ("check-graphics: warning: text_mode 'keywords' is set but manifest.json has no "
             '"keywords" picks — full text renders') in r.stdout, r.stdout
+    assert r.returncode == 0, r.stderr                                    # a warning, not a failure
 
 
 def test_bad_word_id_names_the_field(tmp_path):
@@ -107,13 +111,30 @@ def test_bad_word_id_names_the_field(tmp_path):
     d2 = _setup(tmp_path, 'takeover', {'takeover': [{'from': 'w4', 'to': 'w2'}]}, name='q')
     with pytest.raises(ValueError, match=r'manifest\.json text\.takeover'):
         ai_layer.load_text_picks(d2, words)
+    d3 = _setup(tmp_path, 'takeover', {'takeover': [{'from': 'w999', 'to': 'w1'}]}, name='u')
+    with pytest.raises(ValueError, match=r'manifest\.json text\.takeover\[0\]\.from'):
+        ai_layer.load_text_picks(d3, words)
     assert _check_graphics(d).returncode == 3
+    assert _check_graphics(d3).returncode == 3
 
 
 def test_overlapping_takeover_spans_are_accepted(tmp_path):
     d = _setup(tmp_path, 'takeover', {'takeover': [{'from': 'w1', 'to': 'w3'}, {'from': 'w2', 'to': 'w5'}]})
     words = json.load(open(os.path.join(d, 'transcript_model.json')))['words']
     assert ai_layer.load_text_picks(d, words)['takeover'] == [('w1', 'w3'), ('w2', 'w5')]
+    calls = re.findall(TAKEOVER, _pages(d)['scene_00_welcome.html'], re.MULTILINE)
+    s0, _ = _rel(d, 'w1', 0.0)
+    _, e1 = _rel(d, 'w5', 0.0)
+    assert calls == [('hidden', f'{s0:.3f}'), ('visible', f'{e1:.3f}')], calls   # ONE merged span
+
+
+def test_keywords_takeover_mode_does_both(tmp_path):
+    d = _setup(tmp_path, 'keywords-takeover', {'keywords': ['w1', 'w3'], 'takeover': [{'from': 'w2', 'to': 'w4'}]})
+    page = _pages(d)['scene_00_welcome.html']
+    assert _ids(page) == {'w1', 'w3'}
+    s0, _ = _rel(d, 'w2', 0.0)
+    _, e1 = _rel(d, 'w4', 0.0)
+    assert re.findall(TAKEOVER, page, re.MULTILINE) == [('hidden', f'{s0:.3f}'), ('visible', f'{e1:.3f}')]
 
 
 def test_takeover_mode_with_only_keyword_picks_warns(tmp_path):
@@ -121,6 +142,7 @@ def test_takeover_mode_with_only_keyword_picks_warns(tmp_path):
     r = _check_graphics(d)
     assert ("check-graphics: warning: text_mode 'takeover' is set but manifest.json has no "
             '"takeover" picks — full text renders') in r.stdout, r.stdout
+    assert r.returncode == 0, r.stderr
     assert '"keywords" picks' not in r.stdout                           # stale other-kind picks ignored
 
 
@@ -178,8 +200,9 @@ def test_zone_gate_uses_reduced_layout(tmp_path):
 @pytest.mark.slow
 @pytest.mark.real_render
 def test_takeover_hides_text_in_rendered_frame(tmp_path):
-    """Two renders of one project, full vs takeover(w5..w7): BEFORE the span they are the same
-    frame; INSIDE it the text is gone, so they differ."""
+    """Three renders: full, takeover(w5..w7), and a background-only reference (the whole page
+    taken over). BEFORE the span full == takeover; INSIDE it takeover == background (text GONE,
+    not merely changed) while full != background."""
     import numpy as np
     from PIL import Image
     from render_env import render_env_or_skip
@@ -204,8 +227,12 @@ def test_takeover_hides_text_in_rendered_frame(tmp_path):
 
     full = render('full', None, None)
     take = render('take', 'takeover', {'takeover': [{'from': 'w5', 'to': 'w7'}]})
+    # background-only reference: the whole first page taken over from its first word
+    last = _words(make_project(str(tmp_path / 'probe')), 'Welcome')[-1]
+    bg = render('bg', 'takeover', {'takeover': [{'from': 'w0', 'to': last}]})
 
     def moved(a, b):
         return float((abs(a - b).max(axis=2) > 32).mean())
     assert moved(full[120], take[120]) < 0.0005, 'before the span the frames must match'
-    assert moved(full[180], take[180]) > 0.0005, 'inside the span the text must be hidden'
+    assert moved(full[180], bg[180]) > 0.0005, 'the full render must show text at 3.0 s'
+    assert moved(take[180], bg[180]) < 0.0005, 'inside the span only the background may show'
