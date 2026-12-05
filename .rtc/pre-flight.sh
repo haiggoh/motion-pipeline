@@ -13,4 +13,4 @@ cd "$top"
 # 0.8.14 (user: the most recent ffmpeg too): the static ffmpeg fallback is the newest release and
 # its pinned downloads are alive (tools/check_ffmpeg_latest.py; MP_FFMPEG_PIN_HOLD skips one)
 .venv/bin/python tools/check_ffmpeg_latest.py || exit 1
-.venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rs   # serial: PTY/process tests are load-fragile
+.venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rfEs   # serial: PTY/process tests are load-fragile

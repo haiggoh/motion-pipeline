@@ -28,14 +28,24 @@ FRAMES = (0, 120, 230)   # t=0 (words hidden), mid-scene, last frame of the 3.85
 # mid-tween (0.25-0.35 s per word), so ONE probe frame can fall between words — f120 (2.0 s) did,
 # and words-appear read as "equals slide-up" (0.14) although it peaks at 4.3 elsewhere.
 SWEEP = range(0, 231, 5)
-STYLE_DIFF_MIN = 1.0   # measured 2026-12-04: a style forced to render as slide-up maxes at 0.513
-                       # (render noise); a real style peaks at 1.2-4.3. tests/test_style_diff_checker.py
-                       # pins both sides.
+# 0.8.19: frames are compared by the FRACTION OF PIXELS THAT MOVED (a channel changed by more than
+# MOVED_LEVEL), not by mean xor: two renders of one style differ by <= 8 levels everywhere, and xor
+# turns 127 vs 128 into 255 — that noise read 0.51-1.60 and crossed the old 1.0 threshold, so a
+# style rendered AS slide-up passed. Measured 2026-12-05 (load avg ~25): noise 0.000% moved; real
+# styles vs slide-up 0.56-2.03%; text appearing >= 0.205%; motion >= 0.218%.
+# tests/test_style_diff_checker.py pins both sides.
+MOVED_LEVEL = 32
+MOVED_MIN = 0.0005     # 0.05% of the frame (~1000 px at 1080p)
+
+
+def moved(a, b):
+    """Fraction of pixels whose largest channel change exceeds MOVED_LEVEL."""
+    return float((abs(a - b).max(axis=2) > MOVED_LEVEL).mean())
 
 
 def max_style_diff(frames, ref, load):
-    """-> (frame, diff): the LARGEST mean xor between two styles' frames over SWEEP."""
-    diffs = {n: float((load(frames[n]) ^ load(ref[n])).mean()) for n in SWEEP}
+    """-> (frame, moved fraction): the LARGEST difference between two styles' frames over SWEEP."""
+    diffs = {n: moved(load(frames[n]), load(ref[n])) for n in SWEEP}
     top = max(diffs, key=lambda n: diffs[n])
     return top, diffs[top]
 
@@ -74,34 +84,40 @@ def _sweep(master, dst_dir):
     return got
 
 
+def _style_sweep(base, name):
+    _pd, master = _render_style(base, name)
+    return _sweep(master, str(base / name / 'sweep'))   # FRAMES ⊂ SWEEP
+
+
 @pytest.fixture(scope='module')
-def stills(tmp_path_factory):
-    base = tmp_path_factory.mktemp('stills')
-    out = {}
-    for name in sorted(text_styles.STYLES):
-        _pd, master = _render_style(base, name)
-        out[name] = _sweep(master, str(base / name / 'sweep'))   # FRAMES ⊂ SWEEP
-    return out
+def slide_up_ref(tmp_path_factory):
+    """0.8.19: only the slide-up reference is shared. Each style renders in its OWN test, so
+    xdist spreads the renders over workers — one module fixture rendering all five in ONE
+    worker made this the gate's critical path (~8 of ~12 min, 0.8.18)."""
+    return _style_sweep(tmp_path_factory.mktemp('ref'), text_styles.DEFAULT)
 
 
 @pytest.mark.parametrize('name', sorted(text_styles.STYLES))
-def test_style_render_still(stills, name):
+def test_style_render_still(request, tmp_path_factory, name):
     import numpy as np
     from PIL import Image
 
     def a(p):
         return np.asarray(Image.open(p).convert('RGB'), dtype=np.int16)
 
-    s = stills[name]
+    if name == text_styles.DEFAULT:
+        s = request.getfixturevalue('slide_up_ref')   # the reference IS this style's render
+    else:
+        s = _style_sweep(tmp_path_factory.mktemp(name), name)
     f0, f120, f230 = a(s[0]), a(s[120]), a(s[230])
-    assert (f0 ^ f230).mean() > 0.5, f'{name}: landed frame == frame 0 — text never appeared (tween_js empty?)'
-    assert (f0 ^ f120).mean() > 0.5 or (f120 ^ f230).mean() > 0.5, f'{name}: no visible motion'
+    assert moved(f0, f230) > MOVED_MIN, f'{name}: landed frame == frame 0 — text never appeared (tween_js empty?)'
+    assert moved(f0, f120) > MOVED_MIN or moved(f120, f230) > MOVED_MIN, f'{name}: no visible motion'
     if name != text_styles.DEFAULT:
         # the LARGEST difference from slide-up over the sweep: a real style differs while its
         # words are mid-tween; a style rendered as slide-up stays ~0 on every frame
-        top, diff = max_style_diff(s, stills[text_styles.DEFAULT], a)
-        assert diff > STYLE_DIFF_MIN, (f'{name}: equals slide-up on every sampled frame — style '
-                                       f'not rendered (max {diff:.3f} at frame {top})')
+        top, diff = max_style_diff(s, request.getfixturevalue('slide_up_ref'), a)
+        assert diff > MOVED_MIN, (f'{name}: equals slide-up on every sampled frame — style '
+                                  f'not rendered (max {diff:.5f} moved at frame {top})')
 
 
 def test_short_test_render_shows_words(tmp_path):
