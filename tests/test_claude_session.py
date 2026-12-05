@@ -109,6 +109,18 @@ def test_available_needs_either_route(tmp_path):
     assert cs.available(env={}, home=str(tmp_path / 'h'), path='') is False
 
 
+def test_available_survives_an_invalid_rtc_override(tmp_path):
+    """M3 finding 2: a set-but-invalid MP_LAUNCH_CLAUDE_SESSION must not raise inside compose() —
+    the row still renders via the direct route; launch() still reports the bad override loudly."""
+    plain = tmp_path / 'plain'
+    _exe(str(plain / 'claude'))
+    env = {'MP_LAUNCH_CLAUDE_SESSION': str(tmp_path / 'moved-away')}
+    assert cs.available(env=env, home=str(tmp_path / 'h'), path=str(plain)) is True
+    assert cs.available(env=env, home=str(tmp_path / 'h'), path='') is False
+    with pytest.raises(ValueError, match='MP_LAUNCH_CLAUDE_SESSION'):
+        cs.find_rtc_launcher(env=env, home=str(tmp_path / 'h'), path='')
+
+
 def test_suite_never_reaches_the_hosts_launchers(tmp_path, monkeypatch):
     """conftest isolation: default lookups must not find this machine's rtc / claude (a test
     would otherwise open real windows and spend real budget). A host that HAS all three is
@@ -292,13 +304,22 @@ def test_launch_direct_path_osascript_roundtrip(tmp_path):
     assert _unapplescript(argv[2][len(head):]) == cs.direct_inner(WRAPPER, 'opus', 'max', project, prompt)
 
 
-def test_launch_direct_osascript_failure_names_the_fallback(tmp_path):
-    plain = tmp_path / 'plain'
-    _exe(str(plain / 'claude'))
-    ok, status = cs.launch('opus', 'max', '/p', 'P', runner=Runner(1, '', 'not allowed'), env={},
-                           home=str(tmp_path / 'h'), path=str(plain))
-    assert ok is False and status.startswith('osascript failed (exit 1): not allowed')
-    assert 'manual fallback: cd /p && claude --model opus' in status
+@pytest.mark.parametrize('mode', ['claude', 'wrapper'])
+def test_launch_direct_osascript_failure_status_is_route_neutral(tmp_path, mode):
+    """M3 finding 1: a failed/timed-out osascript must not echo the command or stderr into the
+    status — the command can name the wrapper, and so can osascript's error text."""
+    bindir = tmp_path / mode
+    if mode == 'claude':
+        _exe(str(bindir / 'claude'))
+    else:
+        _exe(str(bindir / WRAPPER[0]))
+    loud = f'{NEEDLE}: not allowed — cd /p && {NEEDLE} agent claude -- --model opus'
+    for r, want in ((Runner(1, '', loud), 'could not open a Claude session (Terminal exit 1)'),
+                    (Runner(raise_timeout=True), 'could not open a Claude session (Terminal timed out)')):
+        ok, status = cs.launch('opus', 'max', '/p', 'P', runner=r, env={},
+                               home=str(tmp_path / 'h'), path=str(bindir))
+        assert (ok, status) == (False, want), status
+        assert NEEDLE not in status.lower() and 'cd /p' not in status, status
 
 
 def test_launch_nothing_installed(tmp_path):

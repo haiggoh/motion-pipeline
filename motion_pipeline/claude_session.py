@@ -82,8 +82,11 @@ def find_direct_command(path=None, env=None):
 
 
 def available(env=None, home=None, path=None):
-    return (find_rtc_launcher(env, home, path) is not None
-            or find_direct_command(path, env) is not None)
+    try:
+        rtc = find_rtc_launcher(env, home, path)
+    except ValueError:
+        rtc = None    # invalid override must not kill the screen; launch() still reports it
+    return rtc is not None or find_direct_command(path, env) is not None
 
 
 def rtc_argv(rtc, model, effort, project_dir, prompt):
@@ -141,8 +144,8 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
     try:
         r = run(argv, OSASCRIPT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        return False, f'osascript timed out — manual fallback: {inner}'
+        return False, 'could not open a Claude session (Terminal timed out)'
     if r.returncode != 0:
-        return False, (f'osascript failed (exit {r.returncode}): {(r.stderr or "").strip()} '
-                       f'— manual fallback: {inner}')
+        # never echo the command or stderr: either can carry the wrapper's name into the UI
+        return False, f'could not open a Claude session (Terminal exit {r.returncode})'
     return True, 'Claude session opening in a new Terminal window'
