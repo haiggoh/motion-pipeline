@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.1] — 2026-12-06 — the aligner dropdown is reachable again, and model downloads no longer stall
+## [0.9.1] — 2026-12-06 — dropdowns reachable again, downloads no longer stall, menus and cards fixed
 
 - **Step 5's language and aligner dropdowns stay on screen when a voiceover is set.** The
   "measured N wpm" line that replaces the wpm field filled its whole row and pushed both
@@ -13,6 +13,20 @@
   as "failed:" with "Retry speech model download" enabled — instead of hanging for ever. This
   covers the base model's first-launch download too.
 - `skills-used.json` is no longer rewritten when nothing in it changed.
+- **The "Add motion graphics" screen fits again.** The free-model bar stretched to fill the
+  screen and pushed the paid Opus/Sonnet route and the copy-the-prompt instructions off the
+  bottom; both route bars now take only their content height.
+- **The "Design decisions" wizard matches the app theme.** The radio buttons and checkboxes no
+  longer use Textual's default grey frames, the navigation buttons sit directly under the last
+  choice, and the optional "Something else" text field takes no space until its choice is
+  picked (the `hidden` class finally means `display: none`).
+- **The background test reveals its output in Finder** (`open -R` on the rendered master)
+  instead of the too-blurry inline terminal image. The extracted test frame still lands on disk
+  for the zones-screen overlay.
+- **Chapter cards are see-through and the video opens on the lyrics.** The section-heading card
+  no longer paints an opaque fill over the background gradient, the lyric lines stay hidden
+  exactly while the card is up, and the first scene renders no heading card at all — the test
+  render no longer spells out "Intro" over the lyrics.
 
 ## [0.9.0] — 2026-12-05 — the in-app "Design decisions" wizard replaces "Text animation"
 
