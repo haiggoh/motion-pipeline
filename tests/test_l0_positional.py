@@ -27,14 +27,18 @@ def test_page_tweens_are_positional_no_vars_delay(tmp_path):
     pd = make_project(str(tmp_path / 'p'))
     pages = _pages(pd)
     assert pages
-    for name, html in pages.items():
+    for idx, (name, html) in enumerate(pages.items()):   # sorted: scene_00 is the first scene
         own_blocks = [b for b in re.findall(r'<script>(.*?)</script>', html, re.S)
                       if 'data-ai-id' not in b]
         assert own_blocks, name
         for block in own_blocks:
             assert 'delay' not in block, (name, block[:200])
         assert re.search(r'\}, t\.start\);', html), f'{name}: word loop not positional'
-        assert '}, 1.2);' in html, f'{name}: card-out not at absolute 1.2s'
+        if idx == 0:
+            # 0.9.1 Task 12: the first scene renders no heading card (empty div, no tweens)
+            assert 'tl.to(card' not in html, f'{name}: first scene must have no card tweens'
+        else:
+            assert '}, 1.2);' in html, f'{name}: card-out not at absolute 1.2s'
 
 
 def test_shapes_entry_runs_without_arming_wrapper(tmp_path):
