@@ -8,7 +8,7 @@ import os
 
 import pytest
 from projfix import make_project
-from tui_probe import choose
+from tui_probe import choose, on_screen
 
 from motion_pipeline import free_agents
 from motion_pipeline.tui.app import STEPS, MenuApp, MenuScreen
@@ -466,3 +466,32 @@ async def test_paid_row_does_not_take_the_initial_focus(tmp_path, monkeypatch):
         await _open_graphics(pilot, app)
         await pilot.pause()
         assert app.screen.focused is not None and app.screen.focused.id == 'actions', app.screen.focused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+async def test_fa_bar_does_not_push_paid_route_off_screen(tmp_path, monkeypatch, size):
+    """0.9.1 Task 8: a Horizontal defaults to height 1fr, so #fa-bar stretched inside
+    #fa-slot (height:auto) and pushed the paid route and the manual instructions off-screen."""
+    from motion_pipeline import claude_session
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    monkeypatch.setattr(free_agents, 'models', lambda fa, env=None: [
+        {'alias': 'nvidia-glm53', 'display': 'Z.ai GLM 5.3 Flash', 'tier': 'unknown',
+         'key_ok': True, 'free': True}])
+    monkeypatch.setattr(claude_session, 'available', lambda *a, **k: True)
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=size) as pilot:
+        await _open_graphics(pilot, app)
+        await pilot.pause(0.3)
+        scr = app.screen
+        # one bordered control row = 4 (stretched it was 63); the point is "content height, not 1fr"
+        assert scr.query_one('#fa-bar').region.height <= 4, scr.query_one('#fa-bar').region
+        assert scr.query_one('#cl-bar').region.height <= 4, scr.query_one('#cl-bar').region
+        assert on_screen(app, scr.query_one('#cl-model')), '#cl-model not on screen'
+        instr = scr.query_one('#instructions')
+        w, h = scr.size
+        assert instr.region.y < h and instr.region.bottom > 0, 'instructions pushed off-screen'
+        if h >= 45:
+            assert on_screen(app, instr), 'instructions not fully on screen'

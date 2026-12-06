@@ -28,7 +28,9 @@ class GraphicsScreen(SubmenuScreen):
     ACTIONS: ClassVar[list] = [('reveal', 'Show the project folder in Finder'),
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
 
-    CSS = '#fa-slot { height: auto; }'
+    # 0.9.1 Task 8: a Horizontal defaults to height 1fr, so inside #fa-slot (height:auto) the bar
+    # stretched to fill the screen and pushed the paid route + instructions off-screen
+    CSS = '#fa-slot { height: auto; }\n#fa-bar, #cl-bar { height: auto; }'
     # first focus as before the paid row existed: the free model picker when shown, else the actions
     AUTO_FOCUS = '#fa-model, #actions'
 
