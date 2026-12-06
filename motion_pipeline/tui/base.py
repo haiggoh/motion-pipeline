@@ -161,6 +161,10 @@ Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
 .path-row { height: 3; }
 .path-row > Label { padding: 1 1 0 0; width: auto; }
 .path-row > Input { width: 1fr; }
+/* 0.9.1: the measured-wpm Static that replaces the wpm Input when a VO is set takes the row's
+   leftover space like that Input (1fr; its text wraps in the 3-row row) — left to its default it
+   filled the whole row and pushed #language/#aligner off-screen at every width */
+.path-row > #wpm-indicator { width: 1fr; height: 3; padding: 1 1 0 0; }
 .format-row { height: 3; }
 .format-row > Label { padding: 1 0 0 1; width: auto; color: ansi_bright_black; }
 .format-row > Select { width: 15; margin: 0 0 0 1; }

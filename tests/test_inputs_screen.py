@@ -338,3 +338,23 @@ async def test_corrupt_project_json_is_named_and_save_refuses(tmp_path, corrupt)
         await save(pilot, scr)
         await pilot.pause(0.3)
         assert open(pj, 'rb').read() == original, 'Save rewrote a corrupt project.json'
+
+
+# ---- 0.9.1: found dogfooding 0.9.0 in a real tmux pty. With a voiceover set, the measured-wpm
+# Static filled the whole path-row and pushed #language/#aligner off-screen at EVERY width
+# (80x24: aligner x=122; 120x45: x=162) — the 0.9.0 "Whisper medium" choice was unreachable.
+# Every earlier test set Select.value directly, so none looked at where the dropdowns are drawn.
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+@pytest.mark.parametrize('vo', ['audio/vo.wav', ''])
+async def test_language_and_aligner_dropdowns_are_drawn_on_screen(tmp_path, size, vo):
+    d = mk_project(tmp_path / 'proj', vo=vo or None)
+    app = MenuApp()
+    async with app.run_test(size=size) as pilot:
+        scr = await open_inputs(pilot, app, d)
+        await pilot.pause(0.3)
+        assert bool(scr.query('#wpm-indicator')) == bool(vo)   # the VO case really has the indicator
+        for sid in ('language', 'aligner'):
+            r = scr.query_one(f'#{sid}', Select).region
+            assert r.width > 0 and r.x >= 0 and r.right <= size[0], (sid, tuple(r), size, vo)
