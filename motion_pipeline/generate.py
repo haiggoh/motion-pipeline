@@ -450,6 +450,7 @@ def generate(project_path, variant='default', max_seconds=None):
                 'if (window.gsap && gsap.ticker) { gsap.ticker.add(gt); }</script>\n')
     for sp in scenes:
         sec_name = sp['name']
+        first_scene = sp is scenes[0]   # 0.9.1 Task 12: the opening scene renders no heading card
         chapter = sp['chapter']
         slug = sp['slug']
         start, end = sp['start'], sp['end']
@@ -571,6 +572,13 @@ def generate(project_path, variant='default', max_seconds=None):
                           f"{{color: '{palette['secondary_text']}', duration: 0.3}}, {t0:.3f});")
         dim_js += takeover_js(mode, picks, times, start, end)   # nothing outside takeover modes
         dim_js_s = '\n'.join(dim_js)
+        # 0.9.1 Tasks 10+12: later scenes fade the heading card in/out and keep the lyric lines
+        # hidden exactly while the card is up; the first scene emits no card tweens at all
+        card_js = '' if first_scene else (
+            "tl.to(card, {duration: 0.6, opacity: 1, ease: 'power2.out'}, 0);\n"
+            "tl.to(card, {duration: 0.4, opacity: 0, ease: 'power2.in'}, 1.2);\n"
+            "tl.set(lines, {opacity: 0}, 0);\n"
+            "tl.to(lines, {opacity: 1, duration: 0.2}, 1.6);\n")
         page = f"""<!doctype html><html><head><meta charset="utf-8"><style>
 {font_css}
 body{{margin:0;width:{W}px;height:{H}px;overflow:hidden;
@@ -583,13 +591,16 @@ overflow:hidden;height:{lh}px}}
 .line span.emph{{font-family:'mp-emphasis';font-weight:{roles['emphasis']['weight']};color:{palette['accent']}}}
 .card{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
 font-family:'mp-headline';font-size:{card_font_px(sec_name, W, H, card_measure)}px;font-weight:{roles['headline']['weight']};color:{palette['text']};
-background:{palette['background_dark']};opacity:0}}
+background:transparent;opacity:0}}
+#lines{{position:absolute;inset:0}}
 </style></head><body>
 <div id="root" data-composition-id="{slug}" data-width="{W}" data-height="{H}" data-fps="{pj['fps']}" data-duration="{duration:.3f}">
 <canvas id="bg" width="{W}" height="{H}"></canvas>
-<div id="{card_id}" class="card">{html.escape(sec_name)}</div>
+<div id="{card_id}" class="card">{'' if first_scene else html.escape(sec_name)}</div>
 {ai_html}
+<div id="lines">
 {chr(10).join(line_html)}
+</div>
 </div>
 <script src="gsap.min.js"></script>
 <script src="DrawSVGPlugin.min.js"></script>
@@ -630,8 +641,8 @@ window.MP = {{
   }}
 {bg_js}
 const card = document.getElementById('{card_id}');
-tl.to(card, {{duration: 0.6, opacity: 1, ease: 'power2.out'}}, 0);
-tl.to(card, {{duration: 0.4, opacity: 0, ease: 'power2.in'}}, 1.2);
+const lines = document.getElementById('lines');
+{card_js}
 {tween_js}
 {dim_js_s}
 }})();

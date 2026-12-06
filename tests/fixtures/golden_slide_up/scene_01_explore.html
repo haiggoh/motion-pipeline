@@ -13,14 +13,17 @@ overflow:hidden;height:112px}
 .line span.emph{font-family:'mp-emphasis';font-weight:700;color:#ffb400}
 .card{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
 font-family:'mp-headline';font-size:135px;font-weight:700;color:#f5f7ff;
-background:#0b1a4c;opacity:0}
+background:transparent;opacity:0}
+#lines{position:absolute;inset:0}
 </style></head><body>
 <div id="root" data-composition-id="explore" data-width="1920" data-height="1080" data-fps="60" data-duration="5.900">
 <canvas id="bg" width="1920" height="1080"></canvas>
 <div id="card-explore" class="card">Explore</div>
 
+<div id="lines">
 <div class="line" data-line="0" style="left:153px;top:594px;font-size:90px"><span id="el-w9" data-id="w9">Spin</span> <span id="el-w10" data-id="w10">the</span> <span id="el-w11" data-id="w11" class="emph">world</span> <span id="el-w12" data-id="w12">,</span> <span id="el-w13" data-id="w13">watch</span> <span id="el-w14" data-id="w14">the</span> <span id="el-w15" data-id="w15">story</span></div>
 <div class="line" data-line="1" style="left:153px;top:706px;font-size:90px"><span id="el-w16" data-id="w16">unfold</span> <span id="el-w17" data-id="w17">across</span> <span id="el-w18" data-id="w18">it.</span></div>
+</div>
 </div>
 <script src="gsap.min.js"></script>
 <script src="DrawSVGPlugin.min.js"></script>
@@ -123,8 +126,12 @@ paintBg(0);
 if (window.gsap && gsap.ticker) { gsap.ticker.add(() => paintBg(tl.time())); }
 
 const card = document.getElementById('card-explore');
+const lines = document.getElementById('lines');
 tl.to(card, {duration: 0.6, opacity: 1, ease: 'power2.out'}, 0);
 tl.to(card, {duration: 0.4, opacity: 0, ease: 'power2.in'}, 1.2);
+tl.set(lines, {opacity: 0}, 0);
+tl.to(lines, {opacity: 1, duration: 0.2}, 1.6);
+
 for (const el of document.querySelectorAll('.line span')) {
   const t = T[el.dataset.id];
   tl.to(el, {duration: 0.35, y: '0%', opacity: 1, ease: 'power3.out'}, t.start);

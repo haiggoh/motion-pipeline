@@ -82,6 +82,34 @@ def test_every_word_id_and_section_in_output(d):
     assert set(ids) >= {w['id'] for w in tr['words']} | {'Intro', 'Main'}
 
 
+def test_card_see_through_and_first_scene_has_no_card(d):
+    """0.9.1 Tasks 10+12: the chapter card's fill is transparent (the gradient shows through) and
+    the lyric lines stay hidden exactly while the card is up (wrapper tween). The FIRST scene
+    renders no visible card — the card div is kept (anchors) but empty, with no card/lines
+    tweens — so the video opens on the lyrics instead of spelling out 'Intro'."""
+    d, tr, timing = d
+    generate.generate(d)
+    scenes = json.load(open(os.path.join(d, 'src', 'scenes.json')))
+    first = open(os.path.join(d, 'src', scenes[0]['file'])).read()
+    second = open(os.path.join(d, 'src', scenes[1]['file'])).read()
+    # Task 10: no opaque card background anywhere
+    for html in (first, second):
+        m = re.search(r'\.card\{[^}]*\}', html)
+        assert m and 'background:transparent' in m.group(0), (m.group(0) if m else 'no .card rule')
+        assert '<div id="lines">' in html, 'lines must be wrapped for the hide tween'
+    # Task 10: later scenes hide the lines exactly during the card window (0-1.6 s)
+    assert 'tl.to(card' in second and second.count('tl.to(card') == 2
+    assert re.search(r'tl\.set\(lines, \{opacity: 0\}, 0\)', second), 'no lines-hide at card start'
+    assert re.search(r'tl\.to\(lines, \{opacity: 1, duration: 0\.2\}, 1\.6\)', second)
+    assert '>Main<' in second, 'later scenes keep their heading text'
+    # Task 12: first scene — empty card, no card/lines tweens, no section text
+    assert re.search(r'class="card"></div>', first), 'first scene card must be empty'
+    assert 'tl.to(card' not in first and 'tl.set(lines' not in first
+    assert '>Intro<' not in first
+    ids = json.load(open(os.path.join(d, 'src', 'element_ids.json')))
+    assert 'Intro' in ids, 'element_ids must still map the first section to its card'
+
+
 def test_reveal_onset_equals_word_start(d):
     d, tr, timing = d
     generate.generate(d)

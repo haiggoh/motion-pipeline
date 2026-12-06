@@ -67,14 +67,16 @@ def test_scenes_json_in_transcript_order(tmp_path):
 
 
 def test_section_names_are_escaped_and_slugged(tmp_path):
-    d, tr, timing = mk(tmp_path / 'p', '# Über uns & mehr\na/b "q" words\n')
+    d, tr, timing = mk(tmp_path / 'p', '# First\nplain words\n# Über uns & mehr\na/b "q" words\n')
     generate.generate(d)
     files = [s['file'] for s in scenes_json(d)]
-    assert files == ['scene_00_uber-uns-mehr.html'], files
-    html = pages(d)[files[0]]
-    assert 'Über uns &amp; mehr' in html  # escaped in the card
+    assert files == ['scene_00_first.html', 'scene_01_uber-uns-mehr.html'], files
+    html = pages(d)[files[1]]
+    assert 'Über uns &amp; mehr' in html  # escaped in the card (0.9.1: the first scene's card is empty)
     assert 'a/b' in html and '&quot;q&quot;' in html  # words html-escaped
     assert 'data-composition-id="uber-uns-mehr"' in html  # ids only from slugs
+    first = pages(d)[files[0]]
+    assert 'class="card"></div>' in first  # 0.9.1 Task 12: first scene renders no heading card
 
 
 def test_words_before_first_heading_kept(tmp_path):

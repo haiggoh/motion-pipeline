@@ -13,14 +13,17 @@ overflow:hidden;height:112px}
 .line span.emph{font-family:'mp-emphasis';font-weight:700;color:#ffb400}
 .card{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
 font-family:'mp-headline';font-size:135px;font-weight:700;color:#f5f7ff;
-background:#0b1a4c;opacity:0}
+background:transparent;opacity:0}
+#lines{position:absolute;inset:0}
 </style></head><body>
 <div id="root" data-composition-id="welcome" data-width="1920" data-height="1080" data-fps="60" data-duration="3.850">
 <canvas id="bg" width="1920" height="1080"></canvas>
-<div id="card-welcome" class="card">Welcome</div>
+<div id="card-welcome" class="card"></div>
 
+<div id="lines">
 <div class="line" data-line="0" style="left:153px;top:594px;font-size:90px"><span id="el-w0" data-id="w0">Every</span> <span id="el-w1" data-id="w1">idea</span> <span id="el-w2" data-id="w2">starts</span> <span id="el-w3" data-id="w3">with</span> <span id="el-w4" data-id="w4">a</span> <span id="el-w5" data-id="w5" class="emph">single</span></div>
 <div class="line" data-line="1" style="left:153px;top:706px;font-size:90px"><span id="el-w6" data-id="w6">point</span> <span id="el-w7" data-id="w7">of</span> <span id="el-w8" data-id="w8">light.</span></div>
+</div>
 </div>
 <script src="gsap.min.js"></script>
 <script src="DrawSVGPlugin.min.js"></script>
@@ -123,8 +126,8 @@ paintBg(0);
 if (window.gsap && gsap.ticker) { gsap.ticker.add(() => paintBg(tl.time())); }
 
 const card = document.getElementById('card-welcome');
-tl.to(card, {duration: 0.6, opacity: 1, ease: 'power2.out'}, 0);
-tl.to(card, {duration: 0.4, opacity: 0, ease: 'power2.in'}, 1.2);
+const lines = document.getElementById('lines');
+
 for (const el of document.querySelectorAll('.line span')) {
   const t = T[el.dataset.id];
   tl.to(el, {duration: 0.35, y: '0%', opacity: 1, ease: 'power3.out'}, t.start);
