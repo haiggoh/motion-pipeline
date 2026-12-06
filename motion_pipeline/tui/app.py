@@ -146,9 +146,13 @@ class MenuScreen(Screen):
 
 def _reveal_in_finder(path):
     """0.9.1 Task 11: reveal a rendered file in Finder, selected (open -R) — mirrors the
-    text-style preview route. Module-level so tests can capture the call."""
+    text-style preview route. Module-level so tests can capture the call. A missing 'open'
+    (non-macOS/headless) must not crash the event loop — the link row still names the output."""
     import subprocess
-    subprocess.Popen(['open', '-R', path])
+    try:
+        subprocess.Popen(['open', '-R', path])
+    except OSError:
+        pass
 
 
 class _RenderScreenBase(SubmenuScreen):

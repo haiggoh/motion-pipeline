@@ -164,3 +164,30 @@ async def test_bgtest_reveals_master_in_finder_not_inline_image(tmp_path, monkey
         img_text = str(screen.query_one('#image', Static).render())
     assert calls == [str(out / 'scene_00_test.mov')], calls
     assert img_text == '', 'inline preview must stay empty'
+
+
+@pytest.mark.asyncio
+async def test_bgtest_reveal_failure_does_not_crash_the_screen(tmp_path, monkeypatch):
+    """M2 QC finding: _reveal_in_finder must not let a missing 'open' (non-macOS/headless)
+    crash the Textual event loop; the finished render is still reported."""
+    real_popen = subprocess.Popen
+
+    def boom(cmd, **kw):
+        if cmd and cmd[0] == 'open':      # only the Finder reveal fails; ffmpeg etc. still run
+            raise FileNotFoundError(2, 'No such file or directory', 'open')
+        return real_popen(cmd, **kw)
+
+    monkeypatch.setattr(subprocess, 'Popen', boom)
+    app = MenuApp()
+    async with app.run_test() as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        screen = app.screen
+        out = tmp_path / 'out'
+        out.mkdir()
+        screen.query_one('#outdir', Input).value = str(out)
+        (out / 'scene_00_test.mov').write_bytes(b'fake')
+        screen.on_render_done(0)          # must not raise
+        await pilot.pause(0.3)
+        status = str(screen.query_one('#status', Static).render())
+    assert 'done (exit 0)' in status, status
