@@ -132,6 +132,42 @@ def test_connect_accepts_the_stdlib_default_timeout_sentinel(net):
         s.close()
 
 
+def test_unsupported_address_family_is_skipped_not_fatal(net, monkeypatch):
+    """Final-review (GLM 5.3) Important: socket.socket() sat OUTSIDE the try in
+    _interleaved_connect, so a kernel without IPv6 (OSError EAFNOSUPPORT, while DNS still
+    returns AAAAs) aborted the whole loop and the IPv4 address was never tried. The
+    constructor must be inside the try, like socket.create_connection puts it."""
+    base, _ = net
+    port = int(base.rsplit(':', 1)[1])
+    real_sock = socket.socket          # already DeadV6Socket from the net fixture
+
+    def no_v6_socket(fam, typ, proto):
+        if fam == socket.AF_INET6:
+            raise OSError(errno.EAFNOSUPPORT, 'Address family not supported by protocol')
+        return real_sock(fam, typ, proto)
+
+    monkeypatch.setattr(socket, 'socket', no_v6_socket)
+    s = align_whisper._interleaved_connect((HOST, port), 0.3)
+    try:
+        assert s.getpeername()[0] == '127.0.0.1', 'IPv4 was never tried after the v6 family failed'
+    finally:
+        s.close()
+
+
+def test_zero_timeout_means_no_io_timeout_not_nonblocking(net):
+    """Final-review Minor: timeout=0 put the socket in non-blocking mode (settimeout(0)), so
+    even a reachable address raised BlockingIOError. A non-positive caller timeout means
+    'no I/O timeout' (like the stdlib sentinel), not non-blocking."""
+    base, _ = net
+    port = int(base.rsplit(':', 1)[1])
+    s = align_whisper._interleaved_connect((HOST, port), 0)
+    try:
+        assert s.getpeername()[0] == '127.0.0.1'
+        assert s.gettimeout() is None, f'timeout 0 became {s.gettimeout()} (non-blocking)'
+    finally:
+        s.close()
+
+
 def test_a_redirect_hop_also_falls_back_within_one_connect_timeout(net, monkeypatch):
     """HuggingFace answers a model URL with a cross-host 302 to its CDN; the second host must get
     the same bounded connect, not the stdlib's."""

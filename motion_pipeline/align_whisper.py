@@ -257,14 +257,19 @@ def _interleaved_connect(address, timeout=None, source_address=None):
     host, port = address
     if not isinstance(timeout, (int, float)):   # http.client's _GLOBAL_DEFAULT_TIMEOUT sentinel
         timeout = None
+    if isinstance(timeout, (int, float)) and timeout <= 0:
+        timeout = None      # 0 would mean non-blocking, not "no I/O timeout" (review Minor)
     infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
     lead = [i for i in infos if i[0] == infos[0][0]]
     other = [i for i in infos if i[0] != infos[0][0]]
     order = [i for pair in itertools.zip_longest(lead, other) for i in pair if i is not None]
     err = None
     for fam, typ, proto, _, sa in order:
-        s = socket.socket(fam, typ, proto)
+        s = None
         try:
+            # inside the try like create_connection: a family the kernel lacks (EAFNOSUPPORT)
+            # must skip to the next address, not abort the whole connect (review Important)
+            s = socket.socket(fam, typ, proto)
             s.settimeout(CONNECT_TIMEOUT if timeout is None else min(CONNECT_TIMEOUT, timeout))
             if source_address:
                 s.bind(source_address)
@@ -273,7 +278,8 @@ def _interleaved_connect(address, timeout=None, source_address=None):
             return s
         except OSError as e:
             err = e
-            s.close()
+            if s is not None:
+                s.close()
     raise err or OSError(f'no address found for {host}')
 
 
