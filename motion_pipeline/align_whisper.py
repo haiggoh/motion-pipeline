@@ -240,6 +240,74 @@ def _ssl_context():
     return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
+# 0.9.1: urlopen tried getaddrinfo's addresses one at a time with NO timeout, so on a network with
+# dead IPv6 every AAAA waited out the kernel SYN timeout (~75 s) before IPv4 was tried — measured
+# 2026-12-06: ~612 s at "downloading 0%", then 1.5 GB in about a minute. A stalled transfer also
+# hung for ever with Retry disabled. Bounded now: a stall raises, which the TUI shows as failed:.
+CONNECT_TIMEOUT = 10   # s per address attempt
+READ_TIMEOUT = 60      # s without a byte once connected
+
+
+def _interleaved_connect(address, timeout=None, source_address=None):
+    """socket.create_connection with the address families interleaved (RFC 8305 order, tried one
+    at a time, no racing) and CONNECT_TIMEOUT per attempt, then `timeout` for I/O — so one dead
+    family costs one CONNECT_TIMEOUT, not the kernel SYN timeout per address."""
+    import itertools
+    import socket
+    host, port = address
+    if not isinstance(timeout, (int, float)):   # http.client's _GLOBAL_DEFAULT_TIMEOUT sentinel
+        timeout = None
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    lead = [i for i in infos if i[0] == infos[0][0]]
+    other = [i for i in infos if i[0] != infos[0][0]]
+    order = [i for pair in itertools.zip_longest(lead, other) for i in pair if i is not None]
+    err = None
+    for fam, typ, proto, _, sa in order:
+        s = socket.socket(fam, typ, proto)
+        try:
+            s.settimeout(CONNECT_TIMEOUT if timeout is None else min(CONNECT_TIMEOUT, timeout))
+            if source_address:
+                s.bind(source_address)
+            s.connect(sa)
+            s.settimeout(timeout)
+            return s
+        except OSError as e:
+            err = e
+            s.close()
+    raise err or OSError(f'no address found for {host}')
+
+
+def _open_url(url):
+    """urlopen with _interleaved_connect for http(s) (redirects included) and READ_TIMEOUT."""
+    import http.client
+    import urllib.request
+
+    # __init__ assigns self._create_connection = socket.create_connection (3.11 and 3.14), so a
+    # class attribute would be shadowed: replace it on the instance
+    class _HTTP(http.client.HTTPConnection):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self._create_connection = _interleaved_connect
+
+    class _HTTPS(http.client.HTTPSConnection):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self._create_connection = _interleaved_connect
+
+    class _HTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(_HTTP, req)
+
+    ctx = _ssl_context()
+
+    class _HTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(_HTTPS, req, context=ctx)
+
+    opener = urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler(context=ctx))
+    return opener.open(url, timeout=READ_TIMEOUT)
+
+
 def ensure_model(models_dir, url=None, progress=None, model='base'):
     """model='medium' (0.9.0 Task W): the same for ggml-medium.bin against the MEDIUM_* pin,
     run only when a project picks it in step 5; MP_MODEL_URL applies to base only.
@@ -248,10 +316,10 @@ def ensure_model(models_dir, url=None, progress=None, model='base'):
     check only — never re-hashed on every launch. Streams to <dir>/ggml-base.bin.part,
     verifies size + sha256, then os.replace()s into place; a mismatch deletes the .part and
     raises ValueError naming expected/actual. url overrides, else MP_MODEL_URL (set but not
-    http(s)/file -> loud error), else MODEL_URL. Tests never hit the network (file:// only).
-    progress(done, total) is called per chunk."""
+    http(s)/file -> loud error), else MODEL_URL. Tests never hit the network (file:// or a
+    127.0.0.1 server). progress(done, total) is called per chunk. http(s) goes through
+    _open_url: bounded connect per address family and READ_TIMEOUT, so a stall raises."""
     import hashlib
-    import urllib.request
     if model == 'medium':
         name, want_url, want_sha, want_size = MEDIUM_NAME, MEDIUM_URL, MEDIUM_SHA256, MEDIUM_SIZE
     elif model == 'base':
@@ -273,7 +341,7 @@ def ensure_model(models_dir, url=None, progress=None, model='base'):
     h = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(url, context=_ssl_context()) as r, open(part, 'wb') as f:
+        with _open_url(url) as r, open(part, 'wb') as f:
             total = int(r.headers.get('Content-Length') or want_size)
             while True:
                 chunk = r.read(1 << 20)
