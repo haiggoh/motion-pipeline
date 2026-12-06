@@ -202,23 +202,31 @@ def test_ssl_context_prefers_truststore_when_importable(monkeypatch):
     assert isinstance(align_whisper._ssl_context(), FakeCtx)
 
 
-def test_ensure_model_opens_url_with_ssl_context(tmp_path, monkeypatch):
+def test_https_download_uses_the_trust_store_ssl_context(monkeypatch):
+    """HTTPS model downloads use _ssl_context() (the OS trust store via truststore: works behind
+    TLS-inspecting proxies). 0.9.1 moved the download off urllib.request.urlopen onto _open_url,
+    so this observes the context the HTTPS connection actually receives; connect() is stubbed
+    before any socket opens, so nothing touches the network."""
+    import http.client
     import ssl
-    import urllib.request
-    src = _fake_model(tmp_path, monkeypatch)
-    captured = {}
-    real_urlopen = urllib.request.urlopen
+    import urllib.error
+    marker = ssl.create_default_context()
+    monkeypatch.setattr(align_whisper, '_ssl_context', lambda: marker)
+    seen = {}
 
-    def spy(url, *a, **kw):
-        captured['url'] = url
-        captured['context'] = kw.get('context')
-        return real_urlopen(url, *a)   # file:// ignores context; real download still runs
+    class Stop(Exception):
+        pass
 
-    monkeypatch.setattr(urllib.request, 'urlopen', spy)
-    out = align_whisper.ensure_model(str(tmp_path / 'm'), url='file://' + str(src))
-    assert os.path.isfile(out)
-    assert str(captured['url']).startswith('file://')   # this test must never open a network URL
-    assert isinstance(captured['context'], ssl.SSLContext)
+    def connect(self):
+        seen['context'] = self._context
+        seen['host'] = self.host
+        raise Stop
+
+    monkeypatch.setattr(http.client.HTTPSConnection, 'connect', connect)
+    with pytest.raises((Stop, urllib.error.URLError)):
+        align_whisper._open_url('https://models.mp-test.invalid/ggml-base.bin')
+    assert seen.get('host') == 'models.mp-test.invalid'
+    assert seen['context'] is marker
 
 
 def test_ensure_cli_cmake_builds_example_target_standalone(tmp_path, monkeypatch):
