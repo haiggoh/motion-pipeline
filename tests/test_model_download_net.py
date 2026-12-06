@@ -24,10 +24,17 @@ BLOB = os.urandom(200_000)
 SYN_CAP = 1.0          # stand-in for the kernel's ~75 s SYN timeout
 DEAD_V6 = ['2001:db8::1', '2001:db8::2', '2001:db8::3', '2001:db8::4']   # RFC 3849, never routed
 HOST = 'models.mp-test.invalid'
+HOST2 = 'cdn.mp-test.invalid'      # a redirect's second hop (HuggingFace -> its CDN)
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/redir':
+            self.send_response(302)
+            self.send_header('Location', f'http://{HOST2}:{self.server.server_address[1]}/m.bin')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         if self.path == '/stall':
             self.send_response(200)
             self.send_header('Content-Length', str(len(BLOB)))
@@ -54,7 +61,7 @@ def net(monkeypatch, tmp_path):
     real_gai, real_sock = socket.getaddrinfo, socket.socket
 
     def gai(host, p, *a, **k):
-        if host != HOST:
+        if host not in (HOST, HOST2):
             return real_gai(host, p, *a, **k)
         v6 = [(socket.AF_INET6, socket.SOCK_STREAM, 6, '', (ip, int(p), 0, 0)) for ip in DEAD_V6]
         return v6 + [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', int(p)))]
@@ -123,3 +130,43 @@ def test_connect_accepts_the_stdlib_default_timeout_sentinel(net):
         assert s.gettimeout() is None
     finally:
         s.close()
+
+
+def test_a_redirect_hop_also_falls_back_within_one_connect_timeout(net, monkeypatch):
+    """HuggingFace answers a model URL with a cross-host 302 to its CDN; the second host must get
+    the same bounded connect, not the stdlib's."""
+    base, mdir = net
+    monkeypatch.setattr(align_whisper, 'CONNECT_TIMEOUT', 0.25, raising=False)
+    t0 = time.monotonic()
+    out = align_whisper.ensure_model(str(mdir), url=f'{base}/redir')
+    took = time.monotonic() - t0
+    assert open(out, 'rb').read() == BLOB
+    assert took < 1.0, f'two hops took {took:.2f}s — a hop did not fall back after one dead IPv6'
+
+
+def test_https_connects_through_the_bounded_connect(net, monkeypatch):
+    """The real model URLs are https: the HTTPS connection must use the interleaved, bounded
+    connect too. Stopped at the TLS handshake (no TLS server needed); the TCP peer and the time
+    it took to get there are what is checked."""
+    import ssl
+    import urllib.error
+    base, _ = net
+    port = int(base.rsplit(':', 1)[1])
+    monkeypatch.setattr(align_whisper, 'CONNECT_TIMEOUT', 0.25, raising=False)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    class Ctx(ssl.SSLContext):
+        def wrap_socket(self, sock, *a, **k):
+            seen['peer'] = sock.getpeername()[0]
+            seen['took'] = time.monotonic() - t0
+            raise Stop
+
+    monkeypatch.setattr(align_whisper, '_ssl_context', lambda: Ctx(ssl.PROTOCOL_TLS_CLIENT))
+    t0 = time.monotonic()
+    with pytest.raises((Stop, urllib.error.URLError)):
+        align_whisper._open_url(f'https://{HOST}:{port}/m.bin')
+    assert seen.get('peer') == '127.0.0.1', seen
+    assert seen['took'] < 0.7, f'HTTPS TCP connect took {seen["took"]:.2f}s — not the bounded connect'

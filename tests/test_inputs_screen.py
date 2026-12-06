@@ -358,3 +358,4 @@ async def test_language_and_aligner_dropdowns_are_drawn_on_screen(tmp_path, size
         for sid in ('language', 'aligner'):
             r = scr.query_one(f'#{sid}', Select).region
             assert r.width > 0 and r.x >= 0 and r.right <= size[0], (sid, tuple(r), size, vo)
+            assert r.height > 0 and r.y >= 0 and r.bottom <= size[1], (sid, tuple(r), size, vo)
