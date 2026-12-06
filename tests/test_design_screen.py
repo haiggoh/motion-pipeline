@@ -4,7 +4,7 @@ import os
 
 import pytest
 from projfix import make_project
-from textual.widgets import Button
+from textual.widgets import Button, RadioButton, RadioSet
 from tui_probe import choose, on_screen
 
 from motion_pipeline.tui.app import STEPS, MenuApp
@@ -386,3 +386,45 @@ async def test_click_chapter_checkbox_through_save(tmp_path, monkeypatch):
         dec = _saved(d).get('decisions', {})
         assert dec.get('chapters') == ['Chorus 2'], dec
         assert str(scr.query_one('#error').render()) == '', scr.query_one('#error').render()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+async def test_decisions_page_layout_and_theme(tmp_path, size):
+    """0.9.1 Task 9: the choices are themed like the rest of the app (no default Textual box or
+    grey fill), the nav buttons sit directly under the last choice, and the Something-else
+    field takes no space until that choice is picked."""
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=size) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('style')
+        await _wait_page(scr, pilot, 'style')
+        from textual.color import Color
+        default_bg = Color.parse('ansi_default')
+        rs = scr.query_one('#options', RadioSet)
+        assert rs.styles.border_top[0] == '', f'RadioSet still framed: {rs.styles.border_top}'
+        assert rs.styles.background == default_bg, rs.styles.background
+        opts = list(rs.query(RadioButton))
+        for rb in opts:
+            assert rb.styles.background == default_bg, f'{rb.id} paints a surface: {rb.styles.background}'
+            # toggle--button is a component class in Textual 8, not a DOM node — read its visual style
+            bg = rb.get_visual_style('toggle--button').background
+            assert bg is None or bg.ansi == -1, f'{rb.id} toggle paints: {bg}'
+        await pilot.click(f'#{opts[0].id}')
+        await pilot.pause(0.3)
+        on_rb = [r for r in rs.query(RadioButton) if r.value]
+        assert on_rb and on_rb[0].get_visual_style('toggle--button').foreground.ansi == 12, 'on toggle is not blue'
+        last = opts[-1]
+        btns = scr.query_one('#page-buttons')
+        assert btns.region.y - last.region.bottom <= 1, (last.region, btns.region)
+        other = scr.query_one('#other')
+        assert other.styles.display == 'none', f'#other visible before picked: {other.styles.display}'
+        assert other.region.height == 0, other.region
+        y_before = btns.region.y
+        await pilot.click('#opt-other')
+        await pilot.pause(0.4)
+        assert scr.query_one('#other').styles.display != 'none'
+        assert scr.query_one('#other').region.height > 0
+        assert scr.query_one('#page-buttons').region.y > y_before, 'buttons must move down when Other shows'

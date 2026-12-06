@@ -117,6 +117,20 @@ Checkbox { background: ansi_default; border: none; padding: 1 1 0 0; width: auto
 Checkbox:focus { border: none; color: ansi_bright_blue; }
 Checkbox > .toggle--button { background: ansi_default; color: ansi_bright_black; }
 Checkbox.-on > .toggle--button { color: ansi_bright_blue; }
+/* 0.9.1 Task 9: the design-decisions wizard themed like the rest (ListView/Input/Checkbox above) —
+   no default Textual frame or grey surface. .hidden finally maps to display:none, so the
+   Something-else TextArea takes no space until its choice is picked. */
+.hidden { display: none; }
+RadioSet { border: none; background: ansi_default; padding: 0; height: auto; width: 1fr; }
+RadioSet:focus { border: none; background-tint: ansi_default 0%; }
+RadioSet > RadioButton { background: ansi_default; color: ansi_default; border: none; padding: 0; height: auto; width: 1fr; }
+RadioSet > RadioButton > .toggle--button { background: ansi_default; color: ansi_bright_black; }
+RadioSet > RadioButton.-on > .toggle--button { color: ansi_bright_blue; }
+RadioSet > RadioButton > .toggle--label { background: ansi_default; }
+RadioSet:focus > RadioButton.-selected > .toggle--label,
+RadioSet:blur > RadioButton.-selected > .toggle--label { background: ansi_default; color: ansi_bright_blue; text-style: none; }
+TextArea { background: ansi_default; color: ansi_default; border: round ansi_bright_black; }
+TextArea:focus { border: round ansi_bright_blue; }
 /* 0.8.10: pinned bottom bar — a running render stays visible on EVERY screen (user report:
    "progress bar should stay pinned at the bottom persistently until finished") */
 #render-pin { dock: bottom; height: 1; display: none; background: ansi_default; color: ansi_bright_cyan; }
