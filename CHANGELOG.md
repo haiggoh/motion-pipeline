@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.1] — 2026-12-06 — the aligner dropdown is reachable again, and model downloads no longer stall
+
+- **Step 5's language and aligner dropdowns stay on screen when a voiceover is set.** The
+  "measured N wpm" line that replaces the wpm field filled its whole row and pushed both
+  dropdowns past the right edge at every window size (since 0.7.0), so a voiceover project could
+  not pick the aligner — including 0.9.0's Whisper medium. It now takes only the leftover space.
+- **Speech-model downloads no longer sit at "downloading 0%" on networks where IPv6 is broken.**
+  Each unreachable IPv6 address used to wait out the system's connect timeout before IPv4 was
+  tried (measured: about 10 minutes before the first byte). Downloads now alternate IPv6 and
+  IPv4 with a 10 s limit per attempt, and a transfer that stops sending fails after 60 s — shown
+  as "failed:" with "Retry speech model download" enabled — instead of hanging for ever. This
+  covers the base model's first-launch download too.
+- `skills-used.json` is no longer rewritten when nothing in it changed.
+
 ## [0.9.0] — 2026-12-05 — the in-app "Design decisions" wizard replaces "Text animation"
 
 - **Nine design questions in the app**, replacing the single Text-animation step: text animation
