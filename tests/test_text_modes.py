@@ -200,9 +200,11 @@ def test_zone_gate_uses_reduced_layout(tmp_path):
 @pytest.mark.slow
 @pytest.mark.real_render
 def test_takeover_hides_text_in_rendered_frame(tmp_path):
-    """Three renders: full, takeover(w5..w7), and a background-only reference (the whole page
-    taken over). BEFORE the span full == takeover; INSIDE it takeover == background (text GONE,
-    not merely changed) while full != background."""
+    """Three renders: full, takeover(w5..w7), and a background-only reference. BEFORE the span
+    full == takeover; INSIDE it takeover == background (text GONE, not merely changed) while
+    full != background. The reference must NOT use the takeover code under test (a takeover-built
+    reference is tinted by the same mutant and matched it — M3 QC 2026-12-06): key-words mode with
+    the only key word on the NEXT page leaves the first page with no text block at all."""
     import numpy as np
     from PIL import Image
     from render_env import render_env_or_skip
@@ -227,9 +229,8 @@ def test_takeover_hides_text_in_rendered_frame(tmp_path):
 
     full = render('full', None, None)
     take = render('take', 'takeover', {'takeover': [{'from': 'w5', 'to': 'w7'}]})
-    # background-only reference: the whole first page taken over from its first word
-    last = _words(make_project(str(tmp_path / 'probe')), 'Welcome')[-1]
-    bg = render('bg', 'takeover', {'takeover': [{'from': 'w0', 'to': last}]})
+    other_page_word = _words(make_project(str(tmp_path / 'probe')), 'Explore')[0]
+    bg = render('bg', 'keywords', {'keywords': [other_page_word]})
 
     def moved(a, b):
         return float((abs(a - b).max(axis=2) > 32).mean())
