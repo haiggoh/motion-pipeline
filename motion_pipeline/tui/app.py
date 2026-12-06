@@ -613,7 +613,9 @@ class InputsScreen(SubmenuScreen):
             yield Label('aligner')
             yield Select([('Whisper (falls back to estimate when not installed)', 'auto'),
                          ('Estimate only (no speech model)', 'classical'),
-                         ('Whisper (required)', 'whisper')], id='aligner', allow_blank=False, classes='variant-select')
+                         ('Whisper (required)', 'whisper'),
+                         ('Whisper medium — best for songs; 1.5 GB download when first chosen', 'whisper-medium')],
+                         id='aligner', allow_blank=False, classes='variant-select')
         yield Static('', id='status', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
         yield Static('', id='engine-status', classes='muted')  # Task 17: speech-model engine line
@@ -837,28 +839,57 @@ class InputsScreen(SubmenuScreen):
             p['language'] = self.query_one('#language', Select).value
             p['aligner'] = self.query_one('#aligner', Select).value
             project_mod.save(pd, p)
-            # Task 5 (A5): compute timings in a job (prepare-only) via jobs.run_command so the
-            # output streams into #timing-log and the exit code is OBSERVED (on_finish) — the
-            # graphics step gates on the result
-            from textual.widgets import LoadingIndicator, ProgressBar, RichLog
-            log = self.query_one('#timing-log', RichLog)
-            spinner = self.query_one('#timing-spinner', LoadingIndicator)
-            bar = self.query_one('#timing-progress', ProgressBar)
-            stage = self.query_one('#timing-stage', Static)
-            spinner.display = True       # spinner + bar replace the log area while the job runs
-            bar.display = True
-            stage.display = True
-            bar.update(total=100, progress=0)
-            stage.update('starting…')
-            self._timing_log_wrap = _ProgressLog(log, bar, stage)
-            self._timing_job = run_command(
-                self.app,
-                self.app.prepare_cmd(pd),
-                self._timing_log_wrap,
-                on_finish=self._on_timing_done)
-            self.query_one('#status', Static).update('saving inputs… computing timings…')
+            from .. import align_whisper
+            if p['aligner'] == 'whisper-medium' and not align_whisper.find_engine('medium'):
+                self._download_medium_then_time(pd)   # 0.9.0 Task W: fetched only when chosen
+                return
+            self._start_timing(pd)
         except (ValueError, json.JSONDecodeError) as e:
             self.query_one('#error', Static).update(f'error: {e}')
+
+    def _download_medium_then_time(self, pd):
+        """Fetch ggml-medium.bin (sha256-pinned, ~1.5 GB) with the engine line showing progress,
+        then compute timings; a failed download shows the error and computes nothing."""
+        from .. import align_whisper
+        self.query_one('#status', Static).update('saving inputs… downloading the whisper medium model…')
+        mdir = os.environ.get('MP_MODELS_DIR') or os.path.join(
+            os.path.expanduser('~'), '.cache', 'motion-pipeline', 'models')
+
+        def _dl():
+            try:
+                align_whisper.ensure_model(
+                    mdir, model='medium',
+                    progress=lambda d, t: self.app.call_from_thread(
+                        self.app._set_model_state, f'medium downloading {round(d / max(t, 1) * 100)}%'))
+                self.app.call_from_thread(self.app._set_model_state, 'ready')
+                self.app.call_from_thread(self._start_timing, pd)
+            except Exception as e:
+                self.app.call_from_thread(self.query_one('#error', Static).update,
+                                          f'error: whisper medium download failed: {e}')
+
+        self.run_worker(_dl, thread=True, exclusive=True, name='model-download')
+
+    def _start_timing(self, pd):
+        # Task 5 (A5): compute timings in a job (prepare-only) via jobs.run_command so the
+        # output streams into #timing-log and the exit code is OBSERVED (on_finish) — the
+        # graphics step gates on the result
+        from textual.widgets import LoadingIndicator, ProgressBar, RichLog
+        log = self.query_one('#timing-log', RichLog)
+        spinner = self.query_one('#timing-spinner', LoadingIndicator)
+        bar = self.query_one('#timing-progress', ProgressBar)
+        stage = self.query_one('#timing-stage', Static)
+        spinner.display = True       # spinner + bar replace the log area while the job runs
+        bar.display = True
+        stage.display = True
+        bar.update(total=100, progress=0)
+        stage.update('starting…')
+        self._timing_log_wrap = _ProgressLog(log, bar, stage)
+        self._timing_job = run_command(
+            self.app,
+            self.app.prepare_cmd(pd),
+            self._timing_log_wrap,
+            on_finish=self._on_timing_done)
+        self.query_one('#status', Static).update('saving inputs… computing timings…')
 
 
 class RenderScreen(_RenderScreenBase):

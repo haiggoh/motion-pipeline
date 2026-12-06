@@ -38,10 +38,11 @@ def find_cli():
     return None
 
 
-def find_engine():
-    """(cli, model) or None. MP_WHISPER_CLI or whisper-cli on PATH; MP_WHISPER_MODEL or the
-    newest ggml-*.bin in MP_MODELS_DIR / ~/.cache/motion-pipeline/models. Set-but-missing
-    env vars fail loudly naming them."""
+def find_engine(model='base'):
+    """(cli, model) or None. MP_WHISPER_CLI or whisper-cli on PATH; MP_WHISPER_MODEL, else in
+    MP_MODELS_DIR / ~/.cache/motion-pipeline/models: model='medium' -> ggml-medium.bin only;
+    'base' -> the newest ggml-*.bin EXCEPT medium (0.9.0: one medium download must not move
+    every base project onto it). Set-but-missing env vars fail loudly naming them."""
     cli = find_cli()
     if not cli:
         return None
@@ -55,8 +56,11 @@ def find_engine():
             raise ValueError(f'MP_WHISPER_MODEL is set but is not a file: {model_env}')
         return cli, model_env
     if os.path.isdir(mdir):
+        if model == 'medium':
+            p = os.path.join(mdir, MEDIUM_NAME)
+            return (cli, p) if os.path.isfile(p) else None
         models = sorted((f for f in os.listdir(mdir)
-                         if f.startswith('ggml-') and f.endswith('.bin')),
+                         if f.startswith('ggml-') and f.endswith('.bin') and f != MEDIUM_NAME),
                         key=lambda f: os.path.getmtime(os.path.join(mdir, f)))
         if models:
             return cli, os.path.join(mdir, models[-1])
@@ -216,6 +220,13 @@ MODEL_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base
 MODEL_SHA256 = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe'
 MODEL_SIZE = 147951465
 MODEL_NAME = 'ggml-base.bin'
+# 0.9.0 Task W: the optional step-5 model, downloaded only when a project picks it. Pin verified
+# 2026-12-06 against HF's LFS record and a local shasum. projects/test: base 274/342 lyric words
+# matched, medium 290/342 (6.8 s vs 3.7 s).
+MEDIUM_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin'
+MEDIUM_SHA256 = '6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208'
+MEDIUM_SIZE = 1533763059
+MEDIUM_NAME = 'ggml-medium.bin'
 
 
 def _ssl_context():
@@ -229,8 +240,10 @@ def _ssl_context():
     return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
-def ensure_model(models_dir, url=None, progress=None):
-    """Return the ggml-base.bin path, downloading+verifying it when missing (spec B4: the
+def ensure_model(models_dir, url=None, progress=None, model='base'):
+    """model='medium' (0.9.0 Task W): the same for ggml-medium.bin against the MEDIUM_* pin,
+    run only when a project picks it in step 5; MP_MODEL_URL applies to base only.
+    Return the ggml-base.bin path, downloading+verifying it when missing (spec B4: the
     speech model installs itself on first launch). An existing file is accepted on a SIZE
     check only — never re-hashed on every launch. Streams to <dir>/ggml-base.bin.part,
     verifies size + sha256, then os.replace()s into place; a mismatch deletes the .part and
@@ -239,23 +252,29 @@ def ensure_model(models_dir, url=None, progress=None):
     progress(done, total) is called per chunk."""
     import hashlib
     import urllib.request
-    dst = os.path.join(models_dir, MODEL_NAME)
-    if os.path.isfile(dst) and os.path.getsize(dst) == MODEL_SIZE:
+    if model == 'medium':
+        name, want_url, want_sha, want_size = MEDIUM_NAME, MEDIUM_URL, MEDIUM_SHA256, MEDIUM_SIZE
+    elif model == 'base':
+        name, want_url, want_sha, want_size = MODEL_NAME, MODEL_URL, MODEL_SHA256, MODEL_SIZE
+    else:
+        raise ValueError(f'unknown speech model {model!r} — want "base" or "medium"')
+    dst = os.path.join(models_dir, name)
+    if os.path.isfile(dst) and os.path.getsize(dst) == want_size:
         return dst
-    if url is None:   # explicit argument wins over the env override (review finding)
+    if url is None and model == 'base':   # explicit argument wins over the env override (review finding)
         env_url = os.environ.get('MP_MODEL_URL')
         if env_url is not None:
             if not env_url.startswith(('http://', 'https://', 'file://')):
                 raise ValueError(f'MP_MODEL_URL is set but is not an http(s)/file URL: {env_url!r}')
             url = env_url
-    url = url or MODEL_URL
+    url = url or want_url
     os.makedirs(models_dir, exist_ok=True)
     part = dst + '.part'
     h = hashlib.sha256()
     done = 0
     try:
         with urllib.request.urlopen(url, context=_ssl_context()) as r, open(part, 'wb') as f:
-            total = int(r.headers.get('Content-Length') or MODEL_SIZE)
+            total = int(r.headers.get('Content-Length') or want_size)
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
@@ -270,10 +289,10 @@ def ensure_model(models_dir, url=None, progress=None):
             os.remove(part)
         raise
     got_sha = h.hexdigest()
-    if done != MODEL_SIZE or got_sha != MODEL_SHA256:
+    if done != want_size or got_sha != want_sha:
         os.remove(part)
         raise ValueError(f'model download from {url} failed verification: size {done} '
-                         f'(want {MODEL_SIZE}), sha256 {got_sha} (want {MODEL_SHA256})')
+                         f'(want {want_size}), sha256 {got_sha} (want {want_sha})')
     os.replace(part, dst)
     return dst
 

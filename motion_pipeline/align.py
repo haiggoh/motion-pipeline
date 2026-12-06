@@ -242,10 +242,14 @@ def align_auto(audio_path, transcript_model, project=None, progress=None):
     (Task 17) progress(stage) emits the B4 progress stages."""
     from . import align_whisper
     choice = (project or {}).get('aligner', 'auto')
-    eng = align_whisper.find_engine()
+    # 0.9.0 Task W: 'whisper-medium' is a required choice — never a silent fallback to base
+    eng = align_whisper.find_engine('medium') if choice == 'whisper-medium' else align_whisper.find_engine()
+    if choice == 'whisper-medium' and not eng:
+        raise align_whisper.Missing('whisper medium speech model — pick "Whisper medium" again in '
+                                    'step 5 to download it, or choose another aligner')
     if choice == 'whisper' and not eng:
         raise align_whisper.Missing('speech model — install it in step 5 or set aligner to Classical')
-    if (choice == 'whisper' or choice == 'auto') and eng:
+    if choice in ('whisper', 'whisper-medium', 'auto') and eng:
         if progress:
             progress('align')
         classical = align(audio_path, transcript_model)
@@ -288,8 +292,9 @@ def measured_wpm(timing):
 # file a project keeps between renders, so the aligner code is part of its freshness. Bump
 # ALIGN_VERSION on ANY change to the code timing depends on — every existing project then
 # re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
-ALIGN_VERSION = 3   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections
-ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043'}
+ALIGN_VERSION = 4   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections;
+#                     4 = 0.9.0 the 'whisper-medium' aligner (align_auto picks the model by name)
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043', 4: 'b7e54ee98ec01aa4'}
 _CURRENT = object()
 
 

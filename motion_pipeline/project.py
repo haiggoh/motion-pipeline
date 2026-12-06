@@ -107,8 +107,9 @@ def validate(p):
             raise ValueError(f"invalid wpm {wpm!r} — want an integer 60–300 (key 'wpm')")
     if 'language' in p and p['language'] not in ('de', 'en', 'auto'):
         raise ValueError(f"invalid language {p['language']!r} — want 'de', 'en' or 'auto' (key 'language')")
-    if 'aligner' in p and p['aligner'] not in ('auto', 'classical', 'whisper'):
-        raise ValueError(f"invalid aligner {p['aligner']!r} — want 'auto', 'classical' or 'whisper' (key 'aligner')")
+    if 'aligner' in p and p['aligner'] not in ('auto', 'classical', 'whisper', 'whisper-medium'):
+        raise ValueError(f"invalid aligner {p['aligner']!r} — want 'auto', 'classical', 'whisper' or "
+                         f"'whisper-medium' (key 'aligner')")
     if 'full_master' in p and not isinstance(p['full_master'], bool):
         raise ValueError(f"invalid full_master {p['full_master']!r} — want true/false (key 'full_master')")
     if 'text_style' in p and p['text_style'] not in text_styles.STYLES:

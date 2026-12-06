@@ -800,8 +800,9 @@ def main(argv=None):
             from . import project as _pm
             pd = os.path.abspath(a.project)
             _p = _pm.load(pd)
-            whisper = bool(_p.get('vo')) and bool(align_whisper.find_engine()) \
-                and _p.get('aligner', 'auto') in ('whisper', 'auto')
+            _al = _p.get('aligner', 'auto')
+            whisper = bool(_p.get('vo')) and _al in ('whisper', 'whisper-medium', 'auto') and bool(
+                align_whisper.find_engine('medium') if _al == 'whisper-medium' else align_whisper.find_engine())
             stages = PROGRESS_STAGES if whisper else [s for s in PROGRESS_STAGES if s != 'snap']
             prog = Progress(stages)
             prepare_inputs(pd, progress=prog)  # transcript model + timing (writes them)

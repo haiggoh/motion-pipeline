@@ -35,7 +35,14 @@
   known skills plus the look-up decision ("built-ins only" disables web look-ups).
   `--check-graphics` validates `skills.json` and no longer flags it as an unreferenced file.
 
-_In progress for 0.9.0: better lyric recognition on sung vocals (measurement spike)._
+- **Whisper medium as a speech-model choice** (Task W): step 5's aligner list adds "Whisper
+  medium — best for songs". It downloads (1.5 GB, sha256-pinned) only when a project picks it,
+  then computes timings; a project on it never falls back to base silently. Measured on a pop
+  song (342 lyric words): base heard 274 at their sung time, medium 290, at 6.8 s vs 3.7 s;
+  a voice-over stays level (24 vs 25 of 36 key words). Vocal isolation and automatic music
+  detection were measured too and left out: isolation helped base by 4 words and hurt the
+  bigger models. A base project now ignores a downloaded medium model instead of taking the
+  newest model file, and every project re-aligns once on its next render (aligner version 4).
 
 ## [0.8.21] — 2026-12-05 — defect fixes: crashed zone checks, a leaked inventory thread, a faster and honest render gate, banding checked under AI graphics
 
