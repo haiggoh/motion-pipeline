@@ -57,7 +57,13 @@ async def test_render_screen_has_outdir_link_and_open_button(tmp_path, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_bgtest_shows_inline_image_and_link(tmp_path, monkeypatch):
+async def test_bgtest_finished_render_shows_link_and_reveals_in_finder(tmp_path, monkeypatch):
+    """0.9.1 Task 11 changed the finished-test-render surface: the output link stays, the master
+    is revealed in Finder, and the inline #image preview stays empty (the frame file on disk is
+    kept for the zones overlay)."""
+    import motion_pipeline.tui.app as app_mod
+    revealed = []
+    monkeypatch.setattr(app_mod, '_reveal_in_finder', lambda p: revealed.append(p), raising=False)
     app = MenuApp()
     async with app.run_test() as pilot:
         app.push_screen(app.SCREENS['bgtest']())
@@ -65,7 +71,7 @@ async def test_bgtest_shows_inline_image_and_link(tmp_path, monkeypatch):
         screen = app.screen
         assert screen.query_one('#outdir', Input)
         assert screen.query_one('#image', Static)
-        # fixture: a tiny master + let on_render_done extract frame 0
+        # fixture: a tiny master + let on_render_done extract its last frame
         out = tmp_path / 'out'
         out.mkdir()
         screen.query_one('#outdir', Input).value = str(out)
@@ -74,10 +80,14 @@ async def test_bgtest_shows_inline_image_and_link(tmp_path, monkeypatch):
                         str(out / 'scene_Test.mp4')], check=True)
         screen.on_render_done(0)
         await pilot.pause()
-        img = screen.query_one('#image', Static).render()
-        assert img is not None and str(img) != '', 'no inline image rendered'
-        assert str(out) in str(screen.query_one('#link', Static).content)
-        assert screen.link_url == f'file://{out}'
+        img = str(screen.query_one('#image', Static).render())
+        link = str(screen.query_one('#link', Static).content)
+        url = screen.link_url
+    assert img == '', 'inline image preview must stay empty (0.9.1 Task 11)'
+    assert revealed == [str(out / 'scene_Test.mp4')], revealed
+    assert os.path.isfile(out / '_test_frame.png'), 'zones overlay still needs the frame file'
+    assert str(out) in link
+    assert url == f'file://{out}'
 
 
 def test_jobs_on_finish_fires(tmp_path):
@@ -128,3 +138,29 @@ async def test_bgtest_preview_shows_the_last_frame_not_frame_0(tmp_path):
         await pilot.pause()
     px = Image.open(out / '_test_frame.png').convert('L').getpixel((160, 90))
     assert px > 200, px          # white = the last frame; frame 0 would be ~16
+
+
+@pytest.mark.asyncio
+async def test_bgtest_reveals_master_in_finder_not_inline_image(tmp_path, monkeypatch):
+    """0.9.1 Task 11 (user: the inline preview is too blurry to judge the background): on a
+    successful test render the master is revealed in Finder (open -R) and #image stays empty.
+    The extracted _test_frame.png still lands on disk — the zones-screen overlay globs for it."""
+    import motion_pipeline.tui.app as app_mod
+    calls = []
+    # raising=False: on the old code the helper does not exist and is never called -> calls stays
+    # empty, which is exactly the RED this test needs
+    monkeypatch.setattr(app_mod, '_reveal_in_finder', lambda p: calls.append(p), raising=False)
+    app = MenuApp()
+    async with app.run_test() as pilot:
+        app.push_screen(app.SCREENS['bgtest']())
+        await pilot.pause()
+        screen = app.screen
+        out = tmp_path / 'out'
+        out.mkdir()
+        screen.query_one('#outdir', Input).value = str(out)
+        (out / 'scene_00_test.mov').write_bytes(b'fake')
+        screen.on_render_done(0)
+        await pilot.pause(0.3)
+        img_text = str(screen.query_one('#image', Static).render())
+    assert calls == [str(out / 'scene_00_test.mov')], calls
+    assert img_text == '', 'inline preview must stay empty'

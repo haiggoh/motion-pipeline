@@ -13,7 +13,6 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Label, Static
 
 from ..util import load_json
-from .ansi_image import render_ansi_image
 from .base import ActionMenu, MenuAppBase, SubmenuScreen
 from .jobs import run_command
 from .paths import TRANSCRIPT_EXTS, VO_EXTS, PathInput
@@ -143,6 +142,13 @@ class MenuScreen(Screen):
             if not menu.get_option(aid).disabled:
                 self.app.push_screen(self.app.SCREENS[aid]())
             event.stop()
+
+
+def _reveal_in_finder(path):
+    """0.9.1 Task 11: reveal a rendered file in Finder, selected (open -R) — mirrors the
+    text-style preview route. Module-level so tests can capture the call."""
+    import subprocess
+    subprocess.Popen(['open', '-R', path])
 
 
 class _RenderScreenBase(SubmenuScreen):
@@ -427,22 +433,19 @@ class BgTestScreen(_RenderScreenBase):
             return                     # job-done on a removed screen (B2)
         super().on_render_done(rc)
         out = self.outdir() or self.test_out()
-        # show the rendered test frame inside the terminal (Rich ANSI half-block image)
         # Task 15: masters are .mov — the old .mp4-only glob went stale; fixtures may use .mp4
         masters = sorted(glob.glob(os.path.join(out, 'scene_*.mov'))
                          + glob.glob(os.path.join(out, 'scene_*.mp4')))
         if masters:
+            # the extracted frame still lands on disk — the zones screen's overlay globs for it
             png = os.path.join(out, '_test_frame.png')
             # 0.8.14: the LAST frame — frame 0 is empty before the text/card fade in
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-sseof', '-0.25', '-i', masters[0],
                             '-update', '1', png], check=False)
-            if os.path.isfile(png):
-                img = self.query_one('#image', Static)
-                # fit the space left below the actions (half-block = 2 pixel rows per cell)
-                w, h = self.app.size
-                top = self.query_one('#link', Static).region.bottom + 1
-                rows = max(5, h - top - 2)
-                img.update(render_ansi_image(png, max_w=max(20, w - 4), max_h=rows))
+            if rc == 0:
+                # 0.9.1 Task 11: reveal the master in Finder — the inline ANSI preview is too
+                # blurry to judge the background, so #image is no longer filled
+                _reveal_in_finder(masters[0])
         if rc == 0:
             self._maybe_prompt_delete()
 

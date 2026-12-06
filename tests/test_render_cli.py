@@ -236,11 +236,14 @@ async def test_failed_render_status_keeps_the_whole_error_line(tmp_path, size):
 
 @pytest.mark.slow
 @pytest.mark.flaky  # render job window too tight under shared-box load
-async def test_background_test_real_render_shows_image_below_actions(tmp_path):
+async def test_background_test_real_render_reveals_master_in_finder(tmp_path, monkeypatch):
     try:
         render_cli.preflight()
     except render_cli.Missing as e:
         pytest.fail(f'render toolchain missing on this machine: {e}')   # never a silent skip
+    import motion_pipeline.tui.app as app_mod
+    revealed = []
+    monkeypatch.setattr(app_mod, '_reveal_in_finder', lambda p: revealed.append(p), raising=False)
     pd = make_project(tmp_path / 'p')
     app = MenuApp()
     app.project_dir = pd
@@ -267,10 +270,13 @@ async def test_background_test_real_render_shows_image_below_actions(tmp_path):
             keep = next(b for b in app.screen.query('Button') if str(b.label) == 'Keep')
             keep.press()
             await pilot.pause(0.4)
-        img = scr.query_one('#image')
-        assert img.region.height >= 5 and on_screen(app, img), img.region
-        assert img.region.y > scr.query_one('#actions').region.y   # below the actions
-        assert os.path.isfile(os.path.join(pd, 'scratch', 'test-render', 'default', '_test_frame.png'))
+        # 0.9.1 Task 11: the master is revealed in Finder, not shown as a blurry inline image;
+        # the extracted frame still lands on disk for the zones-screen overlay
+        from textual.widgets import Static
+        out_dir = os.path.join(pd, 'scratch', 'test-render', 'default')
+        assert revealed and os.path.dirname(revealed[0]) == out_dir, revealed
+        assert str(scr.query_one('#image', Static).render()) == '', 'inline preview must stay empty'
+        assert os.path.isfile(os.path.join(out_dir, '_test_frame.png'))
 
 
 def test_render_scene_stage_only_survives_spaced_project_path(tmp_path):
