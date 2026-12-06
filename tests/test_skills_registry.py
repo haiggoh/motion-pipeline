@@ -144,3 +144,22 @@ def test_check_graphics_validates_skills_json(tmp_path):
     assert render_cli.main(['--check-graphics', pd]) == 0     # skills.json is not "unreferenced"
     _skills(pd, [{'name': 's'}])                              # missing source
     assert render_cli.main(['--check-graphics', pd]) == 3
+
+
+def test_rebuild_leaves_an_unchanged_file_alone_but_writes_a_change(tmp_path):
+    """0.9.1 (GLM review Minor 4 of 0.9.0): rebuild runs on every playbook write and every Graphics
+    screen visit; with nothing changed it must not rewrite skills-used.json (backup/Finder noise)."""
+    root = _root(tmp_path)
+    a = make_project(str(root / 'a'))
+    _skills(a, [{'name': 'gsap-flip', 'source': 'web', 'used_for': 'flips'}])
+    skills_registry.rebuild(str(root))
+    f = root / 'skills-used.json'
+    before = os.stat(f)
+    os.utime(f, ns=(before.st_atime_ns, before.st_mtime_ns - 5_000_000_000))   # 5 s in the past
+    before = os.stat(f)
+    skills_registry.rebuild(str(root))
+    after = os.stat(f)
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns), 'unchanged file was rewritten'
+    _skills(a, [{'name': 'gsap-flip', 'source': 'web', 'used_for': 'card flips'}])
+    used = skills_registry.rebuild(str(root))
+    assert json.load(open(f)) == used and used['gsap-flip']['projects'][0]['used_for'] == 'card flips'

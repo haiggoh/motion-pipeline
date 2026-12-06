@@ -70,9 +70,15 @@ def rebuild(projects_root):
                 print(f'skills-used rebuild: skipping {entry}: {e}', file=sys.stderr)
     for e in out.values():
         e['projects'].sort(key=lambda q: q['project'])
+    text = json.dumps(out, indent=2) + '\n'
+    try:   # 0.9.1: runs on every playbook write — leave an unchanged file alone (backup/Finder noise)
+        with open(path, encoding='utf-8') as f:
+            if f.read() == text:
+                return out
+    except OSError:
+        pass
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(out, f, indent=2)
-        f.write('\n')
+        f.write(text)
     os.replace(tmp, path)
     return out
