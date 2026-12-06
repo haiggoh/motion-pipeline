@@ -139,3 +139,97 @@ async def test_saving_medium_downloads_it_once_then_computes_timings(tmp_path, m
 async def test_saving_medium_when_present_does_not_download_again(tmp_path, monkeypatch):
     calls, ran = await _save_with(tmp_path, monkeypatch, 'whisper-medium', have_medium=True)
     assert 'medium' not in calls and ran
+
+
+# ---- final-review fixes (GLM 5.3 review of ac675c4..b2689c6) ----
+
+def test_prepare_only_without_medium_exits_3_with_the_named_line(tmp_path, monkeypatch, capsys):
+    """Important 1: align_whisper.Missing reached main() as a traceback (exit 1); the designed
+    'missing dependency:' line (exit 3) is what the step-5 log names."""
+    from projfix import make_project
+
+    from motion_pipeline import render_cli
+    d = make_project(str(tmp_path / 'p'))
+    os.makedirs(os.path.join(d, 'audio'), exist_ok=True)
+    with open(os.path.join(d, 'audio', 'vo.wav'), 'wb') as f:
+        f.write(b'RIFF')
+    p = project.load(d)
+    p.update(vo='audio/vo.wav', aligner='whisper-medium')
+    project.save(d, p)
+    _models(tmp_path, monkeypatch, 'ggml-base.bin')          # base only: medium never picked here
+    rc = render_cli.main(['--project', d, '--prepare-only'])
+    err = capsys.readouterr().err
+    assert rc == 3, (rc, err[-400:])
+    assert 'missing dependency: whisper medium speech model' in err and 'Traceback' not in err, err[-400:]
+
+
+async def _pilot_medium(tmp_path, monkeypatch, fail_first):
+    from test_inputs_screen import mk_project, open_inputs, save
+    from tui_probe import choose
+
+    from motion_pipeline.tui.app import MenuApp
+    have = {'medium': False}
+    monkeypatch.setattr(align_whisper, 'find_cli', lambda: '/usr/bin/true')
+    monkeypatch.setattr(align_whisper, 'find_engine',
+                        lambda model='base': ('/usr/bin/true', f'/m/ggml-{model}.bin')
+                        if model == 'base' or have['medium'] else None)
+    calls = []
+
+    def ensure(mdir, url=None, progress=None, model='base'):
+        calls.append(model)
+        if model == 'medium' and fail_first and calls.count('medium') == 1:
+            raise RuntimeError('connection reset')
+        have['medium'] = have['medium'] or model == 'medium'
+        return mdir
+    monkeypatch.setattr(align_whisper, 'ensure_model', ensure)
+    d = mk_project(tmp_path / 'proj')
+    app = MenuApp(test_prepare_cmd=['bash', '-c', 'true'])
+    return app, d, calls, open_inputs, save, choose
+
+
+async def _until(pilot, cond, tries=50):
+    for _ in range(tries):
+        await pilot.pause(0.1)
+        if cond():
+            return True
+    return False
+
+
+@pytest.mark.asyncio
+async def test_failed_medium_download_enables_retry_and_retry_fetches_medium(tmp_path, monkeypatch):
+    """Important 2: a failed medium download left the engine line frozen at 'downloading N%', the
+    retry row disabled, and retry re-checked BASE. Now: failed state, retry enabled, retry
+    re-requests medium and then computes timings."""
+    from textual.widgets import Static
+    app, d, calls, open_inputs, save, choose = await _pilot_medium(tmp_path, monkeypatch, fail_first=True)
+    async with app.run_test(size=(100, 40)) as pilot:
+        scr = await open_inputs(pilot, app, d)
+        scr.query_one('#aligner', Select).value = 'whisper-medium'
+        await pilot.pause()
+        await save(pilot, scr)
+        assert await _until(pilot, lambda: app.model_state.startswith('failed:')), app.model_state
+        assert 'medium' in app.model_state
+        assert 'failed:' in str(scr.query_one('#engine-status', Static).render())
+        assert not scr.query_one('#actions').get_option('retry-model').disabled
+        assert getattr(scr, '_timing_job', None) is None, 'no timings after a failed download'
+        await choose(pilot, scr, 'retry-model')
+        assert await _until(pilot, lambda: getattr(scr, '_timing_job', None) is not None), calls
+    assert calls == ['medium', 'medium'], calls
+
+
+@pytest.mark.asyncio
+async def test_engine_line_names_medium_for_a_medium_project(tmp_path, monkeypatch):
+    """Minor 3, re-graded Important: the line a user checks after the medium download said
+    'ggml-base.bin (found)'."""
+    from textual.widgets import Static
+    app, d, calls, open_inputs, save, choose = await _pilot_medium(tmp_path, monkeypatch, fail_first=False)
+    async with app.run_test(size=(100, 40)) as pilot:
+        scr = await open_inputs(pilot, app, d)
+        scr.query_one('#aligner', Select).value = 'whisper-medium'
+        await pilot.pause()
+        await save(pilot, scr)
+        assert await _until(pilot, lambda: getattr(scr, '_timing_job', None) is not None), calls
+        app._set_model_state('ready')
+        await pilot.pause()
+        line = str(scr.query_one('#engine-status', Static).render())
+        assert 'ggml-medium.bin' in line and 'ggml-base.bin' not in line, line

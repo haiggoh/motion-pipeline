@@ -797,6 +797,10 @@ class InputsScreen(SubmenuScreen):
 
     def on_action(self, action_id):
         if action_id == 'retry-model':
+            if getattr(self, '_retry_model', 'base') == 'medium':
+                # 0.9.0 final review: a failed MEDIUM download retries medium (then timings), not base
+                self._download_medium_then_time(self.require_project())
+                return
             # Task 18 (B4): retry the failed self-install
             from .. import align_whisper
             self.app.model_state = 'downloading 0%'
@@ -851,9 +855,17 @@ class InputsScreen(SubmenuScreen):
         """Fetch ggml-medium.bin (sha256-pinned, ~1.5 GB) with the engine line showing progress,
         then compute timings; a failed download shows the error and computes nothing."""
         from .. import align_whisper
+        self._retry_model = 'medium'   # "Retry speech model download" now means this download
+        self.app.model_state = 'medium downloading 0%'
+        self._update_engine_status()
         self.query_one('#status', Static).update('saving inputs… downloading the whisper medium model…')
         mdir = os.environ.get('MP_MODELS_DIR') or os.path.join(
             os.path.expanduser('~'), '.cache', 'motion-pipeline', 'models')
+
+        def _done():
+            self._retry_model = 'base'
+            self.app._set_model_state('ready')
+            self._start_timing(pd)
 
         def _dl():
             try:
@@ -861,9 +873,9 @@ class InputsScreen(SubmenuScreen):
                     mdir, model='medium',
                     progress=lambda d, t: self.app.call_from_thread(
                         self.app._set_model_state, f'medium downloading {round(d / max(t, 1) * 100)}%'))
-                self.app.call_from_thread(self.app._set_model_state, 'ready')
-                self.app.call_from_thread(self._start_timing, pd)
+                self.app.call_from_thread(_done)
             except Exception as e:
+                self.app.call_from_thread(self.app._set_model_state, f'failed: whisper medium: {e}')
                 self.app.call_from_thread(self.query_one('#error', Static).update,
                                           f'error: whisper medium download failed: {e}')
 
@@ -1070,12 +1082,20 @@ class MenuApp(MenuAppBase):
             return 'speech engine not installed — brew install whisper-cpp, or restart the app to self-install'
         if st == 'ready':
             from .. import align_whisper
+            medium = False
+            try:   # 0.9.0: name the model THIS project aligns with
+                from .. import project as project_mod
+                medium = bool(self.project_dir) and project_mod.load(self.project_dir).get('aligner') == 'whisper-medium'
+            except (ValueError, OSError):
+                pass
             try:
-                eng = align_whisper.find_engine()
+                eng = align_whisper.find_engine('medium') if medium else align_whisper.find_engine()
             except ValueError:
                 eng = None
             if eng:
                 return f'speech model: {os.path.basename(eng[1])} (found)'
+            if medium:
+                return 'speech model: whisper medium not downloaded yet — Save inputs to download it'
             return 'speech model: ggml-base.bin (found)'
         return f'speech model: {st}'   # downloading N% / failed: …
 

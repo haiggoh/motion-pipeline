@@ -37,7 +37,10 @@
 
 - **Whisper medium as a speech-model choice** (Task W): step 5's aligner list adds "Whisper
   medium — best for songs". It downloads (1.5 GB, sha256-pinned) only when a project picks it,
-  then computes timings; a project on it never falls back to base silently. Measured on a pop
+  then computes timings; a project on it never falls back to base silently (without the model,
+  timings stop with a "missing dependency" line naming it). A failed download can be retried
+  with "Retry speech model download", and the speech-model line names the model the project
+  uses. Measured on a pop
   song (342 lyric words): base heard 274 at their sung time, medium 290, at 6.8 s vs 3.7 s;
   a voice-over stays level (24 vs 25 of 36 key words). Vocal isolation and automatic music
   detection were measured too and left out: isolation helped base by 4 words and hurt the

@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 
+from .align_whisper import Missing as _ModelMissing
 from .util import load_json, read_text
 
 PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -838,7 +839,7 @@ def main(argv=None):
             return remux(os.path.abspath(a.project), a.variant, a.out)
         return render(os.path.abspath(a.project), a.mode, a.variant, a.out, a.dry_run,
                       full_master=a.full_master, on_existing=a.on_existing)
-    except Missing as e:
+    except (Missing, _ModelMissing) as e:   # 0.9.0: a required speech model is a missing dependency
         print(f'missing dependency: {e}', file=sys.stderr)
         return 3
     except ValueError as e:
