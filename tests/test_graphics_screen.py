@@ -518,3 +518,24 @@ async def test_free_route_headline_is_plain_and_recommendation_sits_in_the_descr
         assert not any('recommended' in h.lower() for h in heads), heads
         desc = str(app.screen.query_one('#fa-desc').render())
         assert desc.startswith('Recommended — runs on free inference.'), desc
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+async def test_a_long_model_name_does_not_wrap_the_model_dropdown(tmp_path, monkeypatch, size):
+    """0.9.2 review (pty): 'Mistral Large 4 (Le Chonk)' wrapped inside the 22-wide dropdown, which grew
+    to 4 rows and broke the bar's alignment with the effort dropdown and the launch button."""
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    monkeypatch.setattr(free_agents, 'models', lambda fa, env=None: [
+        {'alias': 'nvidia-nemotron', 'display': 'Nemotron 3 Ultra 550B (NVIDIA, fallback)',
+         'tier': 'unknown', 'key_ok': True, 'free': True}])
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=size) as pilot:
+        await pilot.pause()
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        await _fa_settled(pilot, app)
+        heights = {w: app.screen.query_one(f'#{w}').region.height for w in ('fa-model', 'fa-effort', 'fa-launch')}
+        assert heights['fa-model'] == heights['fa-effort'] == 3, heights

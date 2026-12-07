@@ -66,6 +66,9 @@ Input:focus { border: round ansi_bright_blue; }
    `tall` border, also under :ansi) — frame that, never the wrapper (v0.4.x drew both) */
 Select { border: none; background: ansi_default; }
 Select > SelectCurrent, Select > SelectCurrent:ansi { border: round ansi_bright_black; background: ansi_default; color: ansi_default; background-tint: ansi_default 0%; }
+/* 0.9.2: a long option (a model name) is cut with … instead of wrapping — a wrapped label grew the
+   dropdown taller than the row it sits in (the free-agents bar) */
+Select > SelectCurrent > #label { text-wrap: nowrap; text-overflow: ellipsis; }
 Select:focus > SelectCurrent, Select:focus > SelectCurrent:ansi { border: round ansi_bright_blue; background-tint: ansi_default 0%; }
 Select > SelectOverlay { border: round ansi_bright_black; background: ansi_default; color: ansi_default; }
 /* the free-AI and Claude launch buttons wear the same rounded frame as the dropdowns beside it */
