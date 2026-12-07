@@ -14,26 +14,9 @@ from .. import align, decisions
 from .. import project as project_mod
 from ..util import read_text
 from .base import SubmenuScreen
+from .theme import CheckChoice, RadioChoice
 
 OTHER_PARTS = ('#other', '#counter', '#other-note')   # the Something-else field and what belongs to it
-
-
-class _Radio(RadioButton):
-    """0.9.2: a plain ○/● instead of Textual's '▐●▌' block (the inner glyph follows the value)."""
-    BUTTON_LEFT = BUTTON_RIGHT = ''
-
-    @property
-    def BUTTON_INNER(self):
-        return '●' if self.value else '○'
-
-
-class _Check(Checkbox):
-    """0.9.2: a plain ☐/☑ instead of '▐X▌' (whose unchecked faint X read as checked)."""
-    BUTTON_LEFT = BUTTON_RIGHT = ''
-
-    @property
-    def BUTTON_INNER(self):
-        return '☑' if self.value else '☐'
 
 
 class DesignScreen(SubmenuScreen):
@@ -128,8 +111,8 @@ class DesignScreen(SubmenuScreen):
         await page.mount(Horizontal(*row, id='page-buttons'))
 
     async def _render_single(self, page, q):
-        buttons = [_Radio(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
-        buttons.append(_Radio('Something else:', id='opt-other'))
+        buttons = [RadioChoice(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
+        buttons.append(RadioChoice('Something else:', id='opt-other'))
         rs = RadioSet(*buttons, id='options')
         await page.mount(rs)
         await page.mount(TextArea(id='other', classes='hidden'))
@@ -160,12 +143,12 @@ class DesignScreen(SubmenuScreen):
         cur_list = cur if isinstance(cur, list) else []
         self._chapter_names = {}
         for i, name in enumerate(names):
-            cb = _Check(name, id=f'chk-{i}', disabled=disabled)
+            cb = CheckChoice(name, id=f'chk-{i}', disabled=disabled)
             self._chapter_names[f'chk-{i}'] = name
             if name in cur_list:
                 cb.value = True
             await page.mount(cb)
-        other_cb = _Check('Something else:', id='chk-other', disabled=disabled)
+        other_cb = CheckChoice('Something else:', id='chk-other', disabled=disabled)
         await page.mount(other_cb)
         await page.mount(Static('free text replaces the chapter picks', id='other-note', classes='muted hidden'))
         await page.mount(TextArea(id='other', classes='hidden'))
