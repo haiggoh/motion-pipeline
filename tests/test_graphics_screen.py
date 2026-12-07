@@ -38,7 +38,7 @@ async def test_menu_shows_graphics_as_step_6_and_hint_0_to_7(tmp_path):
 
 @pytest.mark.asyncio
 async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(tmp_path, monkeypatch):
-    pd = make_project(tmp_path / 'p')
+    pd = _freshen(make_project(tmp_path / 'p'))
     monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)  # no free-agents: install hint
     app = MenuApp()
     app.project_dir = pd
@@ -51,6 +51,7 @@ async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(t
         tr = json.load(open(os.path.join(pd, 'transcript_model.json')))
         # 0.8.3: sections are called chapters (D1'); pages appear once a generate has run
         assert f'{len(tr["words"])} words' in text and f'{len(tr["sections"])} chapters' in text
+        assert 'Your timings are saved' in text
         # 0.9.0 Task 7: the playbook is app-owned — the instructions never name it, the hand-off
         # prompt (which the AI reads) carries it instead
         assert 'Copy the hand-off prompt' in text and pd in text
@@ -61,6 +62,36 @@ async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(t
         assert 'github.com/haiggoh/free-agents' in str(app.screen.query_one('#fa-install-hint').render())
         heads = [str(r.render()) for r in app.screen.query('.route-head')]
         assert any('Manual route' in h for h in heads), heads
+
+
+def _freshen(pd):
+    """make_project's timing.json has no inputs fingerprint, so it reads as stale: stamp it."""
+    from motion_pipeline import align
+    from motion_pipeline import project as pm
+    tp = os.path.join(pd, 'timing.json')
+    t = json.load(open(tp))
+    t['inputs'] = align.inputs_fingerprint(pd, pm.load(pd))
+    align.save_timing(tp, t)
+    assert align.timing_is_fresh(pd)
+    return pd
+
+
+@pytest.mark.asyncio
+async def test_stale_timings_say_out_of_date_not_saved(tmp_path, monkeypatch):
+    """Seen 2026-12-07: a project aligned before an ALIGN_VERSION bump was told 'Your timings are
+    saved' while Design decisions (same project) said they need a re-align."""
+    pd = make_project(tmp_path / 'p')   # no inputs fingerprint: stale
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        await _fa_settled(pilot, app)
+        text = str(app.screen.query_one('#instructions').render())
+        assert 'saved' not in text
+        assert 'out of date' in text and 'step 5' in text
 
 
 @pytest.mark.asyncio

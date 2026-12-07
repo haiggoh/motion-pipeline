@@ -131,9 +131,15 @@ class GraphicsScreen(SubmenuScreen):
             label = f'{ch} chapter' + ('s' if ch != 1 else '')
             if pg:
                 label += f' · {pg} pages (source {src})'
+            from .. import align
+            if align.timing_is_fresh(pd):
+                first = (f'1. Your timings are saved ({n_words} words, {label}). Graphics '
+                         f'attach to them, so a new VO take re-times them automatically.\n')
+            else:   # same test as Design decisions, so the two screens never disagree
+                first = (f'1. Your timings are out of date ({n_words} words, {label}) — '
+                         f're-run step 5 so graphics attach to the current timings.\n')
             text = (
-                f'1. Your timings are saved ({n_words} words, {label}). Graphics '
-                f'attach to them, so a new VO take re-times them automatically.\n'
+                first +
                 f'2. Give your AI this project folder ({show_path(str(pd))}).\n'
                 '3. Use "Copy the hand-off prompt" to copy the starting prompt to your AI.\n'
                 '4. The AI only adds files in ai_graphics/ — it never changes your settings. '
