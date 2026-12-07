@@ -497,10 +497,14 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         _f.write(html)
     with open(os.path.join(tmp_proj, 'src', 'scenes.json'), 'w') as _f:
         _f.write(json.dumps([dict(scene, start=S, end=E)]))
-    for f in ('transcript_model.json', 'timing.json'):
+    for f in ('transcript_model.json', 'timing.json', 'scheme.json'):
         src = os.path.join(project_dir, f)
         if os.path.isfile(src):
             _sh.copy(src, os.path.join(tmp_proj, f))
+    for d in ('fonts', 'variants'):   # 0.9.2: the zone gate's font check reads fonts/ (like the bg test)
+        src = os.path.join(project_dir, d)
+        if os.path.isdir(src):
+            _sh.copytree(src, os.path.join(tmp_proj, d))
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
            '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')]
     if draft:

@@ -272,3 +272,30 @@ def test_render_test_passes_preflight_env(tmp_path, monkeypatch):
     except render_cli.Missing:
         return  # no toolchain on this machine — nothing to assert about PATH
     assert os.path.dirname(hf) in env['PATH'].split(os.pathsep), env['PATH']
+
+
+def test_render_test_stages_fonts_variants_and_scheme(tmp_path, monkeypatch):
+    """0.9.2 (dogfood 0.9.1): --render-test staged only project.json, src/ and the timings, so a
+    project with bundled font files crashed the zone gate ('font gate: role headline face file
+    missing on disk: fonts/…'). The staged copy must carry what the render reads, like the
+    background test's scratch project does."""
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    os.makedirs(os.path.join(pd, 'fonts'))
+    open(os.path.join(pd, 'fonts', 'Face-Bold.ttf'), 'wb').write(b'ttf')
+    os.makedirs(os.path.join(pd, 'variants'), exist_ok=True)
+    open(os.path.join(pd, 'variants', 'alt.json'), 'w').write('{}')
+    assert os.path.isfile(os.path.join(pd, 'scheme.json'))   # make_project writes a real one
+    seen = {}
+
+    def fake_call(cmd, env=None):
+        proj = cmd[cmd.index('--project') + 1]
+        seen['files'] = {os.path.relpath(os.path.join(r, f), proj)
+                         for r, _d, fs in os.walk(proj) for f in fs}
+        return 0
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
+    scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
+    assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
+    for f in ('fonts/Face-Bold.ttf', 'variants/alt.json', 'scheme.json'):
+        assert f in seen['files'], f'{f} not staged into _proj: {sorted(seen["files"])[:12]}'
