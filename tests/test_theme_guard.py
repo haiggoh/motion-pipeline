@@ -38,8 +38,8 @@ def _painted(color):
 def _leaks(screen):
     out = []
     for w in [screen, *screen.query('*')]:
-        if not w.display:
-            continue
+        # hidden widgets too (a loader, the pinned bar, the Something-else field): their styles
+        # resolve while hidden, and they paint the moment they show
         if _painted(w.styles.background) and not any((w.id or '').startswith(k) for k in ALLOWED_PAINT):
             out.append(f'{type(w).__name__}#{w.id} paints {w.styles.background}')
         if isinstance(w, ToggleButton):

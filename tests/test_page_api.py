@@ -299,3 +299,30 @@ def test_render_test_stages_fonts_variants_and_scheme(tmp_path, monkeypatch):
     assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
     for f in ('fonts/Face-Bold.ttf', 'variants/alt.json', 'scheme.json'):
         assert f in seen['files'], f'{f} not staged into _proj: {sorted(seen["files"])[:12]}'
+
+
+def test_render_test_skips_a_dangling_font_symlink(tmp_path, monkeypatch):
+    """0.9.2 review: a font manager can leave a broken symlink in fonts/; copying the folder must
+    skip it, not stop --render-test with a raw shutil.Error traceback."""
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    os.makedirs(os.path.join(pd, 'fonts'))
+    open(os.path.join(pd, 'fonts', 'Face-Bold.ttf'), 'wb').write(b'ttf')
+    os.symlink(os.path.join(pd, 'fonts', 'gone.ttf'), os.path.join(pd, 'fonts', 'Broken.ttf'))
+    monkeypatch.setattr(render_cli.subprocess, 'call', lambda cmd, env=None: 0)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
+    scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
+    assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
+    staged = os.path.join(pd, 'scratch', 'ai-test', '_proj', 'fonts')
+    assert os.path.isfile(os.path.join(staged, 'Face-Bold.ttf'))
+
+
+def test_bg_test_scratch_skips_a_dangling_font_symlink(tmp_path):
+    """Same as --render-test: the background test's scratch copy must survive a broken font link."""
+    pd = make_project(tmp_path / 'p')
+    os.makedirs(os.path.join(pd, 'fonts'))
+    open(os.path.join(pd, 'fonts', 'Face-Bold.ttf'), 'wb').write(b'ttf')
+    os.symlink(os.path.join(pd, 'fonts', 'gone.ttf'), os.path.join(pd, 'fonts', 'Broken.ttf'))
+    render_cli.prepare_test_project(pd)
+    staged = os.path.join(pd, 'scratch', 'bg-test', '_proj', 'fonts')
+    assert os.path.isfile(os.path.join(staged, 'Face-Bold.ttf'))

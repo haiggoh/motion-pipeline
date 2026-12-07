@@ -492,7 +492,8 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     os.makedirs(os.path.join(tmp_proj, 'src'), exist_ok=True)
     import shutil as _sh
     _sh.copy(os.path.join(project_dir, 'project.json'), os.path.join(tmp_proj, 'project.json'))
-    _sh.copytree(os.path.join(project_dir, 'src'), os.path.join(tmp_proj, 'src'), dirs_exist_ok=True)
+    _sh.copytree(os.path.join(project_dir, 'src'), os.path.join(tmp_proj, 'src'), dirs_exist_ok=True,
+                 ignore_dangling_symlinks=True)
     with open(os.path.join(tmp_proj, 'src', scene['file']), 'w') as _f:
         _f.write(html)
     with open(os.path.join(tmp_proj, 'src', 'scenes.json'), 'w') as _f:
@@ -504,7 +505,7 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     for d in ('fonts', 'variants'):   # 0.9.2: the zone gate's font check reads fonts/ (like the bg test)
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
-            _sh.copytree(src, os.path.join(tmp_proj, d))
+            _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
            '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')]
     if draft:
@@ -610,7 +611,7 @@ def prepare_test_project(project_dir):
     for d in ('variants', 'fonts'):
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
-            shutil.copytree(src, os.path.join(scratch, d))
+            shutil.copytree(src, os.path.join(scratch, d), ignore_dangling_symlinks=True)   # a font manager's broken link
     # transcript: the real first section when readable, else the built-in sample
     tpath = os.path.join(project_dir, p.get('transcript') or 'transcript.txt')
     model = None
