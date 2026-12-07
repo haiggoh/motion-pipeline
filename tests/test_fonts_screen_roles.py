@@ -26,7 +26,7 @@ def client_dir(tmp_path):
 
 
 def fake_scan(tmp_path, monkeypatch, extra=()):
-    def fake(dirs=None, cache_path=None, progress=None):
+    def fake(dirs=None, cache_path=None, progress=None, on_faces=None):
         return _REAL_SCAN(dirs=[BUNDLED_DIR, *extra],
                           cache_path=str(tmp_path / 'font-cache.json'))
     monkeypatch.setattr(font_index, 'scan', fake)
@@ -215,7 +215,7 @@ async def test_browsing_copies_nothing(tmp_path, monkeypatch):
 async def test_loader_shown_in_list_area_during_scan(tmp_path, monkeypatch):
     ev = threading.Event()
 
-    def blocking_scan(dirs=None, cache_path=None, progress=None):
+    def blocking_scan(dirs=None, cache_path=None, progress=None, on_faces=None):
         ev.wait(10)
         return _REAL_SCAN(dirs=[BUNDLED_DIR], cache_path=str(tmp_path / 'c.json'))
 

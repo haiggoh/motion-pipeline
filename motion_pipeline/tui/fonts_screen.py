@@ -150,10 +150,45 @@ class FontsScreen(SubmenuScreen):
         self._scan_worker = self.run_worker(self._scan, thread=True, exclusive=True, name='font-scan')
 
     def _scan(self):
+        import time
         def prog(done, total):
             self.app.call_from_thread(self._on_scan_progress, done, total)
-        faces = font_index.scan(progress=prog)
+        batch: list = []
+        files_seen = 0
+        last = time.monotonic() - 1.0        # the first file flushes immediately
+        def on_faces(faces):
+            nonlocal files_seen, last
+            files_seen += 1
+            batch.extend(faces)
+            now = time.monotonic()
+            if files_seen >= 50 or now - last >= 0.25:   # flush at most every 0.25 s / 50 files
+                self.app.call_from_thread(self._on_scan_partial, batch[:])
+                batch.clear()
+                last = now
+        faces = font_index.scan(progress=prog, on_faces=on_faces)
+        if batch:
+            self.app.call_from_thread(self._on_scan_partial, batch)
         self.app.call_from_thread(self._on_scan_done, faces)
+
+    def _on_scan_partial(self, faces):
+        """0.9.6: stream rows in while the cold scan runs — append, never clear; _on_scan_done
+        rebuilds the sorted list and keeps the highlight."""
+        if self not in self.app.screen_stack or not self.query('#fonts'):
+            return
+        for f in faces:
+            fam = f['family']
+            if fam.startswith('.'):          # same hidden-family filter as families()
+                continue
+            self._all.setdefault(fam, []).append(f)
+        lv = self.query_one('#fonts', ListView)
+        shown = {fam for fam, _ in self._shown}
+        for fam in list(self._all):
+            if fam in shown:
+                continue
+            self._seq += 1
+            bundled = any(f['bundled'] for f in self._all[fam])
+            lv.append(ListItem(Label(fam + (' (OFL bundled)' if bundled else '')), id=f'font-{self._seq}'))
+            self._shown.append((fam, self._seq))
 
     def _on_scan_progress(self, done, total):
         self._scan_status.update(f'scanning fonts… {done}/{total}')
@@ -169,6 +204,12 @@ class FontsScreen(SubmenuScreen):
         self._scan_status.display = False
         self._scan_loader.display = False
         self._refresh_list(self.query_one('#font-search', Input).value)
+        if self._selected:                    # 0.9.6: the final rebuild keeps the highlighted row
+            lv = self.query_one('#fonts', ListView)
+            for i, (fam, _seq) in enumerate(self._shown):
+                if fam == self._selected:
+                    lv.index = i
+                    break
         self._prefill_from_project()
 
     def _prefill_from_project(self):

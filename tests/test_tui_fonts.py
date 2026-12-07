@@ -16,7 +16,7 @@ _REAL_SCAN = font_index.scan  # captured BEFORE any monkeypatch (else the fake r
 
 
 def fake_scan_factory(tmp_path, extra_dirs=()):
-    def fake_scan(dirs=None, cache_path=None, progress=None):
+    def fake_scan(dirs=None, cache_path=None, progress=None, on_faces=None):
         return _REAL_SCAN(dirs=[BUNDLED_DIR, *extra_dirs],
                           cache_path=str(tmp_path / 'font-cache.json'))
     return fake_scan
@@ -103,7 +103,7 @@ async def test_font_list_fills_freed_preview_space_and_no_inline_preview(tmp_pat
     import motion_pipeline.font_index as fi
     from motion_pipeline.font_index import BUNDLED_DIR
     real = fi.scan
-    monkeypatch.setattr(fi, 'scan', lambda dirs=None, cache_path=None, progress=None:
+    monkeypatch.setattr(fi, 'scan', lambda dirs=None, cache_path=None, progress=None, on_faces=None:
                         real(dirs=[BUNDLED_DIR], cache_path=str(tmp_path / 'c.json')))
     from motion_pipeline import project
     project.save(str(tmp_path), project.default_project('demo'))

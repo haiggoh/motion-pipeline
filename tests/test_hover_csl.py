@@ -13,7 +13,7 @@ from motion_pipeline.tui.app import MenuApp
 _MONT_BOLD = os.path.join(BUNDLED_DIR, 'Montserrat', 'Montserrat-Bold.ttf')
 
 
-def _fast_scan(dirs=None, cache_path=None, progress=None):
+def _fast_scan(dirs=None, cache_path=None, progress=None, on_faces=None):
     # synthetic family list — enough rows for the hover assertions, no disk scan
     return [font_index.Face(family=('Inter' if i == 0 else 'Montserrat' if i == 1 else f'Fam{i}'),
                             style='Regular', weight=400, italic=False, path=_MONT_BOLD,

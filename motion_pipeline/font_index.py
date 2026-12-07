@@ -228,14 +228,18 @@ def _save_cache(path: str, data: dict) -> None:
 
 
 def scan(dirs: list[str] | None = None, cache_path: str | None = None,
-         progress: Callable[[int, int], None] | None = None) -> list[Face]:
-    """Every face under `dirs` (default: every system font dir + the bundled faces + MP_FONT_DIRS)."""
+         progress: Callable[[int, int], None] | None = None,
+         on_faces: Callable[[list[Face]], None] | None = None) -> list[Face]:
+    """Every face under `dirs` (default: every system font dir + the bundled faces + MP_FONT_DIRS).
+    0.9.6: `on_faces` receives each file's faces in scan order (bundled first); the return
+    value is unchanged."""
     dirs = dirs if dirs is not None else default_dirs()
     cache_path = cache_path or cache_file()
     cache = _load_cache(cache_path)
     fresh: dict = {}
     out: list[Face] = []
     files = list(_walk_files(dirs))
+    files.sort(key=lambda t: not t[1])          # 0.9.6: bundled faces stream first
     total = len(files)
     for i, (path, bundled) in enumerate(files, 1):
         try:
@@ -252,6 +256,8 @@ def scan(dirs: list[str] | None = None, cache_path: str | None = None,
         fresh[path] = {'mtime_ns': key[0], 'size': key[1], 'parser': PARSER_VERSION,
                        'faces': [dict(f) for f in faces]}
         out.extend(faces)
+        if on_faces is not None:
+            on_faces(faces)
         if progress is not None:
             progress(i, total)
     if fresh != cache:                 # B3: an unchanged tree must not rewrite the cache file

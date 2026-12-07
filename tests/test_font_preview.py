@@ -19,7 +19,7 @@ INTER_REG = os.path.join(BUNDLED_DIR, 'Inter', 'Inter-Regular.otf')
 
 
 def fake_scan(tmp_path, monkeypatch):
-    def fake(dirs=None, cache_path=None, progress=None):
+    def fake(dirs=None, cache_path=None, progress=None, on_faces=None):
         return _REAL_SCAN(dirs=[BUNDLED_DIR], cache_path=str(tmp_path / 'font-cache.json'))
     monkeypatch.setattr(font_index, 'scan', fake)
 
