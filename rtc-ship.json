@@ -19,5 +19,9 @@
 
   "require_default_branch_checkout": true,
 
-  "_comment_versions": "rtc_version_surface.py has no reader for a .py file or a PEP 621 [project] table (its toml-package kind is scoped to [package]), so pyproject.toml and motion_pipeline/__init__.py are NOT tool-bumped surfaces: tests/test_version_consistency.py pins VERSION == release-manifest.json == pyproject.toml == __init__.py == CHANGELOG top, so an incomplete bump fails the suite gate instead of shipping drifted."
+  "_comment_versions": "pyproject.toml and motion_pipeline/__init__.py are tool-bumped through kind regex (rtc-ship 1.10.0): toml-package reads only a [package] table and mp uses PEP 621 [project], and each pattern must match exactly once. tests/test_version_consistency.py stays the backstop: it pins VERSION == release-manifest.json == pyproject.toml == __init__.py == CHANGELOG top, so a drifted bump still fails the suite gate.",
+  "extra_version_surfaces": [
+    {"path": "pyproject.toml", "kind": "regex", "pattern": "^version = \"([^\"]+)\""},
+    {"path": "motion_pipeline/__init__.py", "kind": "regex", "pattern": "^__version__ = \"([^\"]+)\""}
+  ]
 }
