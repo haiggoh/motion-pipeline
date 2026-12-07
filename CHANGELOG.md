@@ -19,7 +19,8 @@
   under the free-agents route instead of in its headline.
 - **The AI's test renders work on projects with their own fonts.** `--render-test` now copies the
   project's `fonts/`, `variants/` and `scheme.json`; before, its layout check stopped with "font
-  gate: … face file missing on disk".
+  gate: … face file missing on disk". Both test renders also skip a broken font link (font
+  managers leave them) instead of stopping with an error.
 
 ## [0.9.1] — 2026-12-06 — dropdowns reachable again, downloads no longer stall, menus and cards fixed
 
