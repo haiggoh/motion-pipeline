@@ -523,3 +523,28 @@ async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page, monkeyp
             assert f is not None and f.id == 'chk-0', f
         await pilot.press('enter'); await pilot.pause(0.3)
         assert app.screen is scr, 'Enter on a fresh page must not leave the wizard'
+
+
+@pytest.mark.asyncio
+async def test_reentry_paints_the_saved_choice_filled_and_moves_it_on_a_new_pick(tmp_path):
+    """0.9.2 review: the prefilled answer (value set before mount) must draw ● at first paint, and
+    picking another must repaint the old one ○ — the glyph is a property, nothing refreshes it."""
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
+        scr.answer_current('data-viz')
+        scr.save(); await pilot.pause()
+        app.pop_screen(); await pilot.pause()
+        scr2 = DesignScreen()
+        app.push_screen(scr2); await pilot.pause()
+        scr2.goto_page('style'); await _wait_page(scr2, pilot, 'style')
+        await pilot.pause(0.2)
+        glyph = {r.id: str(r.render()).lstrip()[0] for r in scr2.query('#options RadioButton')}
+        assert glyph['opt-data-viz'] == '●' and list(glyph.values()).count('●') == 1, glyph
+        other = next(i for i in glyph if i not in ('opt-data-viz', 'opt-other'))
+        await pilot.click(f'#{other}'); await pilot.pause(0.3)
+        glyph = {r.id: str(r.render()).lstrip()[0] for r in scr2.query('#options RadioButton')}
+        assert glyph[other] == '●' and glyph['opt-data-viz'] == '○', glyph
