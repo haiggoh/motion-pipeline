@@ -495,3 +495,26 @@ async def test_fa_bar_does_not_push_paid_route_off_screen(tmp_path, monkeypatch,
         assert instr.region.y < h and instr.region.bottom > 0, 'instructions pushed off-screen'
         if h >= 45:
             assert on_screen(app, instr), 'instructions not fully on screen'
+
+
+@pytest.mark.asyncio
+async def test_free_route_headline_is_plain_and_recommendation_sits_in_the_description(tmp_path, monkeypatch):
+    """0.9.2 (user): '(recommended — runs on free inference)' moves out of the headline into the
+    description underneath it."""
+    pd = make_project(tmp_path / 'p')
+    monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: object())
+    monkeypatch.setattr(free_agents, 'models', lambda fa, env=None: [
+        {'alias': 'nvidia-glm53', 'display': 'Z.ai GLM 5.3 Flash', 'tier': 'unknown',
+         'key_ok': True, 'free': True}])
+    app = MenuApp()
+    app.project_dir = pd
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.push_screen(GraphicsScreen())
+        await pilot.pause()
+        await _fa_settled(pilot, app)
+        heads = [str(r.render()) for r in app.screen.query('.route-head')]
+        assert 'Free-Agents Route:' in heads, heads
+        assert not any('recommended' in h.lower() for h in heads), heads
+        desc = str(app.screen.query_one('#fa-desc').render())
+        assert desc.startswith('Recommended — runs on free inference.'), desc

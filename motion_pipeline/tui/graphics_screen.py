@@ -63,9 +63,10 @@ class GraphicsScreen(SubmenuScreen):
                        id='fa-effort', value='max', classes='variant-select'),
                 Button('Start free AI session', id='fa-launch'),   # rounded frame via #fa-launch CSS
                 id='fa-bar')
-            yield Static('Launches a free AI session in a new Terminal window for this project — '
+            yield Static('Recommended — runs on free inference. '
+                         'Launches a free AI session in a new Terminal window for this project — '
                          'it reads the playbook, asks about the style, and only adds files in '
-                         'ai_graphics/.', classes='muted')
+                         'ai_graphics/.', id='fa-desc', classes='muted')
         else:
             why = f' ({self._fa_error})' if self._fa_error else ''
             yield Static('free-agents is not installed — install it from '
@@ -112,7 +113,7 @@ class GraphicsScreen(SubmenuScreen):
             m = load_json(os.path.join(pd, 'transcript_model.json'))
             n_words, n_sections = len(m.get('words', [])), len(m.get('sections', []))
         # Free-Agents route (recommended) first: dropdowns + launch directly beneath them
-        yield Static('Free-Agents Route (recommended — runs on free inference):', classes='route-head')
+        yield Static('Free-Agents Route:', classes='route-head')
         with Vertical(id='fa-slot'):
             if self._fa_loaded:
                 yield from self._fa_widgets()
