@@ -1,9 +1,9 @@
 """Version surfaces must agree (repo-owned pin, ship wiring 2026-11-18).
 
-rtc-ship's tool-bumped surfaces are VERSION + release-manifest.json (+ the CHANGELOG top); its
-surface resolver has no reader for a .py file or a PEP 621 [project] table, so pyproject.toml
-and motion_pipeline/__init__.py are pinned HERE instead: an incomplete version bump fails the
-suite gate instead of shipping drifted surfaces. Parsed, not first-match-grepped (QC
+rtc-ship bumps VERSION + release-manifest.json (+ the CHANGELOG top) and, since 0.9.5, pyproject.toml
+and motion_pipeline/__init__.py through rtc-ship.json's kind-regex extra_version_surfaces. All five
+stay pinned HERE as the backstop: an incomplete version bump fails the suite gate instead of
+shipping drifted surfaces. Parsed, not first-match-grepped (QC
 2026-11-18): pyproject via tomllib, exactly one __version__ assignment, CHANGELOG top = the
 first `## ` heading, VERSION must be x.y.z."""
 import json
@@ -33,3 +33,18 @@ def _init_version():
     ms = re.findall(r'^__version__\s*=\s*"([^"]+)"', src, re.MULTILINE)
     assert len(ms) == 1, f'want exactly one __version__ assignment, got {ms}'
     return ms[0]
+
+
+def test_rtc_ship_bumps_pyproject_and_init():
+    """0.9.5: rtc-ship.json declares both as kind-regex surfaces, and each pattern hits its file's
+    real version line EXACTLY once — rtc_version_surface refuses zero or several matches, so a
+    pattern that drifts from the file stops the bump instead of silently skipping it."""
+    cfg = json.load(open(os.path.join(ROOT, 'rtc-ship.json')))
+    surfaces = {s['path']: s for s in cfg.get('extra_version_surfaces', [])}
+    assert set(surfaces) >= {'pyproject.toml', 'motion_pipeline/__init__.py'}, surfaces
+    want = open(os.path.join(ROOT, 'VERSION')).read().strip()
+    for path in ('pyproject.toml', 'motion_pipeline/__init__.py'):
+        s = surfaces[path]
+        assert s['kind'] == 'regex', s
+        hits = re.findall(s['pattern'], open(os.path.join(ROOT, path)).read(), re.MULTILINE)
+        assert hits == [want], (path, s['pattern'], hits)
