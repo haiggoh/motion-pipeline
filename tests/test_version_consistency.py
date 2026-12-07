@@ -46,5 +46,8 @@ def test_rtc_ship_bumps_pyproject_and_init():
     for path in ('pyproject.toml', 'motion_pipeline/__init__.py'):
         s = surfaces[path]
         assert s['kind'] == 'regex', s
-        hits = re.findall(s['pattern'], open(os.path.join(ROOT, path)).read(), re.MULTILINE)
+        src = open(os.path.join(ROOT, path)).read()
+        hits = re.findall(s['pattern'], src, re.MULTILINE)
         assert hits == [want], (path, s['pattern'], hits)
+        _, n = re.subn(s['pattern'], r'\1', src, flags=re.MULTILINE)
+        assert n == 1, (path, s['pattern'], n)   # the bumper's own sub must hit exactly once too

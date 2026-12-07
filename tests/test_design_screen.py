@@ -569,3 +569,30 @@ async def test_next_and_back_renders_are_tracked(tmp_path):
             # the NEW page's buttons, not the old one's: Back exists exactly off page 1
             assert scr.current_id() == want, (bid, scr.current_id())
             assert bool(scr.query('#back')) == (want != 'text_animation'), bid
+
+
+@pytest.mark.asyncio
+async def test_quick_second_press_cancels_the_first_render(tmp_path, monkeypatch):
+    """0.9.5 QC: _start_render must cancel the in-flight render, so two quick presses run ONE
+    render_page to completion, not two interleaved ones."""
+    import asyncio
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await _wait_page(scr, pilot, 'text_animation')
+        done = []
+        orig = scr.render_page
+        async def slow():
+            await asyncio.sleep(0.3)
+            await orig()
+            done.append(1)
+        monkeypatch.setattr(scr, 'render_page', slow)
+        scr.on_button_pressed(Button.Pressed(scr.query_one('#next', Button)))
+        first = scr._render_task
+        scr.on_button_pressed(Button.Pressed(scr.query_one('#next', Button)))
+        second = scr._render_task
+        assert first is not second, 'each press starts its own tracked render'
+        await asyncio.gather(first, second, return_exceptions=True)
+        assert first.cancelled(), 'the first render must be cancelled by the second press'
+        assert len(done) == 1, f'exactly one render_page completed, got {done}'

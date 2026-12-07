@@ -74,6 +74,9 @@ class DesignScreen(SubmenuScreen):
         """Every page render goes through here, so _render_task always names the one in flight
         (0.9.5: Back/Next/Skip rendered untracked, and the title flips before the old body goes)."""
         import asyncio
+        prior = getattr(self, '_render_task', None)
+        if prior is not None and not prior.done():
+            prior.cancel()          # two quick presses run one render, not two interleaved
         self._render_task = asyncio.get_running_loop().create_task(self.render_page())
 
     def answer_current(self, value):
