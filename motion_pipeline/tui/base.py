@@ -8,7 +8,7 @@ Menu grammar: numbers = actions, `b` = Back to main menu WITHOUT saving, `q` = Q
 import os
 from typing import ClassVar
 
-from textual.app import App
+from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
@@ -258,10 +258,10 @@ class SubmenuScreen(LoadingMixin, Screen):
         'Continue to main menu'."""
         return ('back', 'Back to main menu')
 
-    def compose_body(self):
+    def compose_body(self) -> ComposeResult:
         raise NotImplementedError
 
-    def compose_after_actions(self):
+    def compose_after_actions(self) -> ComposeResult:
         return iter(())
 
     def on_action(self, action_id: str) -> None:
