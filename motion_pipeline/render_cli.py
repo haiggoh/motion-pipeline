@@ -507,7 +507,9 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         if os.path.isdir(src):
             _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
-           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')]
+           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov'),
+           # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
+           '--frames', 'all']
     if draft:
         cmd.append('--banded')  # placeholder for draft quality; real draft flag handled by toolchain
     # helper scripts need this interpreter's deps (numpy/PIL) — same MP_PYTHON contract as

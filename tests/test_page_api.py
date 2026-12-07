@@ -326,3 +326,23 @@ def test_bg_test_scratch_skips_a_dangling_font_symlink(tmp_path):
     render_cli.prepare_test_project(pd)
     staged = os.path.join(pd, 'scratch', 'bg-test', '_proj', 'fonts')
     assert os.path.isfile(os.path.join(staged, 'Face-Bold.ttf'))
+
+
+def test_render_test_asks_for_the_whole_span(tmp_path, monkeypatch):
+    """0.9.3 (dogfood 0.9.2): --render-test passed --mode test without --frames, and test mode
+    defaults to frames 0-59 — a 3.85 s span came out as 1.0 s of video under 3.85 s of audio.
+    The span the user asked for is the render; it must ask render_scene.sh for all of it."""
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    seen = {}
+
+    def fake_call(cmd, env=None):
+        seen['cmd'] = cmd
+        return 0
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
+    scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
+    assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
+    cmd = seen['cmd']
+    assert '--frames' in cmd, f'no --frames: render_scene.sh caps a test render at 60 frames: {cmd}'
+    assert cmd[cmd.index('--frames') + 1] == 'all', cmd
