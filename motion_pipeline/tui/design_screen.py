@@ -15,11 +15,33 @@ from .. import project as project_mod
 from ..util import read_text
 from .base import SubmenuScreen
 
+OTHER_PARTS = ('#other', '#counter', '#other-note')   # the Something-else field and what belongs to it
+
+
+class _Radio(RadioButton):
+    """0.9.2: a plain ○/● instead of Textual's '▐●▌' block (the inner glyph follows the value)."""
+    BUTTON_LEFT = BUTTON_RIGHT = ''
+
+    @property
+    def BUTTON_INNER(self):
+        return '●' if self.value else '○'
+
+
+class _Check(Checkbox):
+    """0.9.2: a plain ☐/☑ instead of '▐X▌' (whose unchecked faint X read as checked)."""
+    BUTTON_LEFT = BUTTON_RIGHT = ''
+
+    @property
+    def BUTTON_INNER(self):
+        return '☑' if self.value else '☐'
+
 
 class DesignScreen(SubmenuScreen):
     TITLE = 'Design decisions'
     ACTIONS: ClassVar[list] = []          # the wizard's buttons live in the page body
     BODY_FILL = True
+    # base.py's Checkbox padding-top lines checkboxes up with 3-row input rows; a choice list is 1 row each
+    CSS = '#page Checkbox { padding: 0; height: 1; }'
 
     def compose_body(self):
         yield Static('', id='page-title', classes='title')
@@ -106,19 +128,19 @@ class DesignScreen(SubmenuScreen):
         await page.mount(Horizontal(*row, id='page-buttons'))
 
     async def _render_single(self, page, q):
-        buttons = [RadioButton(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
-        buttons.append(RadioButton('Something else:', id='opt-other'))
+        buttons = [_Radio(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
+        buttons.append(_Radio('Something else:', id='opt-other'))
         rs = RadioSet(*buttons, id='options')
         await page.mount(rs)
         await page.mount(TextArea(id='other', classes='hidden'))
-        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
+        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted hidden'))
         cur = self._answers.get(q.id)
         if isinstance(cur, str) and cur in {p for p, _l in q.options}:
             rs.query_one(f'#opt-{cur}', RadioButton).value = True
         elif isinstance(cur, dict):
             rs.query_one('#opt-other', RadioButton).value = True
+            self._show_other(True)
             ta = page.query_one('#other', TextArea)
-            ta.remove_class('hidden')
             ta.text = cur.get('other', '')
             self.on_other_changed(ta.text)
 
@@ -138,19 +160,19 @@ class DesignScreen(SubmenuScreen):
         cur_list = cur if isinstance(cur, list) else []
         self._chapter_names = {}
         for i, name in enumerate(names):
-            cb = Checkbox(name, id=f'chk-{i}', disabled=disabled)
+            cb = _Check(name, id=f'chk-{i}', disabled=disabled)
             self._chapter_names[f'chk-{i}'] = name
             if name in cur_list:
                 cb.value = True
             await page.mount(cb)
-        other_cb = Checkbox('Something else:', id='chk-other', disabled=disabled)
+        other_cb = _Check('Something else:', id='chk-other', disabled=disabled)
         await page.mount(other_cb)
-        await page.mount(Static('free text replaces the chapter picks', id='other-note', classes='muted'))
+        await page.mount(Static('free text replaces the chapter picks', id='other-note', classes='muted hidden'))
         await page.mount(TextArea(id='other', classes='hidden'))
-        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted'))
+        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted hidden'))
         if isinstance(cur, dict):
             other_cb.value = True
-            page.query_one('#other', TextArea).remove_class('hidden')
+            self._show_other(True)
             page.query_one('#other', TextArea).text = cur.get('other', '')
             self.on_other_changed(cur.get('other', ''))
 
@@ -162,6 +184,11 @@ class DesignScreen(SubmenuScreen):
         return '\n'.join(lines)
 
     # ---- events ------------------------------------------------------------
+    def _show_other(self, show):
+        for sel in OTHER_PARTS:
+            for w in self.query(sel):
+                w.set_class(not show, 'hidden')
+
     def on_other_changed(self, text):
         if not self.query('#counter'):
             return
@@ -176,7 +203,7 @@ class DesignScreen(SubmenuScreen):
     def on_checkbox_changed(self, event: Checkbox.Changed):
         if event.checkbox.id == 'chk-other' and self.query('#other'):
             ta = self.query_one('#other', TextArea)
-            ta.set_class(not event.checkbox.value, 'hidden')
+            self._show_other(event.checkbox.value)
             if event.checkbox.value:
                 self.on_other_changed(ta.text)
 
@@ -186,7 +213,7 @@ class DesignScreen(SubmenuScreen):
         rs = self.query_one('#options', RadioSet)
         pressed = rs.pressed_button
         ta = self.query_one('#other', TextArea)
-        ta.set_class(pressed is None or pressed.id != 'opt-other', 'hidden')
+        self._show_other(pressed is not None and pressed.id == 'opt-other')
         if pressed is not None and pressed.id == 'opt-other':
             self.on_other_changed(ta.text)
 

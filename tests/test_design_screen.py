@@ -428,3 +428,77 @@ async def test_decisions_page_layout_and_theme(tmp_path, size):
         assert scr.query_one('#other').styles.display != 'none'
         assert scr.query_one('#other').region.height > 0
         assert scr.query_one('#page-buttons').region.y > y_before, 'buttons must move down when Other shows'
+
+
+async def _chapters_page(tmp_path, pilot_size, monkeypatch):
+    import json as _json
+
+    from motion_pipeline import align
+    monkeypatch.setattr(align, 'timing_is_fresh', lambda pd, p=None: True)
+    app, d = _app_with_project(tmp_path)
+    model = _json.load(open(os.path.join(d, 'transcript_model.json')))
+    model['sections'] = [{'name': 'Intro'}, {'name': 'Verse 1'}, {'name': 'Chorus'}]
+    _json.dump(model, open(os.path.join(d, 'transcript_model.json'), 'w'))
+    return app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+async def test_toggles_draw_plain_circle_and_box_glyphs(tmp_path, size, monkeypatch):
+    """0.9.2 (dogfood 0.9.1): the toggles still drew Textual's stock '▐●▌' / '▐X▌' blocks, and an
+    unchecked box showed a faint X. Approved look: ○ / ● and ☐ / ☑, nothing around them."""
+    app = await _chapters_page(tmp_path, size, monkeypatch)
+    async with app.run_test(size=size) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
+        opts = list(scr.query_one('#options', RadioSet).query(RadioButton))
+        await pilot.click(f'#{opts[0].id}'); await pilot.pause(0.3)
+        texts = [str(rb.render()) for rb in opts]
+        assert texts[0].lstrip().startswith('●'), texts[0]
+        assert all(t.lstrip().startswith('○') for t in texts[1:]), texts
+        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
+        await pilot.click('#chk-1'); await pilot.pause(0.3)
+        boxes = [str(scr.query_one(f'#chk-{i}').render()) for i in range(3)]
+        assert boxes[1].lstrip().startswith('☑') and boxes[0].lstrip().startswith('☐'), boxes
+        for t in texts + boxes:
+            assert not set(t) & set('▐▌X'), f'stock toggle glyph left in {t!r}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
+async def test_chapter_checkboxes_are_single_spaced(tmp_path, size, monkeypatch):
+    """0.9.2: each chapter checkbox took two rows (base.py's Checkbox padding-top for 3-row input
+    rows) — the chapter list must read like the radio list, one row per choice."""
+    app = await _chapters_page(tmp_path, size, monkeypatch)
+    async with app.run_test(size=size) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
+        ys = [scr.query_one(f'#{i}').region.y for i in ('chk-0', 'chk-1', 'chk-2', 'chk-other')]
+        assert [b - a for a, b in zip(ys, ys[1:])] == [1, 1, 1], ys
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('page', ['style', 'chapters'])
+async def test_something_else_parts_hidden_until_picked(tmp_path, page, monkeypatch):
+    """0.9.2: the word counter (and on the chapters page the 'free text replaces…' note) showed
+    while Something else was unpicked; they belong to the field and appear with it."""
+    app = await _chapters_page(tmp_path, (100, 30), monkeypatch)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page(page); await _wait_page(scr, pilot, page)
+        parts = ['#other', '#counter'] + (['#other-note'] if page == 'chapters' else [])
+        for p in parts:
+            assert scr.query_one(p).region.height == 0, f'{p} shows before Something else is picked'
+        await pilot.click('#opt-other' if page == 'style' else '#chk-other'); await pilot.pause(0.4)
+        for p in parts:
+            assert scr.query_one(p).region.height > 0, f'{p} still hidden after Something else picked'
+        await pilot.click('#chk-other' if page == 'chapters' else f'#{scr.query(RadioButton).first().id}')
+        await pilot.pause(0.4)
+        for p in parts:
+            assert scr.query_one(p).region.height == 0, f'{p} stays after Something else is un-picked'
