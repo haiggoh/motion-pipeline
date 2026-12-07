@@ -7,12 +7,15 @@ import json
 import os
 import re
 import subprocess
+import threading
 
+import pytest
 from projfix import ROOT, make_project
 from textual.widgets import Button, Input
 from tui_probe import choose
 
 from motion_pipeline import config, generate, project, upgrades
+from motion_pipeline.tui.activation import ActivationBusy, activate_project
 from motion_pipeline.tui.app import MenuApp, MenuScreen
 from motion_pipeline.tui.upgrade_notice import UpgradeNoticeScreen
 
@@ -232,3 +235,78 @@ async def test_failed_upgrade_shows_error_and_undoes(_isolated_config, tmp_path,
         await pilot.pause()
     assert open(os.path.join(d, 'project.json'), 'rb').read() == before
     assert 'mp_version' not in json.load(open(os.path.join(d, 'project.json')))
+
+
+# ---- 0.9.6 Task 4: one activation at a time (refuse, not queue) ----
+
+async def test_second_open_while_upgrading_is_refused(_isolated_config, tmp_path, monkeypatch):
+    """0.9.6: a second open while an activation worker runs raises ActivationBusy (refused,
+    not queued): one upgrades.run, one backup, the first project becomes active."""
+    d1 = _old_project(_isolated_config)
+    d2 = _old_project(tmp_path)
+    calls = []
+    gate = threading.Event()
+    real_run = upgrades.run
+
+    def slow_run(pd):
+        calls.append(pd)
+        gate.wait(15)
+        return real_run(pd)
+
+    monkeypatch.setattr(upgrades, 'run', slow_run)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        activate_project(app, d1)                       # starts the activation worker
+        await _wait_for(pilot, lambda: len(calls) == 1, 'the first upgrade to start')
+        with pytest.raises(ActivationBusy):
+            activate_project(app, d2)                   # refused, not queued
+        gate.set()
+        await _wait_for(pilot, lambda: app.project_dir == d1, 'the first project to activate')
+    assert calls == [d1], calls
+    assert len(_backups(d1)) == 1 and not _backups(d2), (_backups(d1), _backups(d2))
+
+
+async def test_cancelled_worker_does_not_activate(_isolated_config, monkeypatch):
+    """0.9.6: a cancelled activation worker must not assign project_dir nor show the notice."""
+    import time
+    d = _old_project(_isolated_config)
+    started = threading.Event()
+    real_run = upgrades.run
+
+    def slow_run(pd):
+        started.set()
+        time.sleep(0.6)
+        return real_run(pd)
+
+    monkeypatch.setattr(upgrades, 'run', slow_run)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        activate_project(app, d)
+        await _wait_for(pilot, started.is_set, 'the worker to start')
+        app.workers.cancel_group(app, 'activation')
+        await pilot.pause(1.2)
+        assert app.project_dir is None, app.project_dir
+        assert not isinstance(app.screen, UpgradeNoticeScreen)
+
+
+async def test_open_allowed_again_after_a_failed_upgrade(_isolated_config, monkeypatch):
+    """0.9.6 Review Focus 3: a finished (failed) worker frees the activation group — the next
+    open is allowed again and shows its own notice; nothing activates."""
+    d = _old_project(_isolated_config)
+
+    def boom(pd):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(upgrades, 'run', boom)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        activate_project(app, d)
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the failure notice')
+        await pilot.press('enter')
+        await pilot.pause()
+        activate_project(app, d)                # must NOT raise ActivationBusy
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the second notice')
+        assert app.project_dir is None

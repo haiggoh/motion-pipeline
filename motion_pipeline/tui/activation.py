@@ -6,7 +6,20 @@ tests/test_upgrade_activation.py fails if `app.project_dir` is assigned anywhere
 """
 import threading
 
+from textual.worker import get_current_worker
+
 from .. import config, project, upgrades
+
+
+class ActivationBusy(ValueError):
+    """An 'activation'-group worker is already running: refuse, never queue (user decision
+    2026-12-07). A ValueError so the step-0 error line shows it like any other load error."""
+
+
+def _activation_busy(app):
+    """True while any 'activation'-group worker is in the manager; finished workers are removed
+    on completion (_remove_worker), so a failed upgrade frees the group again (Review Focus 3)."""
+    return any(w.group == 'activation' for w in app.workers)
 
 
 def _on_ui_thread(app):
@@ -33,6 +46,8 @@ def activate_project(app, project_dir, then=None):
     measured 0.4-3.9 s on samples/globe) runs in a thread worker behind the screen's loader and
     this returns None at once."""
     project.load(project_dir)
+    if _activation_busy(app):
+        raise ActivationBusy('another project is being upgraded right now — try again in a moment')
     if not _on_ui_thread(app) or not upgrades.pending(project_dir):
         result = upgrades.run(project_dir)
         if _on_ui_thread(app):
@@ -49,7 +64,10 @@ def activate_project(app, project_dir, then=None):
             result = upgrades.run(project_dir)
         except Exception as e:   # deliberate: shown in the notice, never a silently dead worker
             result = upgrades.Result('?', project.package_version(), None, [], error=f'{type(e).__name__}: {e}')
-            app.call_from_thread(_failed, app, project_dir, result, screen)
+            if not get_current_worker().is_cancelled:   # 0.9.6: a cancelled worker reports nothing
+                app.call_from_thread(_failed, app, project_dir, result, screen)
+            return
+        if get_current_worker().is_cancelled:           # 0.9.6: a cancelled worker must not activate
             return
         app.call_from_thread(_finish, app, project_dir, result, then, screen)
     app.run_worker(work, thread=True, group='activation', exclusive=True)
