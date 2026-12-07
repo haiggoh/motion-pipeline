@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.4] — 2026-12-07 — the graphics screen tells you when timings are out of date
+
+- **Stale timings are no longer called "saved".** The "Add motion graphics" screen only checked
+  that a transcript existed, so a project aligned before an aligner update read "Your timings are
+  saved" while the Design decisions screen (same project) said they need a re-align. It now uses
+  the same freshness check and says "Your timings are out of date — re-run step 5".
+- Code tidy-up: an unused parameter and an unused loop variable removed from the render code.
+
 ## [0.9.3] — 2026-12-07 — test renders show the span you asked for
 
 - **A test render plays the whole span.** `--render-test` (the AI-graphics test render) kept only
