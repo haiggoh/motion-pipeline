@@ -164,7 +164,7 @@ def test_render_test_dry_run_shows_span_duration(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 0 and 'data-duration=2.750' in out and scenes[0]['slug'] in out
     # the exact injected composition-timeline script is part of the printed plan
-    assert 'paused:true' in out and 'tweenFromTo(1.500,4.250)' in out
+    assert 'paused:true' in out and 'cur=1.500' in out and 't:4.250,duration:2.750' in out
     assert not os.path.isdir(os.path.join(pd, 'scratch', 'ai-test', '_proj'))  # dry-run staged nothing
 
 
@@ -346,3 +346,25 @@ def test_render_test_asks_for_the_whole_span(tmp_path, monkeypatch):
     cmd = seen['cmd']
     assert '--frames' in cmd, f'no --frames: render_scene.sh caps a test render at 60 frames: {cmd}'
     assert cmd[cmd.index('--frames') + 1] == 'all', cmd
+
+
+def test_render_test_span_script_runs_after_the_page_and_in_scene_time(tmp_path, monkeypatch):
+    """0.9.3: the span script went in before </head> — ahead of gsap and of the page's own
+    `window.__timelines[id] = tl`, so it threw and the page rendered from its t=0. It must come
+    after the page's scripts, and page time is scene-relative: --from/--to are project time."""
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    monkeypatch.setattr(render_cli.subprocess, 'call', lambda cmd, env=None: 0)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
+    scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
+    sc = scenes[1]                                    # a scene that does not start at 0
+    S, E = sc['start'] + 1.0, sc['start'] + 2.15
+    assert render_cli.main(['--render-test', pd, '--section', sc['name'],
+                            '--from', str(S), '--to', str(E)]) == 0
+    html = open(os.path.join(pd, 'scratch', 'ai-test', '_proj', 'src', sc['file'])).read()
+    inj = html.find('window.__test_span')
+    assert inj > 0, 'no span script in the staged page'
+    assert 'cur=1.000' in html and 't:2.150,duration:1.150' in html, html[inj:inj + 400]
+    own = html.find(f"window.__timelines['{sc['slug']}'] = tl")
+    assert 0 < own < inj, 'the span script must run after the page registers its own timeline'
+    assert html.rfind('</script>') < html.find('</body>') and inj > html.rfind('<script src=')

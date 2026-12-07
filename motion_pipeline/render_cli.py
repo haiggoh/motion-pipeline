@@ -455,7 +455,9 @@ def check_graphics(project_dir):
 
 def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, dry_run=False):
     """Task 22: render one scene span of the AI-test path into <project>/scratch/ai-test/.
-    Patches the page's data-duration to E-S and registers MP.tl.tweenFromTo(S, E); no gates,
+    Patches the page's data-duration to E-S and, after the page's own scripts, registers a
+    timeline that drives MP.tl from S to E in scene time (the page's clock starts at the scene
+    start); no gates,
     no masters touched. Prints the plan (always) and runs render_scene.sh unless --dry-run."""
     from . import generate, project
     project.load(project_dir)  # validates the project, refuses foreign keys
@@ -474,11 +476,21 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     html = read_text(page_path)
     dur = f'{E - S:.3f}'
     html = re.sub(r'data-duration="[\d.]+"', f'data-duration="{dur}"', html, count=1)
-    inject = (f'<script>window.__test_span=[{S:.3f},{E:.3f}];'
-              f'window.__timelines[Object.keys(window.__timelines)[0]]'
-              f'=gsap.timeline({{paused:true}}).add(window.MP.tl.tweenFromTo({S:.3f},{E:.3f}));</script>')
-    if '</head>' in html:
-        html = html.replace('</head>', inject + '</head>', 1)
+    # page time is scene-relative (word T starts at 0 per scene); --from/--to are project time
+    s_rel, e_rel = S - scene['start'], E - scene['start']
+    # The span drives the page's timeline through a proxy: tl.tweenFromTo(S, E) read its start back
+    # from tl.time(S) while the page was still building tl (fonts load first) — clamped to 0, so the
+    # render played 0..E squeezed into E-S. The proxy's getter answers S itself; its setter pushes
+    # each value into tl at render time. progress(1) parks the wrapper at its end so the renderer's
+    # first seek(0) is a real change (GSAP skips a render whose time did not move).
+    inject = (f'<script>window.__test_span=[{S:.3f},{E:.3f}];(function(){{'
+              f'var tl=window.MP.tl,cur={s_rel:.3f},o={{t:function(v){{if(arguments.length){{cur=v;tl.time(v);}}return cur;}}}};'
+              f'var w=gsap.timeline({{paused:true}}).to(o,{{t:{e_rel:.3f},duration:{dur},ease:"none"}});w.progress(1);'
+              f'window.__timelines[Object.keys(window.__timelines)[0]]=w;}})();</script>')
+    # 0.9.3: LAST in <body> — in <head> it ran before gsap and before the page registered its own
+    # timeline, threw, and the render played from the scene's t=0 whatever --from said
+    if '</body>' in html:
+        html = html.replace('</body>', inject + '</body>', 1)
     out_dir = os.path.join(project_dir, 'scratch', 'ai-test')
     print(f'render-test: {scene["slug"]} {S:.3f}-{E:.3f} data-duration={dur} -> {out_dir}')
     if dry_run:
