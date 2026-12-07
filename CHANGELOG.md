@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.9.2] — 2026-12-07 — one central look for every screen, design decisions finished
+
+- **One central theme for the whole app.** Every screen's look now comes from one place
+  (`tui/theme.py`): a Textual theme whose colours are the terminal's own, so even a widget no
+  screen has styled yet draws on your terminal background instead of Textual's grey. A new test
+  opens every screen at both window sizes and fails if any of them shows Textual's stock look, so
+  a stock leftover can no longer slip through one widget at a time.
+- **Design decisions looks the way it was designed.** Choices are plain `○ / ●` and `☐ / ☑`
+  (no grey blocks, and an unchecked box no longer shows a faint X), the chapter list is one row
+  per chapter, and the word counter and "free text replaces the chapter picks" note appear only
+  once you pick "Something else".
+- **Design decisions opens with the keyboard on the choices.** Before, the arrow keys moved
+  nowhere visible and Enter left the wizard without saving.
+- **Long model names no longer break the free-AI bar.** A dropdown cuts a long option with `…`
+  instead of wrapping it onto a second line.
+- **Add motion graphics:** "Recommended — runs on free inference." now sits in the description
+  under the free-agents route instead of in its headline.
+- **The AI's test renders work on projects with their own fonts.** `--render-test` now copies the
+  project's `fonts/`, `variants/` and `scheme.json`; before, its layout check stopped with "font
+  gate: … face file missing on disk".
+
 ## [0.9.1] — 2026-12-06 — dropdowns reachable again, downloads no longer stall, menus and cards fixed
 
 - **Step 5's language and aligner dropdowns stay on screen when a voiceover is set.** The
