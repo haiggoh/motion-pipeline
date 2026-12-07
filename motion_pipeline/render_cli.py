@@ -430,7 +430,7 @@ def check_graphics(project_dir):
         (_re.compile(r'\b(fetch|XMLHttpRequest|WebSocket|sendBeacon)\b|\bimport\s*\('), 'network'),
     ]
     if os.path.isdir(gdir):
-        for root, _dirs, files in os.walk(gdir):
+        for root, _, files in os.walk(gdir):
             for f in files:
                 rel = os.path.relpath(os.path.join(root, f), gdir)
                 if rel.startswith('sfx/') or rel in ('manifest.json', os.path.basename(skills_registry.SKILLS_FILE)):
@@ -578,7 +578,7 @@ def remux(project_dir, variant=None, out=None):
     movs = [os.path.join(out, s['file'][:-5] + suf + '.mov') for s in scenes]
     audio_mux.preview(movs, os.path.join(out, f'{variant}{suf}_preview.mp4'))
     audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, p['fps'], suffix=suf)
-    _write_sequence(project_dir, p, out, variant, suffix=suf)  # remux rewrites the sequence too
+    _write_sequence(p, out, variant, suffix=suf)  # remux rewrites the sequence too
     if p.get('full_master'):
         ok, frames = audio_mux.join([dict(s, file=m) for s, m in zip(scenes, movs, strict=True)],
                                     os.path.join(out, f'{variant}{suf}_full.mov'), vo, cues)
@@ -707,7 +707,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
             continue   # 0.8.4: a dry run writes NO artifacts (render_scene printed the plan only)
         scenes = load_json(os.path.join(work, 'src', 'scenes.json'))
         audio_mux.write_timeline(os.path.join(vout, 'timeline.json'), scenes, p['fps'], suffix=suf)
-        _write_sequence(project_dir, p, vout, v, suffix=suf)  # Task 15c: Premiere-importable FCP 7 XML
+        _write_sequence(p, vout, v, suffix=suf)  # Task 15c: Premiere-importable FCP 7 XML
         info_path = os.path.join(vout, 'render_info.json')
         if os.path.isfile(info_path):   # 0.8.13: record the inputs this render was made from
             info = load_json(info_path)
@@ -720,7 +720,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
     return rc
 
 
-def _write_sequence(project_dir, p, vout, variant, suffix=''):
+def _write_sequence(p, vout, variant, suffix=''):
     """Write <variant><suffix>_sequence.xml (FCP 7 XML) next to timeline.json (Task 15c)."""
     from . import premiere_xml
     tl_path = os.path.join(vout, 'timeline.json')

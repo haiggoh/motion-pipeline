@@ -183,7 +183,7 @@ def keep_both(project_dir, variant):
     new_suf = f'_v{version + 1}'
     new_dir = os.path.join(base, f'{variant}{new_suf}')
     os.makedirs(new_dir, exist_ok=True)
-    render_cli._write_sequence(project_dir, pm.load(project_dir), d, variant, suffix=f'_v{version}')
+    render_cli._write_sequence(pm.load(project_dir), d, variant, suffix=f'_v{version}')
     return new_dir, new_suf
 
 
