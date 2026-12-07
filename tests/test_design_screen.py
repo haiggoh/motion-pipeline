@@ -502,3 +502,24 @@ async def test_something_else_parts_hidden_until_picked(tmp_path, page, monkeypa
         await pilot.pause(0.4)
         for p in parts:
             assert scr.query_one(p).region.height == 0, f'{p} stays after Something else is un-picked'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('page', ['style', 'chapters'])
+async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page, monkeypatch):
+    """0.9.2 review (pty dogfood): focus started on the bottom 'Back to main menu' item, so ↓ moved
+    nowhere visible and Enter LEFT the wizard without saving. Arrows must move between choices."""
+    app = await _chapters_page(tmp_path, (100, 30), monkeypatch)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        scr.goto_page(page); await _wait_page(scr, pilot, page)
+        await pilot.pause(0.2)
+        f = app.focused
+        if page == 'style':
+            assert isinstance(f, RadioSet) and f.id == 'options', f
+        else:
+            assert f is not None and f.id == 'chk-0', f
+        await pilot.press('enter'); await pilot.pause(0.3)
+        assert app.screen is scr, 'Enter on a fresh page must not leave the wizard'

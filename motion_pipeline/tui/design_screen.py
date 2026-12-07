@@ -109,6 +109,10 @@ class DesignScreen(SubmenuScreen):
             row.append(Button('Save', id='save', variant='primary'))
             await page.mount(Static(self._summary_text(), id='summary', classes='muted'))
         await page.mount(Horizontal(*row, id='page-buttons'))
+        # 0.9.2: start on the choices — focus on the bottom menu made Enter leave without saving
+        first = [w for w in page.query('#options, #page Checkbox, #page-buttons Button') if not w.disabled]
+        if first:
+            first[0].focus()
 
     async def _render_single(self, page, q):
         buttons = [RadioChoice(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
