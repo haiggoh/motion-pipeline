@@ -75,7 +75,9 @@ def test_every_style_spans_match_granularity(tmp_path, name):
         else:
             ks = SPAN_K.findall(html)
             assert ks and len(ks) == len(span_ids), f'{name}/{page}: letter spans need data-k'
-            assert '</span> <span' not in html, f'{name}/{page}: letter spans must be adjacent, not spaced'
+            # letters of ONE word are adjacent; words are space-joined (0.9.5)
+            assert not re.search(r'data-id="([^"]+)"[^>]*>[^<]*</span> <span [^>]*data-id="\1"', html), (
+                f'{name}/{page}: letter spans of one word must be adjacent, not spaced')
 
 
 def test_typewriter_deterministic_with_fixed_seed(tmp_path):

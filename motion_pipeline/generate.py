@@ -494,13 +494,14 @@ def generate(project_path, variant='default', max_seconds=None):
                     # letter spans keep data-id = word id (AI anchors stay word-addressed)
                     # plus data-k = letter index within the word
                     off = letter_off.get(w['id'], 0)
-                    for j, ch in enumerate(piece):
-                        spans.append(f'<span id="{pid}-L{off + j}" data-id="{w["id"]}" '
-                                     f'data-k="{off + j}"{emph}>{html.escape(ch)}</span>')
+                    # one entry per WORD piece: its letters adjacent, the words space-joined below
+                    spans.append(''.join(f'<span id="{pid}-L{off + j}" data-id="{w["id"]}" '
+                                         f'data-k="{off + j}"{emph}>{html.escape(ch)}</span>'
+                                         for j, ch in enumerate(piece)))
                     letter_off[w['id']] = off + len(piece)
                 else:
                     spans.append(f'<span id="{pid}" data-id="{w["id"]}"{emph}>{html.escape(piece)}</span>')
-            sep = '' if style.granularity == 'letter' else ' '   # letters are adjacent, not spaced
+            sep = ' '
             if style.one_at_a_time:   # every word in the same centred slot (text_block)
                 pos = f'left:{x}px;top:{y}px;width:{block_w}px;text-align:center;'
             else:
