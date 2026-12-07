@@ -6,7 +6,8 @@
   that a transcript existed, so a project aligned before an aligner update read "Your timings are
   saved" while the Design decisions screen (same project) said they need a re-align. It now uses
   the same freshness check and says "Your timings are out of date — re-run step 5".
-- Code tidy-up: an unused parameter and an unused loop variable removed from the render code.
+- Code tidy-up: an unused parameter and an unused loop variable removed from the render code,
+  and the menu screens' layout hooks are now typed, which clears four type-checker errors.
 
 ## [0.9.3] — 2026-12-07 — test renders show the span you asked for
 
