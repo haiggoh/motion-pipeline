@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.5] — 2026-12-07 — typewriter keeps the spaces between words
+
+- **Typewriter text no longer runs words together.** The letter-by-letter style joined every
+  letter span of a line with no separator, so whole lines read as one long word. Letters of one
+  word stay adjacent; words are joined by a single space again, and a word split across two
+  lines keeps its letters together on both.
+- **The release tool now bumps every version line.** `rtc-ship.sh --bump-versions` also rewrites
+  `pyproject.toml` and `motion_pipeline/__init__.py` (declared as regex surfaces in
+  `rtc-ship.json`), so all five version surfaces move together; a pinned test fails the suite if
+  a declared pattern ever drifts from the real version line.
+- **Wizard navigation no longer flakes under load.** Back/Next/Skip each re-rendered the page as
+  an untracked task and the title flips before the old page's buttons go, so a fast test — or two
+  quick presses — could see the new title over the old buttons, or run two renders at once.
+  Every page render now goes through one tracked `_start_render`, which also cancels the render
+  still in flight.
+
 ## [0.9.4] — 2026-12-07 — the graphics screen tells you when timings are out of date
 
 - **Stale timings are no longer called "saved".** The "Add motion graphics" screen only checked
