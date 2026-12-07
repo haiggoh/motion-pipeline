@@ -548,3 +548,24 @@ async def test_reentry_paints_the_saved_choice_filled_and_moves_it_on_a_new_pick
         await pilot.click(f'#{other}'); await pilot.pause(0.3)
         glyph = {r.id: str(r.render()).lstrip()[0] for r in scr2.query('#options RadioButton')}
         assert glyph[other] == '●' and glyph['opt-data-viz'] == '○', glyph
+
+
+@pytest.mark.asyncio
+async def test_next_and_back_renders_are_tracked(tmp_path):
+    """0.9.5: Back/Next/Skip started render_page as untracked tasks. render_page updates the
+    title FIRST, so a waiter saw the new title over the OLD page's buttons (NoMatches '#back'
+    under load), and two quick presses could render concurrently. Every page render the
+    buttons start is now the screen's _render_task, still in flight when the handler returns."""
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await _wait_page(scr, pilot, 'text_animation')
+        for bid, want in (('next', 'text_mode'), ('back', 'text_animation'), ('skip', 'text_mode')):
+            scr.on_button_pressed(Button.Pressed(scr.query_one(f'#{bid}', Button)))
+            task = getattr(scr, '_render_task', None)
+            assert task is not None and not task.done(), f'{bid}: its page render is not tracked'
+            await task
+            # the NEW page's buttons, not the old one's: Back exists exactly off page 1
+            assert scr.current_id() == want, (bid, scr.current_id())
+            assert bool(scr.query('#back')) == (want != 'text_animation'), bid

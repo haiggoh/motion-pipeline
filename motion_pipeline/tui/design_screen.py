@@ -68,6 +68,11 @@ class DesignScreen(SubmenuScreen):
     def goto_page(self, qid):
         self._collect_page()          # navigation keeps the current page's selection too
         self._page = [q.id for q in self._qs()].index(qid)
+        self._start_render()
+
+    def _start_render(self):
+        """Every page render goes through here, so _render_task always names the one in flight
+        (0.9.5: Back/Next/Skip rendered untracked, and the title flips before the old body goes)."""
         import asyncio
         self._render_task = asyncio.get_running_loop().create_task(self.render_page())
 
@@ -206,12 +211,11 @@ class DesignScreen(SubmenuScreen):
 
     def on_button_pressed(self, event: Button.Pressed):
         bid = event.button.id
-        import asyncio
         if bid == 'back':
             self._collect_page()          # keep the current page's selection
             if self._page > 0:
                 self._page -= 1
-                asyncio.get_running_loop().create_task(self.render_page())
+                self._start_render()
         elif bid == 'skip':
             self.skip_current()
             self._advance()
@@ -223,10 +227,9 @@ class DesignScreen(SubmenuScreen):
             self.save()
 
     def _advance(self):
-        import asyncio
         if self._page < len(self._qs()) - 1:
             self._page += 1
-            asyncio.get_running_loop().create_task(self.render_page())
+            self._start_render()
 
     def _collect_page(self):
         q = self._qs()[self._page]
