@@ -15,6 +15,7 @@
   quick presses — could see the new title over the old buttons, or run two renders at once.
   Every page render now goes through one tracked `_start_render`, which also cancels the render
   still in flight.
+- The render toolchain moves to HyperFrames 0.10.21 (the newest; the release gate requires it).
 
 ## [0.9.4] — 2026-12-07 — the graphics screen tells you when timings are out of date
 
