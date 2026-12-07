@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.3] — 2026-12-07 — test renders show the span you asked for
+
+- **A test render plays the whole span.** `--render-test` (the AI-graphics test render) kept only
+  the first second: it asked for a test render without saying how many frames, and a test render
+  keeps 60 frames by default — a 3.85 s span came out as 1 s of picture under 3.85 s of sound.
+  It now renders every frame of the span.
+- **`--from` / `--to` move the picture.** The span setting never reached the page: it ran before
+  the page had loaded its animation library and registered its own timeline, so every test render
+  started at the chapter's first frame whatever `--from` said. It now runs after the page, in the
+  chapter's own clock, and starts exactly at `--from` (a 2.0–3.5 s test render now shows 2.0 s at
+  its first frame, 2.75 s in its middle and 3.45 s at its end).
+- **Tests no longer open Finder windows.** One test reached the "reveal in Finder" added in 0.9.1
+  and opened a real Finder window on its temporary folder on every full test run. A fake `open`
+  now stands first on the test suite's PATH and fails any test that reaches it unasked, so this
+  cannot come back.
+
 ## [0.9.2] — 2026-12-07 — one central look for every screen, design decisions finished
 
 - **One central theme for the whole app.** Every screen's look now comes from one place
