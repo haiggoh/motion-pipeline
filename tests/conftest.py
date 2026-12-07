@@ -111,3 +111,63 @@ def pytest_sessionfinish(session, exitstatus):
         for n in _REAL_RENDER_SKIPS:
             print(f'  {n}')
         session.exitstatus = 1
+
+
+# ---- Finder fence (0.9.3) -------------------------------------------------------------------
+# A test reaching the app's "reveal in Finder" (tui/app.py _reveal_in_finder and the open-output /
+# XML actions, graphics_screen.py 'reveal') opened a REAL Finder window on its pytest temp folder
+# on every full run (found 2026-12-07: test_bgtest_preview_shows_the_last_frame_not_frame_0, since
+# the 0.9.1 reveal). The app calls `open` by name, so a fake `open` first on PATH is the one choke
+# point for all of them, in this process and in child processes. It only logs; a test that reaches
+# it without consuming the call through the `open_calls` fixture fails.
+_OPEN_DIR = None
+
+
+def _open_log():
+    return os.path.join(_OPEN_DIR, 'calls.log')
+
+
+@pytest.fixture(autouse=True, scope='session')
+def _finder_fence(tmp_path_factory):
+    global _OPEN_DIR
+    _OPEN_DIR = str(tmp_path_factory.mktemp('openfence'))
+    shim = os.path.join(_OPEN_DIR, 'open')
+    with open(shim, 'w') as f:
+        f.write('#!/bin/sh\nprintf \'%s\\t%s\\n\' "$PYTEST_CURRENT_TEST" "$*" >> '
+                f'"{_open_log()}"\nexit 0\n')
+    os.chmod(shim, 0o755)
+    old = os.environ.get('PATH', '')
+    os.environ['PATH'] = _OPEN_DIR + os.pathsep + old
+    yield
+    os.environ['PATH'] = old
+
+
+def _read_open_log():
+    try:
+        with open(_open_log()) as f:
+            return f.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+@pytest.fixture(autouse=True)
+def _no_real_finder(_finder_fence):
+    before = len(_read_open_log())
+    _no_real_finder.consumed = before
+    yield
+    new = _read_open_log()[_no_real_finder.consumed:]
+    if new:
+        pytest.fail('test reached the app\'s `open` (a real Finder window outside pytest) — stub '
+                    'the reveal or take the call with the open_calls fixture:\n' + '\n'.join(new))
+
+
+@pytest.fixture
+def open_calls():
+    """For a test that MEANS to reach `open`: call it to get (and consume) the argv strings logged
+    since the test started or since the last call."""
+    def take():
+        lines = _read_open_log()
+        got = [ln.split('\t', 1)[1] for ln in lines[_no_real_finder.consumed:]]
+        _no_real_finder.consumed = len(lines)
+        return got
+    return take

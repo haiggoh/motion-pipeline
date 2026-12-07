@@ -117,11 +117,15 @@ def test_jobs_on_finish_fires(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_bgtest_preview_shows_the_last_frame_not_frame_0(tmp_path):
+async def test_bgtest_preview_shows_the_last_frame_not_frame_0(tmp_path, monkeypatch):
     """0.8.14 (user: 'all background test renders only ever showed me a single black frame'):
     the preview took frame 0, which is empty before the text/card fade in. It must show the
     test clip's LAST frame. Fixture: black for 0.5 s, then white."""
     from PIL import Image
+
+    import motion_pipeline.tui.app as app_mod
+    # 0.9.3: a finished test render reveals the master in Finder — never a real window from a test
+    monkeypatch.setattr(app_mod, '_reveal_in_finder', lambda p: None)
     app = MenuApp()
     async with app.run_test() as pilot:
         app.push_screen(app.SCREENS['bgtest']())
