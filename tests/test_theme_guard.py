@@ -152,3 +152,29 @@ async def test_a_widget_nobody_styled_still_gets_the_theme(tmp_path, widget):
         app.push_screen(Fresh())
         await _settle(pilot)
         assert _leaks(app.screen) == [], '\n'.join(_leaks(app.screen))
+
+
+@pytest.mark.asyncio
+async def test_text_cursors_stay_visible_under_the_theme(tmp_path):
+    """0.9.2 review: the theme's ansi_default variables made Textual derive the TextArea cursor as
+    ansi_default on ansi_default (no reverse) — an invisible cursor in the Something-else field."""
+    from textual.widgets import Input
+
+    class Fields(Screen):
+        def compose(self):
+            yield Input('abc', id='in')
+            yield TextArea('abc', id='ta')
+
+    app = _app(tmp_path)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await _settle(pilot)
+        app.push_screen(Fields())
+        await _settle(pilot)
+        for wid, comp in (('in', 'input--cursor'), ('ta', 'text-area--cursor')):
+            w = app.screen.query_one(f'#{wid}')
+            w.focus()
+            await _settle(pilot, 3)
+            st = w.get_visual_style(comp)
+            same = (st.foreground is None or st.background is None or st.foreground == st.background
+                    or (st.foreground.ansi == -1 and st.background.ansi == -1))
+            assert st.reverse or not same, f'{wid} cursor invisible: fg={st.foreground} bg={st.background}'

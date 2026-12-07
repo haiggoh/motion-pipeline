@@ -30,7 +30,13 @@ MP_THEME = Theme(
     # focus/cursor = soft-blue TEXT, never a filled block (the CSL rule below, as variables)
     variables={'block-cursor-background': 'ansi_default',
                'block-cursor-foreground': 'ansi_bright_blue',
-               'block-cursor-text-style': 'bold'},
+               'block-cursor-text-style': 'bold',
+               # a TEXT cursor must stand out: derived from the ansi_default tokens it came out
+               # ansi_default on ansi_default (invisible in the TextArea) — same look as Input's own
+               'input-cursor-background': 'ansi_white',
+               'input-cursor-foreground': 'ansi_black',
+               # unfocused stock frames: the app's frame colour, not the derived pure black
+               'border-blurred': 'ansi_bright_black'},
 )
 
 # csl-style CSS (session_picker.py): no painted background anywhere; the terminal's own
