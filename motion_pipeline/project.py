@@ -145,6 +145,66 @@ def active_zones(p):
     return [z for z in p.get('zones', []) if z.get('aspect', p['aspect']) == p['aspect']]
 
 
+def check_section(project_dir, p, section):
+    """(error, muted_note): a readable transcript pins the section names; without one the
+    section is accepted with a muted note (the zone is anchored by name, checked at render).
+    Moved here from ZonesScreen (0.10.0 Task 3) so the CLI checks the same names."""
+    if not section:
+        return 'section must not be empty', None
+    tpath = os.path.join(project_dir, p.get('transcript', 'transcript.txt'))
+    if not os.path.isfile(tpath):
+        return None, 'transcript not readable — section not checked'
+    from . import transcript as transcript_mod
+    try:
+        model = transcript_mod.load(tpath)
+    except (ValueError, OSError):
+        return None, 'transcript not readable — section not checked'
+    names = [s['name'] for s in model['sections']]
+    sp = os.path.join(project_dir, 'src', 'scenes.json')
+    if os.path.isfile(sp):
+        # 0.8.3: generated page / topic-chapter names are valid zone anchors too
+        with open(sp) as f:
+            for s in json.load(f):
+                names.append(s['name'])
+                for key in ('chapter', 'root'):
+                    if s.get(key):
+                        names.append(s[key])
+    if section not in names:
+        return f"unknown section {section!r} — transcript has {names}", None
+    return None, None
+
+
+def set_zone(p, section, rect):
+    """Add/update the keep-out zone anchored to `section`; returns p. Raises ValueError naming
+    the problem on an empty section, a malformed rect, or a rect outside the frame (0.10.0
+    Task 3: the ONE writer behind ZonesScreen and the CLI — project.json stays menu/CLI-owned)."""
+    if not section:
+        raise ValueError('section must not be empty')
+    if len(rect) != 4:
+        raise ValueError(f'zone rect must be [x,y,w,h]: {rect}')
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in rect):
+        raise ValueError(f'zone rect must be integers x,y,w,h: {rect}')
+    zx, zy, zw, zh = rect
+    if zx < 0 or zy < 0 or zw <= 0 or zh <= 0:
+        raise ValueError(f'zone rect must have x,y >= 0 and w,h > 0: {rect}')
+    fw, fh = p['resolution']
+    if zx + zw > fw or zy + zh > fh:
+        raise ValueError(f'zone rect {list(rect)} is outside the {fw}×{fh} frame')
+    zones = [z for z in p.get('zones', []) if z['section'] != section]
+    zones.append({'section': section, 'rect': list(rect), 'aspect': p['aspect']})
+    p['zones'] = zones
+    return p
+
+
+def clear_zones(p, section=None):
+    """Remove the zone anchored to `section`, or every zone when section is None; returns p."""
+    if section is None:
+        p['zones'] = []
+    else:
+        p['zones'] = [z for z in p.get('zones', []) if z['section'] != section]
+    return p
+
+
 def chapter_page_counts(project_dir):
     """(n_chapters, n_pages, source) for the TUI (0.8.3 D1'): chapters from
     transcript_model.json; pages + source from src/scenes.json after a generate — source

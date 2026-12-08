@@ -142,7 +142,7 @@ class DesignScreen(SubmenuScreen):
     async def _render_chapters(self, page):
         disabled = self.chapters_disabled()
         if disabled:
-            await page.mount(Static('needs saved timings (step 5) — answer after the first align',
+            await page.mount(Static('needs saved timings (step 3) — answer after the first align',
                               id='chapters-disabled', classes='feedback-error'))
         pd, _p = self._project()
         names = []

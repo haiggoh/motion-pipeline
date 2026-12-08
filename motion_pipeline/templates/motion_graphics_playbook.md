@@ -21,8 +21,11 @@ option first, plus "something else"):
 ## 1 The three zones
 
 The project uses three zones (see AGENTS.md): the text zone (generated text lives here), the
-keep-out zones (graphics live here — the text avoids them), and the AI layer. Stay inside the
-active keep-out zones listed below per scene.
+keep-out zones (graphics live here — the text avoids them), and the AI layer. Keep-out zones are
+OPTIONAL: offer them only when the user wants frame areas kept clear, and set them with
+`motion-pipeline --set-zone {project_dir} --section <name> --rect x,y,w,h` (remove one with
+`--clear-zones {project_dir} --section <name>`, all with `--clear-zones {project_dir}`) — never
+by editing `project.json`. Stay inside the active keep-out zones listed below per scene.
 
 ## 2 Files and manifest
 
@@ -95,6 +98,10 @@ Word ids live in `timing.json` (`words[].id`) and `src/element_ids.json` (publis
 
 Stay inside the active keep-out zones (listed per scene in the table above). Never cover generated
 text. Stay inside the frame. Use `MP.palette` / `MP.fonts` — never literal client colours.
+
+Zones are optional — `(none)` means the whole frame is usable. If the user wants areas kept clear,
+set them only with `motion-pipeline --set-zone {project_dir} --section <name> --rect x,y,w,h` /
+`--clear-zones {project_dir} [--section <name>]`, never by editing `project.json`.
 
 Active zones per scene: {zones_table}
 

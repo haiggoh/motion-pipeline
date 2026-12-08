@@ -316,7 +316,7 @@ def _open_url(url):
 
 def ensure_model(models_dir, url=None, progress=None, model='base'):
     """model='medium' (0.9.0 Task W): the same for ggml-medium.bin against the MEDIUM_* pin,
-    run only when a project picks it in step 5; MP_MODEL_URL applies to base only.
+    run only when a project picks it in step 3; MP_MODEL_URL applies to base only.
     Return the ggml-base.bin path, downloading+verifying it when missing (spec B4: the
     speech model installs itself on first launch). An existing file is accepted on a SIZE
     check only — never re-hashed on every launch. Streams to <dir>/ggml-base.bin.part,

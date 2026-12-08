@@ -246,9 +246,9 @@ def align_auto(audio_path, transcript_model, project=None, progress=None):
     eng = align_whisper.find_engine('medium') if choice == 'whisper-medium' else align_whisper.find_engine()
     if choice == 'whisper-medium' and not eng:
         raise align_whisper.Missing('whisper medium speech model — pick "Whisper medium" again in '
-                                    'step 5 to download it, or choose another aligner')
+                                    'step 3 to download it, or choose another aligner')
     if choice == 'whisper' and not eng:
-        raise align_whisper.Missing('speech model — install it in step 5 or set aligner to Classical')
+        raise align_whisper.Missing('speech model — install it in step 3 or set aligner to Classical')
     if choice in ('whisper', 'whisper-medium', 'auto') and eng:
         if progress:
             progress('align')

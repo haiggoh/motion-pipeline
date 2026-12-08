@@ -137,13 +137,13 @@ class GraphicsScreen(SubmenuScreen):
                          f'attach to them, so a new VO take re-times them automatically.\n')
             else:   # same test as Design decisions, so the two screens never disagree
                 first = (f'1. Your timings are out of date ({n_words} words, {label}) — '
-                         f're-run step 5 so graphics attach to the current timings.\n')
+                         f're-run step 3 so graphics attach to the current timings.\n')
             text = (
                 first +
                 f'2. Give your AI this project folder ({show_path(str(pd))}).\n'
                 '3. Use "Copy the hand-off prompt" to copy the starting prompt to your AI.\n'
                 '4. The AI only adds files in ai_graphics/ — it never changes your settings. '
-                'When it is done, choose "Check AI graphics" here, then render in step 7.')
+                'When it is done, choose "Check AI graphics" here, then render in step 6.')
         yield Static(text, id='instructions')
         yield Static('', id='status', classes='feedback')
         yield Static('', id='error', classes='feedback-error')

@@ -189,7 +189,7 @@ def test_missing_transcript_is_named(tmp_path):
     pd = make_project(tmp_path / 'p')
     os.remove(os.path.join(pd, 'transcript.txt'))
     r = _cli('--project', pd, '--mode', 'full', '--dry-run')
-    assert r.returncode == 3 and 'transcript' in r.stderr and 'step 5' in r.stderr
+    assert r.returncode == 3 and 'transcript' in r.stderr and 'step 3' in r.stderr  # 0.10.0 Task 3: inputs is step 3 now
     r = _cli('--project', pd, '--mode', 'test', '--dry-run')
     assert r.returncode == 0 and 'missing dependency' not in r.stderr, r.stderr
 

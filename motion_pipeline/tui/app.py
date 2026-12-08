@@ -21,8 +21,6 @@ STEPS = [
     ('project', 'New / load project'),
     ('colours', 'CI colours'),
     ('fonts', 'Font'),
-    ('zones', 'Keep-out zones'),
-    ('bgtest', 'Background test'),
     ('inputs', 'Transcript + voiceover'),
     ('design', 'Design decisions'),         # part 2 Part B: the nine-question wizard (was 'Text animation')
     ('graphics', 'Add motion graphics'),   # Task 23 / M5 — gated on fresh saved timings
@@ -64,7 +62,7 @@ class MenuScreen(Screen):
             menu = ActionMenu(STEPS + [('quit', 'Quit')], spaced=True, first_number=0, nav_gap=0, id='actions')  # Quit is not a nav row
             yield menu
             with Vertical(classes='footer'):
-                yield Static('↑↓ move · Enter/click select · 0-8 step · q quit', classes='hint')
+                yield Static('↑↓ move · Enter/click select · 0-6 step · q quit', classes='hint')
                 yield Static(f'motion-pipeline v{__version__}', classes='version')
         yield Static('', id='render-pin', classes='render-pin')
 
@@ -79,7 +77,7 @@ class MenuScreen(Screen):
         return f'project: {name} · projects folder: {root}'
 
     GRAPHICS_LABEL = 'Add motion graphics'
-    GRAPHICS_LABEL_GATED = 'Add motion graphics — needs saved timings (step 5)'
+    GRAPHICS_LABEL_GATED = 'Add motion graphics — needs saved timings (step 3)'
 
     def on_mount(self):
         self.refresh_gates()
@@ -766,7 +764,7 @@ class InputsScreen(SubmenuScreen):
 
     def _on_timing_done(self, rc: int) -> None:
         # user-reported crash (2026-11-21): the job can finish after the user left this screen
-        # (e.g. entering step 6 mid-job) — then the widgets are gone from the DOM and
+        # (e.g. entering step 4 mid-job) — then the widgets are gone from the DOM and
         # query_one raises NoMatches. Guard on DOM presence, not is_mounted (stays True).
         if not self.query('#timing-spinner'):
             return
@@ -1160,6 +1158,8 @@ class MenuApp(MenuAppBase):
         from .. import config
         # 2026-11-22 (user report: launch slow): import screen modules lazily on first push —
         # only the launch screen is needed at startup, the rest load when their menu row is drawn
+        # 'zones'/'bgtest' stay wired though their menu rows are gone (0.10.0 Task 3):
+        # reviving one is a one-line STEPS change
         self.SCREENS = {
             'menu': MenuScreen,  # same module as the app — free
             'project': lambda: __import__('motion_pipeline.tui.project_screen', fromlist=['ProjectScreen']).ProjectScreen(),

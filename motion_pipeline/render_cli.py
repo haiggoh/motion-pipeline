@@ -332,7 +332,7 @@ def prepare_inputs(project_dir, progress=None):
     p = project.load(project_dir)
     tpath = os.path.join(project_dir, p.get('transcript') or 'transcript.txt')
     if not os.path.isfile(tpath):
-        raise Missing(f'transcript {tpath} — set it in step 5 (Transcript + voiceover)')
+        raise Missing(f'transcript {tpath} — set it in step 3 (Transcript + voiceover)')
     if progress:
         progress('transcript')
     model = transcript.load(tpath)
@@ -354,7 +354,7 @@ def prepare_inputs(project_dir, progress=None):
         if vo:
             vpath = vo if os.path.isabs(vo) else os.path.join(project_dir, vo)
             if not os.path.isfile(vpath):
-                raise Missing(f'voiceover {vpath} — fix it in step 5 or clear the field')
+                raise Missing(f'voiceover {vpath} — fix it in step 3 or clear the field')
             timing = align.align_auto(vpath, model, p, progress=progress)  # whisper when installed
         else:
             if progress:

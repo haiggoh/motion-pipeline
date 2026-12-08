@@ -12,7 +12,6 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Label, ListItem, ListView, Static
 
 from .. import project as project_mod
-from .. import transcript as transcript_mod
 from ..util import read_text
 from .base import ActionMenu, SubmenuScreen
 
@@ -169,32 +168,6 @@ class ZonesScreen(SubmenuScreen):
         self.query_one('#rect', Input).value = ','.join(str(v) for v in z['rect'])
         self.query_one('#actions', ActionMenu).set_enabled('delete', True)
 
-    def _check_section(self, pd, p, section):
-        """(error, muted_note): a readable transcript pins the section names; without one the
-        section is accepted with a muted note (the zone is anchored by name, checked at render)."""
-        if not section:
-            return 'section must not be empty', None
-        tpath = os.path.join(pd, p.get('transcript', 'transcript.txt'))
-        if not os.path.isfile(tpath):
-            return None, 'transcript not readable — section not checked'
-        try:
-            model = transcript_mod.load(tpath)
-        except (ValueError, OSError):
-            return None, 'transcript not readable — section not checked'
-        names = [s['name'] for s in model['sections']]
-        sp = os.path.join(pd, 'src', 'scenes.json')
-        if os.path.isfile(sp):
-            # 0.8.3: generated page / topic-chapter names are valid zone anchors too
-            with open(sp) as f:
-                for s in json.load(f):
-                    names.append(s['name'])
-                    for key in ('chapter', 'root'):
-                        if s.get(key):
-                            names.append(s[key])
-        if section not in names:
-            return f"unknown section {section!r} — transcript has {names}", None
-        return None, None
-
     def on_action(self, action_id):
         if action_id == 'view':
             self._show_overlay = not self._show_overlay
@@ -213,7 +186,7 @@ class ZonesScreen(SubmenuScreen):
                 if self._selected is None:
                     raise ValueError('select a zone in the list first')
                 z = self._by_seq[self._selected]
-                p['zones'] = [x for x in p.get('zones', []) if x['section'] != z['section']]
+                project_mod.clear_zones(p, z['section'])   # 0.10.0 Task 3: one writer in project.py
                 project_mod.save(pd, p)
                 status.update(f"deleted zone for {z['section']!r} in {os.path.basename(pd)}")
                 self._selected = None
@@ -221,15 +194,11 @@ class ZonesScreen(SubmenuScreen):
                 return
             section = self.query_one('#section', Input).value.strip()
             rect = [int(v) for v in self.query_one('#rect', Input).value.split(',')]
-            if len(rect) != 4:
-                raise ValueError('rect must be x,y,w,h')
-            serr, note = self._check_section(pd, p, section)
+            serr, note = project_mod.check_section(pd, p, section)
             if serr:
                 raise ValueError(serr)
-            zones = [z for z in p.get('zones', []) if z['section'] != section]
-            zones.append({'section': section, 'rect': rect, 'aspect': p['aspect']})
-            p['zones'] = zones
-            project_mod.save(pd, p)  # validate() raises on bad rect/aspect/frame BEFORE writing
+            project_mod.set_zone(p, section, rect)  # validates rect + frame bounds BEFORE writing
+            project_mod.save(pd, p)
             status.update(f'saved zone for {section!r} in {os.path.basename(pd)}'
                           + (f' — {note}' if note else ''))
             self._selected = None

@@ -17,12 +17,12 @@ from motion_pipeline.tui.graphics_screen import GraphicsScreen
 
 def test_step_list_has_graphics_before_render():
     ids = [k for k, _ in STEPS]
-    assert ids == ['project', 'colours', 'fonts', 'zones', 'bgtest', 'inputs', 'design',
-                   'graphics', 'render']
+    # 0.10.0 Task 3: zones/bgtest left the menu (their screens stay in SCREENS for a one-line revive)
+    assert ids == ['project', 'colours', 'fonts', 'inputs', 'design', 'graphics', 'render']
 
 
 @pytest.mark.asyncio
-async def test_menu_shows_graphics_as_step_6_and_hint_0_to_7(tmp_path):
+async def test_menu_shows_graphics_as_step_5_and_hint_0_to_6(tmp_path):
     app = MenuApp()
     app.project_dir = str(tmp_path)
     async with app.run_test(size=(80, 24)) as pilot:
@@ -30,10 +30,10 @@ async def test_menu_shows_graphics_as_step_6_and_hint_0_to_7(tmp_path):
         app.push_screen(MenuScreen())
         await pilot.pause()
         menu = app.screen.query_one('#actions')
-        assert menu.numbers['7'] == 'graphics' and menu.numbers['8'] == 'render'  # digit -> step
+        assert menu.numbers['5'] == 'graphics' and menu.numbers['6'] == 'render'  # digit -> step (0.10.0 Task 3: 0-6)
         prompts = [str(menu.get_option_at_index(i).prompt) for i in range(menu.option_count)]
-        assert any(p.startswith('7) Add motion graphics') for p in prompts) and '8) Render' in prompts
-        assert '0-8' in str(app.screen.query_one('.hint').render())
+        assert any(p.startswith('5) Add motion graphics') for p in prompts) and '6) Render' in prompts
+        assert '0-6' in str(app.screen.query_one('.hint').render())
 
 
 @pytest.mark.asyncio
@@ -91,7 +91,7 @@ async def test_stale_timings_say_out_of_date_not_saved(tmp_path, monkeypatch):
         await _fa_settled(pilot, app)
         text = str(app.screen.query_one('#instructions').render())
         assert 'saved' not in text
-        assert 'out of date' in text and 'step 5' in text
+        assert 'out of date' in text and 'step 3' in text  # 0.10.0 Task 3: inputs is step 3 now
 
 
 @pytest.mark.asyncio

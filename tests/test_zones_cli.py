@@ -40,6 +40,7 @@ async def test_menu_has_no_zones_or_bgtest_rows_but_screens_stay_wired(tmp_path)
         assert 'zones' not in ids and 'bgtest' not in ids, ids
         assert [k for k, _ in STEPS] == MENU_KEYS, STEPS
         prompts = [str(menu.get_option_at_index(i).prompt) for i in range(menu.option_count)]
+        prompts = [p for p in prompts if p.strip()]   # spaced menu: blank separator rows
         assert prompts[0].startswith('0) ') and prompts[6].startswith('6) '), prompts
         assert prompts[-1] == 'Quit', prompts
         assert '(step 3)' in prompts[5], prompts[5]   # gated graphics row names the inputs step

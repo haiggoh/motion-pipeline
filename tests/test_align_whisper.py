@@ -68,7 +68,7 @@ def test_explicit_whisper_without_engine_fails_named(tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
     from motion_pipeline import align
     tr = {'sections': [{'name': 'S'}], 'words': TR_WORDS}
-    with pytest.raises(align_whisper.Missing, match='speech model — install it in step 5'):
+    with pytest.raises(align_whisper.Missing, match='speech model — install it in step 3'):  # 0.10.0 Task 3: inputs is step 3 now
         align.align_auto('/no/audio.wav', tr, {'aligner': 'whisper'})
 
 

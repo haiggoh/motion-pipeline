@@ -108,7 +108,7 @@ def write_playbook(project_dir):
         fonts_table = '\n'.join(f'- `{role}`: {r["family"]} {r["weight"]}'
                                 for role, r in roles.items())
     except Exception:
-        fonts_table = '(font gate failed — save valid fonts in step 4 first)'
+        fonts_table = '(font gate failed — save valid fonts in step 2 first)'
     scenes = []
     sp = os.path.join(project_dir, 'src', 'scenes.json')
     if os.path.isfile(sp):
@@ -135,7 +135,7 @@ def write_playbook(project_dir):
             label += f" (transcript chapter `{root}`)"
         rows.append(f"- `{s['file']}` — {label}: {s['start']:.2f}s–{s['end']:.2f}s "
                     f"({s['end'] - s['start']:.2f}s), first word `{first}`, last `{last}`")
-    scene_table = '\n'.join(rows) or '(no scenes yet — save timings in step 5 first)'
+    scene_table = '\n'.join(rows) or '(no scenes yet — save timings in step 3 first)'
     zones = project_mod.active_zones(p)
     by_scene = {}
     for z in zones:
