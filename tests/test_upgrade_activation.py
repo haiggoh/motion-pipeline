@@ -181,7 +181,16 @@ async def test_too_new_last_project_is_not_activated_at_launch(_isolated_config)
     assert json.load(open(os.path.join(d, 'project.json')))['mp_version'] == '99.0.0'
 
 
+def _skip_repo_env():
+    """Same guard as test_env_sh._skip_without_repo_env: CLI subprocess tests need the repo's
+    own venv; skip with the reason instead of erroring in a fresh worktree."""
+    for rel in ('.venv/bin/python', 'node_modules/.bin/hyperframes'):
+        if not os.access(os.path.join(ROOT, rel), os.X_OK):
+            pytest.skip(f'{rel} missing in the repo — create .venv / run npm ci')
+
+
 def test_cli_prints_upgrade_lines(tmp_path):
+    _skip_repo_env()
     d = _old_project(tmp_path)
     r = subprocess.run([os.path.join(ROOT, '.venv', 'bin', 'python'), '-m', 'motion_pipeline.render_cli',
                         '--check-graphics', d], capture_output=True, text=True, cwd=ROOT)
@@ -310,3 +319,39 @@ async def test_open_allowed_again_after_a_failed_upgrade(_isolated_config, monke
         activate_project(app, d)                # must NOT raise ActivationBusy
         await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the second notice')
         assert app.project_dir is None
+
+
+# ---- 0.9.6 Task 4.5: M1 QC gap pins ----
+
+async def test_worker_run_exception_shows_failed_notice(_isolated_config, tmp_path, monkeypatch):
+    """4.5 #5b: an exception ESCAPING upgrades.run in the worker takes the _failed path
+    (not result.error) — the failure notice shows it and nothing activates."""
+    d = _old_project(_isolated_config)
+
+    def boom(pd):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(upgrades, 'run', boom)
+    app = MenuApp()
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        activate_project(app, d)
+        await _wait_for(pilot, lambda: isinstance(app.screen, UpgradeNoticeScreen), 'the failure notice')
+        await pilot.pause()
+        text, _path = _svg_text(app, tmp_path, 'worker-raise-failed')
+        assert 'Upgrade failed' in text and 'RuntimeError: boom' in text, text
+        assert app.project_dir is None
+
+
+def test_cli_prints_upgrade_failure_line(tmp_path):
+    """4.5 #5b CLI half: a failed upgrade prints the 'upgrade: … failed and was undone' line.
+    The backup cannot be written into a read-only project dir -> run() reports the error."""
+    _skip_repo_env()
+    d = _old_project(tmp_path)
+    os.chmod(d, 0o500)
+    try:
+        r = subprocess.run([os.path.join(ROOT, '.venv', 'bin', 'python'), '-m', 'motion_pipeline.render_cli',
+                            '--check-graphics', d], capture_output=True, text=True, cwd=ROOT)
+        assert 'upgrade:' in r.stdout and 'failed and was undone' in r.stdout, r.stdout + r.stderr
+    finally:
+        os.chmod(d, 0o700)

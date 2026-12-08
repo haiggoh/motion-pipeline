@@ -218,3 +218,58 @@ def test_backup_copies_the_menu_owned_docs_and_stamp_format(tmp_path):
               for r, _ds, fs in os.walk(b) for f in fs}
     for doc in ('AGENTS.md', 'MOTION_GRAPHICS_PLAYBOOK.md', 'project.json', 'scheme.json'):
         assert doc in copied, (doc, sorted(copied))
+
+
+# ---- 0.9.6 Task 4.5: the M1 QC gap pins (code is correct today; each test must bite) ----
+
+def _tree_hash(root):
+    import hashlib
+    h = hashlib.sha256()
+    for r, _ds, fs in os.walk(root):
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            h.update(os.path.relpath(p, root).encode())
+            h.update(open(p, 'rb').read())
+    return h.hexdigest()
+
+
+def test_successful_upgrade_leaves_ai_graphics_untouched(tmp_path):
+    """M1 gap #2: hash the ai_graphics/ tree before and after a SUCCESSFUL run — a step
+    writing into ai_graphics on the happy path must fail this."""
+    d = _unstamped(tmp_path)
+    _plant_ai(d)
+    before = _tree_hash(os.path.join(d, 'ai_graphics'))
+    r = upgrades.run(d)
+    assert r.error is None, r.error
+    assert _tree_hash(os.path.join(d, 'ai_graphics')) == before
+
+
+def test_failing_row_that_creates_a_file_is_restored(tmp_path, monkeypatch):
+    """M1 gap #4: a failing row that CREATES a file after the backup -> _restore removes it."""
+    d = _unstamped(tmp_path)
+
+    def boom(pd, p):
+        open(os.path.join(pd, 'src', 'scenes2.json'), 'w').write('{}')   # create, then fail
+        raise RuntimeError('boom')
+    monkeypatch.setattr(upgrades, 'STEPS', upgrades.STEPS + [upgrades.Step(
+        version=upgrades.STEPS[0].version, id='boom', notice='never shown',
+        applies=lambda pd, p: True, apply=boom)])
+    r = upgrades.run(d)
+    assert r.error and 'boom' in r.error, r
+    assert not os.path.exists(os.path.join(d, 'src', 'scenes2.json')), \
+        '_restore did not remove the file the failing row created'
+
+
+def test_rebuild_pages_never_calls_the_aligner(tmp_path, monkeypatch):
+    """M1 gap #1b: rebuild-pages must not re-align (re-alignment is the render step's job).
+    The fixture itself calls the aligner (projfix), so patch only AFTER _unstamped."""
+    from motion_pipeline import align
+    d = _unstamped(tmp_path)
+
+    def no_align(*a, **k):
+        raise AssertionError('rebuild-pages called the aligner')
+    monkeypatch.setattr(align, 'estimate_timings', no_align)
+    monkeypatch.setattr(align, 'save_timing', no_align)
+    r = upgrades.run(d)
+    assert r.error is None, r.error
+    assert any('rebuilt' in n for n in r.applied), r.applied   # the row really ran
