@@ -8,6 +8,7 @@ Menu grammar: numbers = actions, `b` = Back to main menu WITHOUT saving, `q` = Q
 import os
 from typing import ClassVar
 
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -120,7 +121,7 @@ class MenuAppBase(LoadingMixin, App):
                 w.update(self._pin_text)
                 w.set_class(bool(self._pin_text), '-on')
 
-    def action_back(self):
+    async def action_back(self):
         # only a SUBMENU goes back; on the main menu `b` does nothing (v0.4.x popped the main
         # menu itself and left an empty screen). A root-entry screen (launched into step 0,
         # 0.5.2) has nothing behind it either.
@@ -184,8 +185,8 @@ class ActionMenu(OptionList):
         super()._on_mouse_move(event)
         self._sync_pointer()
 
-    def _on_leave(self, event) -> None:
-        super()._on_leave(event)
+    def _on_leave(self, _: events.Leave) -> None:   # param named like OptionList's own override
+        super()._on_leave(_)
         self._sync_pointer()
 
     def _sync_pointer(self) -> None:
@@ -274,14 +275,14 @@ class SubmenuScreen(LoadingMixin, Screen):
             raise ValueError('no project open — create or load one in step 0 first')
         return pd
 
-    def run_action(self, action_id: str) -> None:
+    def run_menu_action(self, action_id: str) -> None:
         if action_id == 'back':
             self.action_back()
         else:
             self.on_action(action_id)
 
     def on_action_menu_chosen(self, event):
-        self.run_action(event.action_id)
+        self.run_menu_action(event.action_id)
 
     def route_drop(self, text: str):
         return route_drop(self, text)
@@ -303,7 +304,7 @@ class SubmenuScreen(LoadingMixin, Screen):
         if event.key in menu.numbers and not isinstance(self.focused, Input):
             aid = menu.numbers[event.key]
             if not menu.get_option(aid).disabled:
-                self.run_action(aid)
+                self.run_menu_action(aid)
             event.stop()
 
     def action_back(self):

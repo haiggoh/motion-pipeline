@@ -50,7 +50,7 @@ async def test_render_pin_follows_the_job_across_screens(tmp_path, monkeypatch):
         await pilot.pause()
         scr = app.screen
         assert not scr.query_one('#render-pin').has_class('-on'), 'pin visible before any run'
-        scr.run_action('run')
+        scr.run_menu_action('run')
         await pilot.pause()
         pin = scr.query_one('#render-pin')
         assert pin.has_class('-on'), 'pin not shown when the render starts'
@@ -88,7 +88,7 @@ async def test_non_progress_lines_also_reach_the_pin(tmp_path, monkeypatch):
     async with app.run_test(size=(100, 30)) as pilot:
         app.push_screen(app.SCREENS['render']())
         await pilot.pause()
-        app.screen.run_action('run')
+        app.screen.run_menu_action('run')
         await pilot.pause()
         cap['log'].write('[render_cli] generate variant default')
         await pilot.pause()
@@ -102,20 +102,20 @@ async def test_quit_mid_render_asks_first(tmp_path, monkeypatch):
     async with app.run_test(size=(100, 30)) as pilot:
         app.push_screen(app.SCREENS['render']())
         await pilot.pause()
-        app.screen.run_action('run')
+        app.screen.run_menu_action('run')
         await pilot.pause()
         app.action_quit_app()   # 'q' with a running render must NOT exit silently
         await pilot.pause()
         assert isinstance(app.screen, QuitConfirmScreen), \
             f'quit with a running render exited straight to {type(app.screen).__name__}'
-        app.screen.run_action('stay')
+        app.screen.run_menu_action('stay')
         await pilot.pause()
         assert not isinstance(app.screen, QuitConfirmScreen), 'stay did not dismiss the dialog'
         assert not cap['job'].cancelled and app.render_job is cap['job']
         # quit again, this time cancelling the render on the way out
         app.action_quit_app()
         await pilot.pause()
-        app.screen.run_action('cancel-quit')
+        app.screen.run_menu_action('cancel-quit')
         await pilot.pause()
         assert cap['job'].cancelled, 'cancel-quit did not cancel the render job'
     assert app.render_job is None
@@ -193,8 +193,26 @@ async def test_no_start_fresh_but_changed_export_asks(tmp_path, monkeypatch):
         scr = app.screen
         menu = scr.query_one('#actions')
         assert all(o.id != 'fresh' for o in menu.options), 'Start fresh must be retired'
-        scr.run_action('run')
+        scr.run_menu_action('run')
         await pilot.pause()
         assert isinstance(app.screen, ExportChoiceScreen), type(app.screen)
         assert 'job' not in cap, 'no job may start before a choice'
         assert (pd / 'renders').exists(), 'renders/ is never moved aside'
+
+
+async def test_b_key_on_a_submenu_pops_to_the_previous_screen(tmp_path, monkeypatch):
+    """0.9.6 Task 6 discriminant: pressing b on a submenu goes back (SubmenuScreen.action_back).
+    A no-op action_back here stays on the submenu -> RED."""
+    _install_fake_run_command(monkeypatch)
+    app = MenuApp()
+    app.project_dir = str(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        below = app.screen
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        assert app.screen is not below
+        app.set_focus(None)      # the output-dir Input would swallow 'b' as text
+        await pilot.pause()
+        await pilot.press('b')
+        await pilot.pause()
+        assert app.screen is below, type(app.screen).__name__
