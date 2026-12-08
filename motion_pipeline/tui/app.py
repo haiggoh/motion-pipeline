@@ -862,6 +862,7 @@ class InputsScreen(SubmenuScreen):
             p['language'] = self.query_one('#language', Select).value
             p['aligner'] = self.query_one('#aligner', Select).value
             project_mod.save(pd, p)
+            self._update_engine_status()   # 0.10.0 Task 4.1: engine line names the model just saved
             from .. import align_whisper
             if p['aligner'] == 'whisper-medium' and not align_whisper.find_engine('medium'):
                 self._download_medium_then_time(pd)   # 0.9.0 Task W: fetched only when chosen
