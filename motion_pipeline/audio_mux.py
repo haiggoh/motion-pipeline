@@ -15,6 +15,14 @@ def _run(cmd):
     return r
 
 
+def _write_concat_list(lst, paths):
+    """ffmpeg concat-demuxer list, one `file '<path>'` per line. A ' in the path is written as
+    '\\'' (close the quote, an escaped quote, reopen): unescaped, a folder like "Tom's video"
+    ended the quoted string and the preview / joined master failed (0.9.7)."""
+    with open(lst, 'w') as f:
+        f.writelines("file '" + p.replace("'", "'\\''") + "'\n" for p in paths)
+
+
 def video_md5(path: str) -> str:
     """Hash of the video bitstream (ffmpeg md5 muxer over -c:v copy)."""
     r = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-map', '0:v', '-c', 'copy',
@@ -123,8 +131,7 @@ def join(scenes, out_mov, vo, sfx_cues, sr: int = 48000):
     concat error or frame-count mismatch retry once with -fflags +genpts, else return False
     (skip the joined master with a loud message)."""
     lst = out_mov + '.concat.txt'
-    with open(lst, 'w') as f:
-        f.writelines(f"file '{s['file']}'\n" for s in scenes)
+    _write_concat_list(lst, [s['file'] for s in scenes])
     start, end = 0.0, sum(s['end'] - s['start'] for s in scenes)
     inputs, fc = _audio_filters(vo, sfx_cues, start, end, sr)
     for extra in ([], ['-fflags', '+genpts']):
@@ -152,8 +159,7 @@ def preview(scene_movs, out_mp4):
     """Small VO-synced preview from the scene .mov files via the concat demuxer as INPUT:
     1280-wide yuv420p 8-bit H.264 CRF 23 + AAC 192k stereo."""
     lst = out_mp4 + '.concat.txt'
-    with open(lst, 'w') as f:
-        f.writelines(f"file '{m}'\n" for m in scene_movs)
+    _write_concat_list(lst, scene_movs)
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst,
            '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p',
            '-c:a', 'aac', '-b:a', '192k', '-ac', '2', out_mp4]
