@@ -1,5 +1,5 @@
 """0.8.16 (user 2026-12-02): text must stay inside the frame with a 5% safety margin on every
-edge. Root cause of the overflowing renders: _avoids_zones/place_text_block only checked
+edge. Root cause of the overflowing renders: _avoids_zones/text_block's placement only checked
 `block height <= 0.9*H` and then placed the block at y=0.55*H — its bottom was never compared
 with the frame (nor its right edge), so a tall one-word-per-line column ran off the bottom."""
 import pytest
@@ -37,7 +37,7 @@ def test_tall_block_is_placed_inside_the_safe_area_not_at_mid_height():
     f_px, lh = 60, 75
     lines = _lines(11)
     assert generate._avoids_zones(lines, W, H, f_px, lh, [])
-    x, y = generate.place_text_block(lines, W, H, f_px, lh, [])
+    x, y, _bw, _bh = generate.text_block(text_styles.STYLES['slide-up'], lines, W, H, f_px, lh, [])
     assert _inside(x, y, _block_w(lines, f_px), len(lines) * lh), (x, y)
 
 
@@ -57,8 +57,8 @@ def test_zone_fallback_never_places_text_above_the_safe_top():
     f_px, lh = 60, 75
     lines = _lines(4)
     zones = [{'rect': [0, 120, W, H - 120], 'section': 'default'}]
-    x, y = generate.place_text_block(lines, W, H, f_px, lh, zones)
-    assert y >= SY, y
+    res = generate.text_block(text_styles.STYLES['slide-up'], lines, W, H, f_px, lh, zones)
+    assert res is None or res[1] >= SY, res   # never above the safe top (None = refuse)
 
 
 def test_bleed_style_may_leave_the_safe_area():
@@ -92,7 +92,7 @@ def test_one_long_word_at_4_5_shrinks_instead_of_overflowing():
     pages = paginate.plan_pages('default', [_word(0, word)], style, w, h, 72, [], '4:5', set())
     f_px = pages[0]['font_px']
     lines = style.layout(pages[0]['words'], max(8, int(w * 0.84 / (f_px * 0.52))), f_px)
-    x, y = generate.place_text_block(lines, w, h, f_px, int(f_px * 1.25), [])
+    x, y, _bw, _bh = generate.text_block(style, lines, w, h, f_px, int(f_px * 1.25), [])
     sx, sy, sw, sh = generate.safe_rect(w, h)
     assert x + _block_w(lines, f_px) <= sx + sw, (f_px, x)
 

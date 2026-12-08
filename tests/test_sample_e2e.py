@@ -105,7 +105,7 @@ def test_real_test_render_and_chroma_gate(sample_project):
                           capture_output=True, text=True)
     assert 'High 4:2:2' in prof.stdout and 'yuv422p10le' in prof.stdout, prof.stdout
     # chroma gate on the steepest background strip (scan the top strip y<140px — above every
-    # candidate text position (place_text_block starts at 0.15H=162) and the card title is
+    # candidate text position (text_block's safe candidates start at 0.15H=162) and the card title is
     # gone by 2.0 s, so this region is content-free at ANY frame; 0.8.5 L0 moved word tweens
     # to their true t.start, so words are already visible in the lower region at 2.0 s)
     import numpy as np

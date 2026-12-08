@@ -155,21 +155,6 @@ def _block_y(lines, W, H, font_px, line_h, zones, bleed=False, measure=None):
     return None
 
 
-def place_text_block(lines, W, H, font_px, line_h, zones, bleed=False):
-    """Choose a y position for the text block that avoids the zone rects active now and stays
-    inside the safe area. Returns (x, y). Zones are [x,y,w,h] in frame coords."""
-    x, _block_w, block_h = _block_box(lines, W, font_px, line_h)
-    y = _block_y(lines, W, H, font_px, line_h, zones, bleed)
-    if y is not None:
-        return x, y
-    # fall back: above the first zone, never above the safe top (callers check _avoids_zones
-    # first and refuse a block that does not fit, so this is the last-resort position only)
-    sy = safe_rect(W, H)[1]
-    if zones:
-        return x, max(sy, zones[0]['rect'][1] - block_h - 10)
-    return x, max(sy, int(H * 0.55))
-
-
 def section_slug(name: str, taken: set) -> str:
     """NFKD-fold to ASCII, lowercase, [^a-z0-9]+ -> '-', trimmed; empty -> 'section';
     collisions get -2, -3. (Task 12)"""
