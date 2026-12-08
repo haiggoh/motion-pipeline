@@ -2,7 +2,7 @@
 # render_scene.sh — generic 10-bit render backend (Task 9): one config-driven backend for
 # every project. Renders the generated scene pages (src/scene_*.html) of a project+variant.
 #
-#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh]
+#   usage: tools/render_scene.sh --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--draft] [--dry-run] [--stage-only] [--fresh]
 #   --out DIR: custom render output directory (default <project>/renders/<variant>/)
 #   --suffix S: '' or _v<N> (validated ^(_v[0-9]+)?$), appended to master/preview/full/XML names
 #
@@ -11,6 +11,7 @@
 #   --mode test      short render of the first scene (background+sample text path == full path)
 #   --mode full      all scenes, one master per scene
 #   --frames S-E     limit frames (scene-local, 0-based; test mode default 0-59)
+#   --draft          capture with hyperframes --quality draft (quick previews; never for masters)
 #   --dry-run        print the plan, render nothing
 #   --stage-only     stage each scene's site dir (page, gsap, src/*.js, src/ai_graphics/), print 'site: DIR', render nothing
 #   --fresh          clear intermediates + render_info.json first (refuses while masters exist)
@@ -32,7 +33,7 @@ INTERMEDIATE="ffv1-bgr0"
 # helper scripts run under the caller's python (has numpy/PIL), not the system one
 PY="${MP_PYTHON:-python3}"
 
-PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; OUT=""; STAGE=0; SUFFIX=""
+PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; DRAFT=0; OUT=""; STAGE=0; SUFFIX=""
 while [ $# -gt 0 ]; do case "$1" in
   --project) PROJECT="${2:?}"; shift 2;; --project=*) PROJECT="${1#*=}"; shift;;
   --variant) VARIANT="${2:?}"; shift 2;; --variant=*) VARIANT="${1#*=}"; shift;;
@@ -41,13 +42,15 @@ while [ $# -gt 0 ]; do case "$1" in
   --out) OUT="${2:?}"; shift 2;; --out=*) OUT="${1#*=}"; shift;;
   --suffix) SUFFIX="${2-}"; if [ $# -ge 2 ]; then shift 2; else shift; fi;; --suffix=*) SUFFIX="${1#*=}"; shift;;
   --dry-run) DRY=1; shift;; --fresh) FRESH=1; shift;;
+  --draft) DRAFT=1; shift;;  # hyperframes --quality draft (--render-test --draft previews)
   --banded) BANDED=1; shift;;  # known-bad mode for the chroma gate's discriminant (tests only)
   --stage-only) STAGE=1; shift;;  # stage each scene's site dir, print 'site: DIR', render nothing
-  -h|--help) sed -n '2,24p' "$0"; exit 0;;
-  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--banded]  (unknown: $1)" >&2; exit 2;;
+  -h|--help) sed -n '2,25p' "$0"; exit 0;;
+  *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--draft] [--banded]  (unknown: $1)" >&2; exit 2;;
 esac; done
 [ -n "$PROJECT" ] && [ -n "$VARIANT" ] && [ -n "$MODE" ] || { echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--fresh]  (missing --project/--variant/--mode)" >&2; exit 2; }
 case "$MODE" in test|full) ;; *) echo "bad --mode $MODE (want test|full)" >&2; exit 2;; esac
+HF_QUALITY=high; [ "$DRAFT" = 1 ] && HF_QUALITY=draft
 re='^(_v[0-9]+)?$'; [[ "$SUFFIX" =~ $re ]] || { echo "bad --suffix '$SUFFIX' (want '' or _v<N>)" >&2; exit 2; }
 [ -f "$PROJECT/project.json" ] || { echo "no project.json in $PROJECT" >&2; exit 3; }
 [ -d "$PROJECT/src" ] || { echo "no src/ in $PROJECT — run the generator first (motion_pipeline generate)" >&2; exit 3; }
@@ -101,7 +104,7 @@ fi
 # newline-joined + line-wise read: project paths may contain SPACES (dogfood 2026-11-19,
 # a project name with spaces — word-splitting the space-joined output broke the cp)
 SCENES=()
-while IFS= read -r f; do SCENES+=("$f"); done < <("$PY" -c "import json; print('\n'.join('$PROJECT/src/' + s['file'] for s in json.load(open('$PROJECT/src/scenes.json'))))")
+while IFS= read -r f; do SCENES+=("$f"); done < <("$PY" -c 'import json,sys; print("\n".join(sys.argv[1] + "/src/" + s["file"] for s in json.load(open(sys.argv[1] + "/src/scenes.json"))))' "$PROJECT")
 [ ${#SCENES[@]} -gt 0 ] || { echo "no scenes in src/scenes.json" >&2; exit 3; }
 [ "$MODE" = test ] && SCENES=( "${SCENES[0]}" )
 [ -n "$FRAMES" ] || { [ "$MODE" = test ] && FRAMES="0-59" || FRAMES="all"; }
@@ -239,7 +242,7 @@ for scene in "${SCENES[@]}"; do
   [ $DRY = 1 ] || { rm -rf "$work"; mkdir -p "$work/frames"; }   # 0.8.4: dry-run touches nothing
   echo "[render_scene] $name mode=$MODE frames=$FRAMES"
   if [ $DRY = 1 ]; then
-    echo "  would: hyperframes render $scene --format png-sequence -> $work/frames -> FFV1 bgr0 $work/raw.mkv -> master $OUT/$name$SUFFIX.mov (yuv422p10le bt709)"
+    echo "  would: hyperframes render $scene --quality $HF_QUALITY --format png-sequence -> $work/frames -> FFV1 bgr0 $work/raw.mkv -> master $OUT/$name$SUFFIX.mov (yuv422p10le bt709)"
     continue
   fi
   [ $STAGE = 1 ] || "$PY" "$TOOLS/render_info.py" start --dir "$OUT" --rev "$VARIANT" --colour blue --parts "$name$SUFFIX" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" --content "$PROJECT" >/dev/null
@@ -282,7 +285,7 @@ for scene in "${SCENES[@]}"; do
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))
   # in the background so the frame count can be polled for the ETA; cancel signals the whole
   # process group (tui/jobs.py), so this child stops with the script
-  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" --quality high --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
+  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" --quality "$HF_QUALITY" --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
   hfpid=$!
   # 0.8.14: hyperframes writes the PNGs only at the END (a file count said 0/N for the whole
   # capture); read its own '@hf-progress {"code":"capture","done":N,...}' lines instead, and
@@ -310,7 +313,7 @@ for scene in "${SCENES[@]}"; do
     exit 5
   fi
   n=$(find "$work/frames" -name '*.png' | wc -l | tr -d ' ')
-  ffmpeg -v error -y -f image2 -framerate "$("$PY" -c "import json;print(json.load(open('$PROJECT/project.json'))['fps'])")" -start_number 1 -i "$work/frames/frame_%06d.png" -c:v ffv1 -level 3 -pix_fmt bgr0 -g 1 "$work/raw.mkv" || exit 1
+  ffmpeg -v error -y -f image2 -framerate "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" -start_number 1 -i "$work/frames/frame_%06d.png" -c:v ffv1 -level 3 -pix_fmt bgr0 -g 1 "$work/raw.mkv" || exit 1
   got=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$work/raw.mkv")
   [ "$got" = "$n" ] || { echo "$name: packed $got != $n pngs" >&2; exit 1; }
   rm -rf "$work/frames"
@@ -349,7 +352,7 @@ PY
   if [ "${MP_SKIP_CHROMA_GATE:-0}" = "1" ]; then
     echo "chroma gate skipped: MP_SKIP_CHROMA_GATE=1 (loud)"
   else
-    read -r W H < <("$PY" -c "import json;p=json.load(open('$PROJECT/project.json'));print(*p['resolution'])")
+    read -r W H < <("$PY" -c 'import json,sys;print(*json.load(open(sys.argv[1]))["resolution"])' "$PROJECT/project.json")
     strip="$(( W / 20 )),$(( W * 19 / 20 )),$(( H / 50 )),$(( H * 3 / 50 ))"  # 0.05W..0.95W x 0.02H..0.06H
     overlap=$("$PY" - "$PROJECT" "$W" "$H" <<'PY'
 import json, sys
