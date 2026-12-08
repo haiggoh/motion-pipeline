@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from motion_pipeline import render_cli
+from render_env import require_disk_or_skip
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GATE = os.path.join(ROOT, 'tools', 'check_frame.mjs')
@@ -143,12 +144,24 @@ def test_generated_lyrics_pass_the_real_frame_gate(tmp_path, style_name):
     """Delivery level: what generate PLANS must pass what the browser MEASURES (0.8.16: slide-up
     planned with the 0.52 estimate overflowed 5 of 7 real scenes, up to 230 px past the frame)."""
     chrome = _env_or_fail()
+    require_disk_or_skip()          # 0.9.6 Task 8: skip below the disk guard's need, never fail
     sites = _stage(tmp_path, style_name, LYRICS)
     assert sites
     for site in sites:
         r = subprocess.run(['node', GATE, '--site', str(site), '--width', '1920', '--height', '1080',
                             '--chrome', chrome, '--modules', MODULES], capture_output=True, text=True)
         assert r.returncode == 0, (site.parent.name, r.stdout[-1200:], r.stderr[-400:])
+
+
+def test_disk_guard_skips_below_15_gb(monkeypatch):
+    """0.9.6 Task 8: below the disk need the real-render tests SKIP with the printed reason
+    (visible under -rs) — the same contract as a missing toolchain, never a hard failure."""
+    import shutil
+    from render_env import require_disk_or_skip
+    monkeypatch.setattr(shutil, 'disk_usage', lambda _p: type('S', (), {'free': 1_000_000_000})())
+    with pytest.raises(pytest.skip.Exception) as ei:
+        require_disk_or_skip()
+    assert 'needs 15 GB free, have 1.0' in str(ei.value), str(ei.value)
 
 
 def test_word_inside_the_frame_but_in_the_margin_fails(tmp_path):

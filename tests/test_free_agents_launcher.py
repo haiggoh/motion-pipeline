@@ -214,6 +214,7 @@ def test_suite_never_reaches_the_hosts_free_agents():
     assert free_agents.detect() is None
 
 
+@pytest.mark.flaky   # 0.9.6 Task 8.2: argv.log line missing under load avg ~25 (2026-12-04 gate)
 def test_a_timed_out_ladder_query_is_not_retried_as_the_full_roster(tmp_path, monkeypatch):
     """0.8.15 timeout x 0.8.16 fallback: a stuck install must fail once, not wait a second
     INVENTORY_TIMEOUT_S on the full-roster retry."""

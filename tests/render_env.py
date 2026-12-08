@@ -34,3 +34,13 @@ def toolchain_present():
         return True
     except render_cli.Missing:
         return False
+
+
+def require_disk_or_skip(gb: float = 15.0):
+    """0.9.6 Task 8: real renders need ~15 GB of intermediates (render_scene.sh's disk guard);
+    below that, skip with the printed reason — the same contract as a missing toolchain, never
+    a hard disk-guard failure (2026-12-04 gate flake)."""
+    import shutil
+    have = shutil.disk_usage('/').free / 1e9
+    if have < gb:
+        pytest.skip(f'needs {gb:.0f} GB free, have {have:.1f}')

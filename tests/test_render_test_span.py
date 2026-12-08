@@ -9,7 +9,7 @@ import sys
 
 import pytest
 from projfix import ROOT, make_project
-from render_env import render_env_or_skip
+from render_env import render_env_or_skip, require_disk_or_skip
 
 pytestmark = [pytest.mark.slow, pytest.mark.real_render]
 
@@ -23,6 +23,7 @@ def _probe(path, stream):
 
 def test_render_test_renders_the_whole_span(tmp_path):
     env = render_env_or_skip()
+    require_disk_or_skip()
     pd = make_project(tmp_path / 'p')
     fps = json.load(open(os.path.join(pd, 'project.json')))['fps']
     S, E = 0.0, 2.0
@@ -53,6 +54,7 @@ def test_render_test_starts_at_from(tmp_path):
     """--from must move the picture: frame 0 of a 2.0-3.5 render is the scene at 2.0, not at 0
     (0.9.2 and earlier: byte-identical to t=0, mean diff 0.00)."""
     env = render_env_or_skip()
+    require_disk_or_skip()
     pd = make_project(tmp_path / 'p')
 
     def run(S, E):
