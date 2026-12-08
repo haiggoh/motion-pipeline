@@ -30,6 +30,7 @@
   now has a test of its own. Also: one load-sensitive launcher test runs in the serial shard,
   three methods no longer clash with Textual's own (`run_action`, `action_back`, `_on_leave`),
   and the unused `place_text_block` is gone.
+- The render toolchain moves to HyperFrames 0.10.23 (the newest; the release gate requires it).
 
 Thanks to **UltraBabo**, whose detailed report in #8 and fixes in #11 led to the first two items
 here and shaped 0.9.3's test-render fixes, and to **juliannaklug22**, whose #10 shaped 0.8.16's
