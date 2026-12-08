@@ -368,3 +368,54 @@ def test_render_test_span_script_runs_after_the_page_and_in_scene_time(tmp_path,
     own = html.find(f"window.__timelines['{sc['slug']}'] = tl")
     assert 0 < own < inj, 'the span script must run after the page registers its own timeline'
     assert html.rfind('</script>') < html.find('</body>') and inj > html.rfind('<script src=')
+
+
+def _render_test_cmd(tmp_path, monkeypatch, args, sfx=False):
+    """--render-test with render_scene.sh stubbed: (project, staged _proj, render_scene argv)."""
+    pd = make_project(tmp_path / 'p')
+    _add_ai(pd, with_sfx=sfx)
+    generate.generate(pd)
+    seen = {}
+
+    def fake_call(cmd, env=None):
+        seen['cmd'] = cmd
+        return 0
+    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
+    assert render_cli.main(['--render-test', pd, *args]) == 0
+    return pd, os.path.join(pd, 'scratch', 'ai-test', '_proj'), seen['cmd']
+
+
+def test_render_test_stages_the_sfx_manifest(tmp_path, monkeypatch):
+    """0.9.6 (issue #8 item 4, PR #11 by UltraBabo): the staged _proj had no ai_graphics/, so
+    render_scene.sh's audio mux (sfx_cues on the STAGED project) found no manifest and the test
+    render's SFX track was silent while render_info still said vo+sfx."""
+    _, tmp_proj, _ = _render_test_cmd(tmp_path, monkeypatch, [], sfx=True)
+    assert os.path.isfile(os.path.join(tmp_proj, 'ai_graphics', 'manifest.json'))
+    timing = json.load(open(os.path.join(tmp_proj, 'timing.json')))
+    model = json.load(open(os.path.join(tmp_proj, 'transcript_model.json')))
+    assert audio_mux.sfx_cues(tmp_proj, timing, model), 'no SFX cues in the staged project'
+
+
+def test_render_test_draft_is_not_banded(tmp_path, monkeypatch):
+    """0.9.6 (issue #8 item 5, PR #11): --draft passed --banded — the chroma gate's deliberately
+    broken known-bad mode — instead of a draft quality."""
+    _, _, cmd = _render_test_cmd(tmp_path, monkeypatch, ['--draft'])
+    assert '--banded' not in cmd and '--draft' in cmd, cmd
+
+
+def _render_scene_dry(pd, *extra):
+    return subprocess.run(['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'), '--project', pd,
+                           '--variant', 'default', '--mode', 'test', '--dry-run', *extra],
+                          capture_output=True, text=True)
+
+
+def test_render_scene_draft_captures_at_draft_quality(tmp_path):
+    """0.9.6 (PR #11): render_scene.sh --draft captures with hyperframes --quality draft; masters
+    (no --draft) stay at --quality high."""
+    pd = make_project(tmp_path / 'p')
+    generate.generate(pd)
+    r = _render_scene_dry(pd, '--draft')
+    assert r.returncode == 0 and '--quality draft' in r.stdout, r.stdout + r.stderr
+    r = _render_scene_dry(pd)
+    assert r.returncode == 0 and '--quality high' in r.stdout, r.stdout + r.stderr

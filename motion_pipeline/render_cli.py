@@ -514,7 +514,9 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         src = os.path.join(project_dir, f)
         if os.path.isfile(src):
             _sh.copy(src, os.path.join(tmp_proj, f))
-    for d in ('fonts', 'variants'):   # 0.9.2: the zone gate's font check reads fonts/ (like the bg test)
+    # 0.9.2: the zone gate's font check reads fonts/ (like the bg test); 0.9.6 (issue #8): the
+    # audio mux reads the SFX manifest from the STAGED project — without ai_graphics/ it was silent
+    for d in ('fonts', 'variants', 'ai_graphics'):
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
             _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
@@ -523,7 +525,7 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
            # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
            '--frames', 'all']
     if draft:
-        cmd.append('--banded')  # placeholder for draft quality; real draft flag handled by toolchain
+        cmd.append('--draft')  # NOT --banded: that is the chroma gate's known-bad mode (issue #8)
     # helper scripts need this interpreter's deps (numpy/PIL) — same MP_PYTHON contract as
     # render(); AND the toolchain PATH from preflight, or render_scene.sh exits 3 with
     # "hyperframes not on PATH" when run standalone via --render-test (dogfood 2026-11-21)
