@@ -135,8 +135,9 @@ async def test_same_weight_faces_stay_distinct(tmp_path, ttc_fonts):
 
 async def test_user_flow_by_keys_only(tmp_path, ttc_fonts):
     """M1 QC (R4): drive the shipped bindings — focus the dropdown, Enter, arrows, Enter, then the
-    '1' action digit (Save) — instead of calling screen methods. Proves the change event, the
-    label refresh and the save binding are wired, not just the methods behind them."""
+    action row via Enter (Save; submenus are unnumbered since 0.10.0) — instead of calling screen
+    methods. Proves the change event, the label refresh and the save binding are wired, not just
+    the methods behind them."""
     from textual.widgets import Select, Static
     pd = str(tmp_path / 'proj')
     p = project_mod.default_project('p')
@@ -167,8 +168,8 @@ async def test_user_flow_by_keys_only(tmp_path, ttc_fonts):
         await pilot.pause()
         label = str(scr.query_one('#role-headline-family', Static).render())
         assert label.endswith('· Bold (700)'), label
-        scr.query_one('#fonts').focus()                      # digits act when no text field has focus
-        await pilot.press('1')                               # 1) Save font config
+        scr.query_one('#actions').focus()                    # 0.10.0: submenus unnumbered — Enter, not a digit
+        await pilot.press('enter')                           # Save font config (highlighted row)
         await pilot.pause(0.3)
     roles = _saved_roles(pd)
     assert (roles['headline']['index'], roles['headline']['weight']) == (1, 700), roles['headline']

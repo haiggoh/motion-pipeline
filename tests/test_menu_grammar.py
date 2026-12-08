@@ -1,13 +1,19 @@
 """0.10.0 Task 1: submenus are unnumbered (no implied mandatory order), disabled rows render
 dim, and a row can be hidden until it is needed. Delivered, not declared: prompts are read off
 the mounted menus and dimness off the exported SVG screenshot."""
+import os
 import re
 
 import pytest
-from textual.widgets import Input
+from projfix import make_project
+from ttc_fixture import BOLD, REGULAR, build_ttc
+from textual.widgets import Input, ListView
 
+from motion_pipeline import font_index
 from motion_pipeline.tui.app import STEPS, MenuApp, MenuScreen
 from motion_pipeline.tui.base import ActionMenu
+from motion_pipeline.tui.fonts_screen import FontsScreen
+from motion_pipeline.tui.graphics_screen import GraphicsScreen
 
 NUMBERED = re.compile(r'^\d+\) ')
 
@@ -98,3 +104,77 @@ async def test_set_hidden_removes_and_restores_row(tmp_path):
         menu.set_hidden('fix', False); await pilot.pause()
         assert _ids(menu) == before                  # same place, not appended
         assert menu.get_option('fix').disabled       # its disabled state survived the round trip
+
+
+@pytest.fixture
+def ttc_fonts(tmp_path, monkeypatch):
+    """Tiny font dir (same pattern as test_weight_persistence) so the fonts screen scan is fast."""
+    d = tmp_path / 'fontdir'
+    build_ttc(str(d / 'Duo.ttc'), [REGULAR, BOLD], weights=[400, 700], styles=['Regular', 'Bold'])
+    monkeypatch.setattr(font_index, 'default_dirs', lambda: [str(d)])
+    monkeypatch.setenv('MP_FONT_CACHE', str(tmp_path / 'font-index.json'))
+    return d
+
+
+@pytest.mark.asyncio
+async def test_sharp_row_gated_until_a_family_is_picked(tmp_path, ttc_fonts):
+    """0.10.0 Task 1.3: 'Sharp preview' errors without a picked family -> the row starts dim."""
+    pd = make_project(tmp_path / 'p')
+    app = MenuApp()
+    app.project_dir = str(pd)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        scr = FontsScreen()
+        app.push_screen(scr)
+        for _ in range(100):
+            await pilot.pause(0.05)
+            if scr._all:
+                break
+        assert scr._all, 'font scan never finished'
+        await pilot.pause(0.3)
+        menu = scr.query_one('#actions', ActionMenu)
+        assert menu.get_option('sharp').disabled            # condition unmet -> disabled
+        scr.query_one('#fonts', ListView).focus()
+        await pilot.press('enter')                          # pick the highlighted family
+        await pilot.pause(0.3)
+        assert scr._selected, 'Enter on the font list picked nothing'
+        assert not menu.get_option('sharp').disabled        # condition met -> enabled
+
+
+@pytest.mark.asyncio
+async def test_check_row_gated_until_ai_graphics_exists(tmp_path):
+    """0.10.0 Task 1.3: 'Check AI graphics' without ai_graphics/ only reports nothing -> dim."""
+    pd = make_project(tmp_path / 'p')
+    app = MenuApp()
+    app.project_dir = str(pd)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.push_screen(GraphicsScreen()); await pilot.pause()
+        menu = app.screen.query_one('#actions', ActionMenu)
+        assert menu.get_option('check').disabled            # no ai_graphics/ yet
+        (pd / 'ai_graphics').mkdir()
+        app.pop_screen(); await pilot.pause()
+        app.push_screen(GraphicsScreen()); await pilot.pause()   # re-mount re-evaluates
+        menu = app.screen.query_one('#actions', ActionMenu)
+        assert not menu.get_option('check').disabled
+
+
+@pytest.mark.asyncio
+async def test_remux_row_gated_until_masters_exist(tmp_path):
+    """0.10.0 Task 1.3: 'Re-mux audio' without masters would fail -> dim until scene masters exist."""
+    pd = make_project(tmp_path / 'p')
+    out = tmp_path / 'out'
+    app = MenuApp()
+    app.project_dir = str(pd)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        app.push_screen(app.SCREENS['render']()); await pilot.pause()
+        scr = app.screen
+        scr.query_one('#outdir', Input).value = str(out)
+        menu = scr.query_one('#actions', ActionMenu)
+        assert menu.get_option('remux').disabled            # no masters yet
+        out.mkdir()
+        (out / 'scene_1.mov').write_bytes(b'')
+        app.push_screen(MenuScreen()); await pilot.pause()
+        app.pop_screen(); await pilot.pause()               # resume re-checks the output dir
+        assert not menu.get_option('remux').disabled

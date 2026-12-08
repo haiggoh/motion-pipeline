@@ -83,7 +83,8 @@ async def test_main_menu_is_csl_style_quit_last_no_back():
 
 
 @pytest.mark.asyncio
-async def test_digit_runs_submenu_action_but_types_into_a_focused_field(tmp_path):
+async def test_digit_types_into_a_focused_field_and_is_not_an_action_key_in_submenus(tmp_path):
+    """0.10.0: submenu rows are unnumbered, so a digit never runs an action there — Enter/click does."""
     app = MenuApp()
     app.project_dir = str(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
@@ -95,7 +96,9 @@ async def test_digit_runs_submenu_action_but_types_into_a_focused_field(tmp_path
         name.focus(); await pilot.press('1'); await pilot.pause()
         assert name.value == '1' and isinstance(app.screen, type(scr))   # typed, not an action
         scr.query_one('#actions').focus(); await pilot.pause()
-        await pilot.press('1'); await pilot.pause()                       # 1) Create new project
+        await pilot.press('1'); await pilot.pause()
+        assert app.screen is scr and not (tmp_path / 'p1').exists()      # digit did nothing (0.10.0)
+        await pilot.press('enter'); await pilot.pause()                   # Enter runs the highlighted row
         assert 'created' in str(scr.query_one('#status').render())
         assert (tmp_path / 'p1' / 'project.json').is_file()
 
