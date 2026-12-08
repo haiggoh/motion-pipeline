@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.9.6] — 2026-12-08 — test renders keep their sound effects, the font list fills while it scans
+
+- **AI-graphics test renders play their sound effects.** `--render-test` builds a temporary copy
+  of the project but left out `ai_graphics/`, where the sound-effect list lives, so the test
+  render's SFX track was silent while `render_info.json` still said `vo+sfx`. The copy now
+  includes it.
+- **`--render-test --draft` is a real draft.** It passed `--banded`, the colour-banding check's
+  deliberately broken test mode, so a draft test render checked a sabotaged page. `--draft` now
+  captures at HyperFrames' draft quality; masters stay at high quality.
+- **Project folders with an apostrophe in the name render.** The render script pasted the
+  project path into Python source in four places, so a folder like `Tom's video` stopped every
+  render with a SyntaxError. The path is now passed as an argument.
+- **The font list fills in while it scans.** On a first launch, or after adding fonts, a scan of
+  ~1,500 files showed "scanning fonts… 154/1519" over an empty list until it finished. Faces now
+  appear as they are found, the bundled ones first, and the final order is unchanged.
+- **Opening a second old project while one is upgrading is refused, not raced.** Two quick opens
+  could run two upgrades on the same folder, or let a late upgrade take over the project you had
+  just opened. A second open now says "another project is being upgraded right now — try again
+  in a moment", and a cancelled upgrade no longer opens its project.
+- **A text-layout problem in any scene stops the render before anything is captured.** The frame
+  check ran scene by scene between captures, so a problem in scene 8 surfaced only after seven
+  scenes had rendered. Every scene is now checked first, and the keep-out-zone message names the
+  real cause ("text cannot be placed clear of the active keep-out zones") instead of always
+  saying the text overlaps a zone.
+- Tests: on a disk with less than 15 GB free, the real-render tests skip with that reason
+  instead of failing the disk guard, and the gate still fails while the render toolchain is
+  installed, so a release can never pass with no real render run. The 0.8.18 guard behind that
+  now has a test of its own. Also: one load-sensitive launcher test runs in the serial shard,
+  three methods no longer clash with Textual's own (`run_action`, `action_back`, `_on_leave`),
+  and the unused `place_text_block` is gone.
+
+Thanks to **UltraBabo**, whose detailed report in #8 and fixes in #11 led to the first two items
+here and shaped 0.9.3's test-render fixes, and to **juliannaklug22**, whose #10 shaped 0.8.16's
+safe-area layout.
+
 ## [0.9.5] — 2026-12-07 — typewriter keeps the spaces between words
 
 - **Typewriter text no longer runs words together.** The letter-by-letter style joined every
