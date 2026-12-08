@@ -135,6 +135,7 @@ async def test_sharp_row_gated_until_a_family_is_picked(tmp_path, ttc_fonts):
         menu = scr.query_one('#actions', ActionMenu)
         assert menu.get_option('sharp').disabled            # condition unmet -> disabled
         scr.query_one('#fonts', ListView).focus()
+        await pilot.press('down')                           # the streamed list starts unhighlighted
         await pilot.press('enter')                          # pick the highlighted family
         await pilot.pause(0.3)
         assert scr._selected, 'Enter on the font list picked nothing'
@@ -152,7 +153,7 @@ async def test_check_row_gated_until_ai_graphics_exists(tmp_path):
         app.push_screen(GraphicsScreen()); await pilot.pause()
         menu = app.screen.query_one('#actions', ActionMenu)
         assert menu.get_option('check').disabled            # no ai_graphics/ yet
-        (pd / 'ai_graphics').mkdir()
+        os.mkdir(os.path.join(pd, 'ai_graphics'))           # make_project returns a str path
         app.pop_screen(); await pilot.pause()
         app.push_screen(GraphicsScreen()); await pilot.pause()   # re-mount re-evaluates
         menu = app.screen.query_one('#actions', ActionMenu)
@@ -161,19 +162,27 @@ async def test_check_row_gated_until_ai_graphics_exists(tmp_path):
 
 @pytest.mark.asyncio
 async def test_remux_row_gated_until_masters_exist(tmp_path):
-    """0.10.0 Task 1.3: 'Re-mux audio' without masters would fail -> dim until scene masters exist."""
+    """0.10.0 Task 1.3: 'Re-mux audio' without masters would fail -> dim until scene masters exist
+    WHERE REMUX READS THEM: render_cli --mode remux gets no --out, so it reads the latest default
+    export (renders/default), never the output-directory field."""
     pd = make_project(tmp_path / 'p')
-    out = tmp_path / 'out'
+    out = tmp_path / 'p' / 'renders' / 'default'
+    field = tmp_path / 'elsewhere'
     app = MenuApp()
     app.project_dir = str(pd)
     async with app.run_test(size=(100, 30)) as pilot:
         await pilot.pause()
         app.push_screen(app.SCREENS['render']()); await pilot.pause()
         scr = app.screen
-        scr.query_one('#outdir', Input).value = str(out)
         menu = scr.query_one('#actions', ActionMenu)
         assert menu.get_option('remux').disabled            # no masters yet
-        out.mkdir()
+        field.mkdir()
+        (field / 'scene_1.mov').write_bytes(b'')           # masters in the FIELD's dir don't count
+        scr.query_one('#outdir', Input).value = str(field)
+        app.push_screen(MenuScreen()); await pilot.pause()
+        app.pop_screen(); await pilot.pause()
+        assert menu.get_option('remux').disabled
+        out.mkdir(parents=True)
         (out / 'scene_1.mov').write_bytes(b'')
         app.push_screen(MenuScreen()); await pilot.pause()
         app.pop_screen(); await pilot.pause()               # resume re-checks the output dir

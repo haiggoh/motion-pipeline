@@ -63,6 +63,10 @@ OptionList:focus { background: ansi_default; color: ansi_default; border: none; 
 OptionList > .option-list--option-highlighted { background: ansi_default; color: ansi_bright_blue; text-style: none; }
 OptionList:focus > .option-list--option-highlighted { background: ansi_default; color: ansi_bright_blue; text-style: bold; }
 OptionList > .option-list--option-hover { background: ansi_default; color: ansi_bright_blue; }
+/* 0.10.0 (user): anything not clickable yet is visibly dim — a disabled row/button/field read
+   exactly like an enabled one (same fill in the screenshot). Kept AFTER the highlight/hover rules. */
+OptionList > .option-list--option-disabled { background: ansi_default; color: ansi_bright_black; text-style: dim; }
+Button:disabled, Select:disabled > SelectCurrent, Input:disabled, RadioButton:disabled, Checkbox:disabled { color: ansi_bright_black; text-style: dim; }
 /* home menu: one empty line between all items */
 #menu-list > ListItem { margin: 0 0 1 0; }
 /* rounded frames surround the TEXT FIELDS only (inputs + dropdowns), not the window */

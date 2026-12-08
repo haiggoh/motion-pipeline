@@ -11,7 +11,7 @@ from textual.widgets import RichLog, Select, Static
 
 from .. import claude_session, free_agents, playbook
 from ..util import load_json
-from .base import SubmenuScreen, show_path
+from .base import ActionMenu, SubmenuScreen, show_path
 from .jobs import run_command
 
 
@@ -158,6 +158,8 @@ class GraphicsScreen(SubmenuScreen):
                 playbook.write_playbook(pd)  # menu-owned: regenerated on every visit to the step
             except Exception:  # noqa: S110 — deliberate: playbook regeneration failure is non-fatal here
                 pass
+        has_graphics = bool(pd) and os.path.isdir(os.path.join(pd, 'ai_graphics'))
+        self.query_one('#actions', ActionMenu).set_enabled('check', has_graphics)  # 0.10.0: dim without ai_graphics/
         self.refresh_status()
         if self._fa_loaded:   # shown from the last run; refresh for a key added since (swap only if changed)
             self.run_worker(self._await_fa(free_agents.load_async(refresh=True), only_if_changed=True),

@@ -214,6 +214,7 @@ class _RenderScreenBase(SubmenuScreen):
                     self.query_one('#master-quality', Select).value = q
             except Exception:  # noqa: S110 — deliberate: an unreadable project.json falls back to defaults here
                 pass
+        self._update_remux_row()   # 0.10.0: dim until masters exist where remux reads them
 
     def outdir(self):
         from textual.widgets import Input
@@ -232,6 +233,18 @@ class _RenderScreenBase(SubmenuScreen):
 
     def on_screen_resume(self):
         self.set_class(False, 'dimmed')
+        self._update_remux_row()   # 0.10.0: masters may have appeared while another screen was up
+
+    def _update_remux_row(self):
+        """0.10.0 Task 1.3: 'Re-mux audio' reads the masters of the LATEST default export
+        (render_cli --mode remux gets no --out), so it is dim until scene masters exist there."""
+        import glob
+        menus = self.query('#actions')
+        if not menus or not any(o.id == 'remux' for o in menus.first().options):
+            return
+        out = self.app.default_out() if getattr(self.app, 'project_dir', None) else None
+        has = bool(out) and bool(glob.glob(os.path.join(out, 'scene_*.mov')))
+        menus.first().set_enabled('remux', has)
 
     def _check_export_choice(self, cmd) -> bool:
         """Hook: return False when a modal was pushed and will start the job on dismiss."""
@@ -392,6 +405,7 @@ class _RenderScreenBase(SubmenuScreen):
         menu.set_enabled('open', True)
         if any(o.id == 'xml' for o in menu.options):
             menu.set_enabled('xml', True)
+        self._update_remux_row()
         from rich.text import Text
         self.link_url = f'file://{out}'
         self.query_one('#link', Static).update(Text(f'output: {out}', style=f'link {self.link_url}'))

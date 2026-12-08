@@ -3,7 +3,8 @@
 Style copied from csl (free-agents session_picker.py, 2026-11-09): every surface uses
 `ansi_default` so the terminal's own background/theme shows through (no painted grey),
 inputs get a symmetric `round ansi_bright_black` frame, highlights are text-colour only.
-Menu grammar: numbers = actions, `b` = Back to main menu WITHOUT saving, `q` = Quit.
+Menu grammar: the main menu numbers its steps; submenu rows are unnumbered (0.10.0), `b` = Back
+to main menu WITHOUT saving, `q` = Quit.
 """
 import os
 from typing import ClassVar
@@ -137,8 +138,9 @@ class MenuAppBase(LoadingMixin, App):
 
 
 class ActionMenu(OptionList):
-    """csl-style action rows: `N) label` for numbered actions, bare `Back` / `Quit` last.
-    spaced=True puts a blank (disabled, unselectable) row between items (home menu)."""
+    """csl-style action rows, bare `Back` / `Quit` last. numbered=True (the main menu only)
+    prefixes `N) ` and maps digit keys; submenus are unnumbered (0.10.0: numbers implied a
+    mandatory order). spaced=True puts a blank (disabled, unselectable) row between items."""
 
     class Chosen(Message):
         def __init__(self, action_id: str):
@@ -147,28 +149,61 @@ class ActionMenu(OptionList):
 
     BARE = ('back', 'quit', 'home')  # 'home' = the launch screen's way to the main menu
 
-    def __init__(self, actions, spaced=False, first_number=1, nav_gap=1, **kwargs):
+    def __init__(self, actions, spaced=False, first_number=1, nav_gap=1, numbered=True, **kwargs):
         # nav_gap=1 (D8 allows 1-2): 2 blank rows push the action rows off-screen at 80x24
         # on the inputs/project screens (ledgered ruling, plan Task 4)
         self.actions = list(actions)
+        self._layout = (spaced, first_number, nav_gap, numbered)
+        self._hidden = set()
+        self._kept = {}   # id -> (disabled, prompt), carried across set_hidden() rebuilds
+        super().__init__(*self._build_options(), **kwargs)
+
+    def _build_options(self):
+        spaced, first_number, nav_gap, numbered = self._layout
         self.numbers = {}
         opts = []
         n = first_number
         gap_done = False
-        for i, (aid, label) in enumerate(self.actions):
+        shown = [(aid, label) for aid, label in self.actions if aid not in self._hidden]
+        for i, (aid, label) in enumerate(shown):
             if spaced and i:
                 opts.append(Option(' ', disabled=True, id=f'_gap{i}'))
             if not gap_done and aid in self.BARE and nav_gap:
                 for g in range(nav_gap):  # blank rows above the nav row (D8)
                     opts.append(Option(' ', disabled=True, id=f'_navgap{g}'))
                 gap_done = True
-            if aid in self.BARE:
+            if aid in self.BARE or not numbered:
                 opts.append(Option(label, id=aid))
             else:
                 self.numbers[str(n)] = aid
                 opts.append(Option(f'{n}) {label}', id=aid))
                 n += 1
-        super().__init__(*opts, **kwargs)
+        return opts
+
+    def set_hidden(self, action_id: str, hidden: bool) -> None:
+        """Hide a row until it is needed (0.10.0: e.g. 'Retry speech model download' only after
+        a failure). Rebuilds the rows in their declared order, keeping each row's disabled state,
+        any replaced prompt and the highlighted row."""
+        if (action_id in self._hidden) == hidden:
+            return
+        # a hidden row is not in self.options, so its state must outlive the call
+        self._kept.update({o.id: (o.disabled, o.prompt) for o in self.options if o.id})
+        keep = self._kept
+        current = self.highlighted_option.id if self.highlighted_option is not None else None
+        (self._hidden.add if hidden else self._hidden.discard)(action_id)
+        opts = self._build_options()
+        for o in opts:
+            if o.id in keep and not o.id.startswith('_'):
+                o.disabled = keep[o.id][0]
+        self.clear_options()
+        self.add_options(opts)
+        for o in opts:
+            if o.id in keep and not o.id.startswith('_'):
+                self.replace_option_prompt(o.id, keep[o.id][1])
+        ids = [o.id for o in opts]
+        if current in ids:
+            self.highlighted = ids.index(current)
+        self._sync_pointer()
 
     def on_option_list_option_selected(self, event):
         event.stop()
@@ -223,14 +258,14 @@ def route_drop(screen, text: str):
 
 class SubmenuScreen(LoadingMixin, Screen):
     """Every submenu: bold title, body, then the action rows with `Back` (no save) LAST.
-    Menu grammar: digits = actions (when no text field has focus), b/esc = back, q = quit.
+    Menu grammar: unnumbered rows (0.10.0: no implied order), b/esc = back, q = quit.
     Back never saves — the user may not have all inputs yet and wants to check the other
     menu options first. Subclasses set TITLE + ACTIONS and implement on_action()."""
 
     TITLE = ''
     ACTIONS: ClassVar[list] = []
     BODY_FILL = False
-    HINT = '↑↓ move · Enter/click select · 1-9 action · b/esc back (no save) · q quit'
+    HINT = '↑↓ move · Enter/click select · b/esc back (no save) · q quit'
     BINDINGS: ClassVar[list] = [Binding('escape', 'back', 'Back (no save)', show=False)]
 
     def compose(self):
@@ -242,7 +277,7 @@ class SubmenuScreen(LoadingMixin, Screen):
                 yield Label('loading…', classes='op-loader-label muted')
             with Vertical(id='body', classes='body-fill' if self.BODY_FILL else ''):
                 yield from self.compose_body()
-            yield ActionMenu(self.ACTIONS + [self.trailing_action()], id='actions')
+            yield ActionMenu(self.ACTIONS + [self.trailing_action()], numbered=False, id='actions')
             yield from self.compose_after_actions()
             yield Static(self.hint_text(), classes='hint')
         yield Static('', id='render-pin', classes='render-pin')
@@ -250,7 +285,7 @@ class SubmenuScreen(LoadingMixin, Screen):
     def hint_text(self):
         """The key hint: a root-entry (launch) screen has nothing to go Back to."""
         if getattr(self, 'root_entry', False):
-            return '↑↓ move · Enter/click select · 1-9 action · q quit'
+            return '↑↓ move · Enter/click select · q quit'
         return self.HINT
 
     def trailing_action(self) -> tuple:
@@ -298,14 +333,6 @@ class SubmenuScreen(LoadingMixin, Screen):
         event.stop()
         target.focus()
         target.post_message(type(event)(event.text))
-
-    def on_key(self, event):
-        menu = self.query_one('#actions', ActionMenu)
-        if event.key in menu.numbers and not isinstance(self.focused, Input):
-            aid = menu.numbers[event.key]
-            if not menu.get_option(aid).disabled:
-                self.run_menu_action(aid)
-            event.stop()
 
     def action_back(self):
         if self.app.screen is self and not getattr(self, 'root_entry', False):

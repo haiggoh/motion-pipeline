@@ -145,6 +145,7 @@ async def test_free_agents_row_and_selects_only_when_detected(tmp_path, monkeypa
 @pytest.mark.asyncio
 async def test_check_action_runs_real_check_graphics_job(tmp_path, monkeypatch):
     pd = make_project(tmp_path / 'p')
+    os.mkdir(os.path.join(pd, 'ai_graphics'))   # 0.10.0: 'check' is dim until ai_graphics/ exists
     monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
     # the job runs `python -P -m motion_pipeline.render_cli` (production: brew-installed); in the
     # dev venv the package is not installed, so give the subprocess the repo root via PYTHONPATH

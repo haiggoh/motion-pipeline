@@ -29,7 +29,7 @@ from .. import font_index, font_preview
 from .. import fonts as fonts_mod
 from .. import project as project_mod
 from ..util import load_json
-from .base import SubmenuScreen
+from .base import ActionMenu, SubmenuScreen
 
 
 class CheckRow(Button):
@@ -148,6 +148,7 @@ class FontsScreen(SubmenuScreen):
         fl.mount(self._scan_status)
         fl.mount(self._scan_loader)
         self._scan_worker = self.run_worker(self._scan, thread=True, exclusive=True, name='font-scan')
+        self._update_sharp_row()   # 0.10.0: 'Sharp preview' dim until a family is picked
 
     def _scan(self):
         import time
@@ -308,10 +309,16 @@ class FontsScreen(SubmenuScreen):
         for row in self.query(RoleRow):
             row.set_class(not all_on and row.role == self._edit_role, '-editing')
 
+    def _update_sharp_row(self):
+        """0.10.0 Task 1.3: 'Sharp preview' errors without a picked family — dim until one is."""
+        if self.query('#actions'):
+            self.query_one('#actions', ActionMenu).set_enabled('sharp', self._selected is not None)
+
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         seq = int(event.item.id.removeprefix('font-'))
         fam = next(s[0] for s in self._shown if s[1] == seq)
         self._selected = fam
+        self._update_sharp_row()
         self.query_one('#family', Static).update(f'Family: {fam}')
         if self.query_one('#all-roles', CheckRow).value:
             targets = fonts_mod.ROLES
