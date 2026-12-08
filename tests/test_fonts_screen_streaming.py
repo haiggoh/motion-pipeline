@@ -18,19 +18,19 @@ def test_scan_reports_faces_as_it_goes(tmp_path):
     """Real scan: on_faces receives each file's faces in scan order, bundled first even when
     a client dir is listed first; the stream equals the return value face for face."""
     batches = []
+    import glob
+    import shutil
     client = tmp_path / 'client'
     client.mkdir()
-    have_client = os.path.exists(HELV)
-    if have_client:
-        os.symlink(HELV, client / 'ClientX.ttc')
-    dirs = [str(client), BUNDLED_DIR] if have_client else [BUNDLED_DIR]
-    ret = _REAL_SCAN(dirs=dirs, cache_path=str(tmp_path / 'c.json'), on_faces=batches.append)
+    bundled_ttf = glob.glob(os.path.join(BUNDLED_DIR, '**', '*.tt*'), recursive=True)[0]
+    shutil.copy(bundled_ttf, client / 'ClientX.ttf')   # a client font on EVERY OS (no /System symlink)
+    ret = _REAL_SCAN(dirs=[str(client), BUNDLED_DIR], cache_path=str(tmp_path / 'c.json'),
+                     on_faces=batches.append)
     assert ret, 'positive control: the scan must find faces'
     assert batches, 'on_faces must be called at least once'
     flat = [f for b in batches for f in b]
     assert flat == ret, 'the on_faces stream must equal the return value, in order'
-    if have_client:
-        assert all(f['bundled'] for f in batches[0]), 'bundled faces must stream first'
+    assert all(f['bundled'] for f in batches[0]), 'bundled faces must stream first'
 
 
 def _app(tmp_path):
@@ -87,6 +87,10 @@ async def test_fonts_list_has_rows_while_scanning(tmp_path, monkeypatch):
         want = len({f['family'] for f in full if not f['family'].startswith('.')})
         got = len(scr.query('#fonts ListItem'))
         assert got == want, (got, want)
+        # the final list equals the non-streamed list: same families, same (bundled-first) order
+        fams = sorted({f['family'] for f in full if not f['family'].startswith('.')},
+                      key=lambda fam: (not any(f['bundled'] for f in full if f['family'] == fam), fam))
+        assert [f for f, _ in scr._shown] == fams, (scr._shown, fams)
 
 
 @pytest.mark.asyncio

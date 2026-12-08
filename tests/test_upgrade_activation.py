@@ -262,6 +262,8 @@ async def test_second_open_while_upgrading_is_refused(_isolated_config, tmp_path
         gate.wait(15)
         return real_run(pd)
 
+    assert issubclass(ActivationBusy, ValueError), \
+        'step 0 shows load errors via except (ValueError, ...): ActivationBusy must stay one'
     monkeypatch.setattr(upgrades, 'run', slow_run)
     app = MenuApp()
     async with app.run_test(size=(100, 30)) as pilot:
@@ -343,6 +345,8 @@ async def test_worker_run_exception_shows_failed_notice(_isolated_config, tmp_pa
         assert app.project_dir is None
 
 
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0,
+                    reason='root ignores the 0500 dir mode — the backup would succeed')
 def test_cli_prints_upgrade_failure_line(tmp_path):
     """4.5 #5b CLI half: a failed upgrade prints the 'upgrade: … failed and was undone' line.
     The backup cannot be written into a read-only project dir -> run() reports the error."""

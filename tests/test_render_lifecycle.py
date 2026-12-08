@@ -213,6 +213,27 @@ async def test_b_key_on_a_submenu_pops_to_the_previous_screen(tmp_path, monkeypa
         assert app.screen is not below
         app.set_focus(None)      # the output-dir Input would swallow 'b' as text
         await pilot.pause()
+        import inspect
+        assert inspect.iscoroutinefunction(type(app).action_back), \
+            'App.action_back must stay async like Textual\'s own'
         await pilot.press('b')
         await pilot.pause()
         assert app.screen is below, type(app.screen).__name__
+
+
+def test_no_run_action_references_remain():
+    """0.9.6 Task 6 pin: no code, BINDINGS string or markup still names the old method
+    (the renamed run_menu_action is the only allowed form)."""
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    hits = []
+    for base in ('motion_pipeline', 'tests'):
+        for r, _d, files in os.walk(os.path.join(root, base)):
+            for f in files:
+                if not f.endswith(('.py', '.tcss', '.md')):
+                    continue
+                p = os.path.join(r, f)
+                for i, ln in enumerate(open(p).read().splitlines(), 1):
+                    if re.search(r'\brun_action\b', ln):   # \b does not match inside run_menu_action
+                        hits.append(f'{p}:{i}: {ln.strip()}')
+    assert not hits, hits

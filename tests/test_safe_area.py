@@ -31,6 +31,12 @@ def test_safe_rect_is_five_percent_on_each_edge():
     assert generate.safe_rect(W, H) == (SX, SY, SW, SH)
 
 
+def test_place_text_block_is_gone():
+    """0.9.6 Task 5.1 pin: the dead legacy placer must stay deleted (re-adding it is green
+    otherwise — nothing references the name)."""
+    assert not hasattr(generate, 'place_text_block')
+
+
 def test_tall_block_is_placed_inside_the_safe_area_not_at_mid_height():
     """11 lines x 75 px = 825 px: the old code accepted it (<= 0.9H) and put it at y=594,
     bottom 1419 px — far below the 1080 px frame."""

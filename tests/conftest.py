@@ -98,6 +98,8 @@ _REAL_RENDER_SKIPS = []
 
 def pytest_runtest_logreport(report):
     if report.skipped and 'real_render' in report.keywords:
+        if 'GB free' in str(report.longrepr):   # 0.9.6 Task 8: the disk guard skips on purpose
+            return                              # on low-disk machines; not a hidden toolchain skip
         _REAL_RENDER_SKIPS.append(report.nodeid)
 
 
