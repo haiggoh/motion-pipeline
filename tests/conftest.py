@@ -98,9 +98,10 @@ _REAL_RENDER_SKIPS = []
 
 def pytest_runtest_logreport(report):
     if report.skipped and 'real_render' in report.keywords:
-        if 'GB free' in str(report.longrepr):   # 0.9.6 Task 8: the disk guard skips on purpose
-            return                              # on low-disk machines; not a hidden toolchain skip
-        _REAL_RENDER_SKIPS.append(report.nodeid)
+        # no exemptions, not even the low-disk skip: a gate that ran zero real renders is not
+        # green (0.9.6). The reason is kept so the failure says what to fix (e.g. free disk).
+        lr = report.longrepr
+        _REAL_RENDER_SKIPS.append((report.nodeid, lr[2] if isinstance(lr, tuple) else str(lr)))
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -110,8 +111,8 @@ def pytest_sessionfinish(session, exitstatus):
     if toolchain_present():
         print(f'\nreal_render guard: {len(_REAL_RENDER_SKIPS)} real-render test(s) SKIPPED although '
               'render_cli.preflight() finds the toolchain — a skip must not hide them:')
-        for n in _REAL_RENDER_SKIPS:
-            print(f'  {n}')
+        for n, why in _REAL_RENDER_SKIPS:
+            print(f'  {n} — {why}')
         session.exitstatus = 1
 
 
