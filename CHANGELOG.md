@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.7] — 2026-12-08 — project folders with an apostrophe render all the way to the preview
+
+- **Project folders with an apostrophe in the name now render all the way through.** 0.9.6 said
+  they render, but that was only half true: every scene rendered and passed its checks, then the
+  preview failed (and the optional full-length joined master with it), because the list of scene
+  files handed to ffmpeg did not escape the apostrophe in a folder like `Tom's video`. Both now
+  escape it, and a test runs the real ffmpeg on such a folder. Found by trying the installed
+  0.9.6 on exactly that folder.
+
 ## [0.9.6] — 2026-12-08 — test renders keep their sound effects, the font list fills while it scans
 
 - **AI-graphics test renders play their sound effects.** `--render-test` builds a temporary copy
