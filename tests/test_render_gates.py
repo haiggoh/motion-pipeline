@@ -351,6 +351,17 @@ def test_dry_run_writes_nothing(tmp_path):
     assert not out.exists(), 'dry-run created the output dir/work dirs'
 
 
+def test_render_scene_accepts_a_quote_in_the_project_path(tmp_path):
+    """0.9.6 Task 7: a project path with a single quote renders (dry-run plan) without a shell
+    SyntaxError — every $PROJECT expansion stays quoted, argv or heredoc based (the renderer must
+    accept any path the user picked, waypoint motion-pipeline-tools-render)."""
+    p = make_project(tmp_path / "it's here")
+    r = _run(p, ['--dry-run'])
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    assert 'SyntaxError' not in r.stderr, r.stderr[-400:]
+    assert 'would:' in r.stdout, r.stdout[:300]
+
+
 def test_fresh_refuses_when_mov_masters_exist(tmp_path):
     """Masters are .mov since Task 15 — --fresh must guard on *.mov, never delete them."""
     p = make_project(tmp_path / 'fr')

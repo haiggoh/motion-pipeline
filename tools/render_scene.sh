@@ -101,7 +101,14 @@ fi
 # newline-joined + line-wise read: project paths may contain SPACES (dogfood 2026-11-19,
 # a project name with spaces — word-splitting the space-joined output broke the cp)
 SCENES=()
-while IFS= read -r f; do SCENES+=("$f"); done < <("$PY" -c "import json; print('\n'.join('$PROJECT/src/' + s['file'] for s in json.load(open('$PROJECT/src/scenes.json'))))")
+# 0.9.6: argv/heredoc form like the SCENE_FRAMES read below — a $PROJECT spliced into a
+# double-quoted python -c breaks on a quote in the path (SyntaxError, exit 3)
+while IFS= read -r f; do SCENES+=("$f"); done < <("$PY" - "$PROJECT" <<'PY'
+import json, sys
+for s in json.load(open(sys.argv[1] + '/src/scenes.json')):
+    print(sys.argv[1] + '/src/' + s['file'])
+PY
+)
 [ ${#SCENES[@]} -gt 0 ] || { echo "no scenes in src/scenes.json" >&2; exit 3; }
 [ "$MODE" = test ] && SCENES=( "${SCENES[0]}" )
 [ -n "$FRAMES" ] || { [ "$MODE" = test ] && FRAMES="0-59" || FRAMES="all"; }
