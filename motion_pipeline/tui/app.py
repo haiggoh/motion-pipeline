@@ -1077,6 +1077,18 @@ class MenuApp(MenuAppBase):
         except Exception:
             return False
 
+    def goto_step(self, step_id: str) -> None:
+        """'Continue to …' row (0.10.0 Task 2): leave the current submenu so Back from the
+        target lands on the main menu — pop down to the MenuScreen when one is on the stack,
+        else push one (the root-entry project screen has none yet)."""
+        menu = next((s for s in reversed(self.screen_stack) if isinstance(s, MenuScreen)), None)
+        if menu is None:
+            self.push_screen(MenuScreen())
+        else:
+            while self.screen is not menu:
+                self.pop_screen()
+        self.push_screen(self.SCREENS[step_id]())
+
     def __init__(self, test_render_cmd=None, full_render_cmd=None, test_prepare_cmd=None):
         super().__init__()
         self._test_cmd = test_render_cmd

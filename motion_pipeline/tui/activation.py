@@ -29,6 +29,9 @@ def _on_ui_thread(app):
 def _finish(app, project_dir, result, then, screen=None):
     app.project_dir = project_dir
     config.set_last_project(project_dir)
+    scr = app.screen
+    if hasattr(scr, '_sync_next_step'):   # 0.10.0 Task 2: the shortcut row un-dims once a project is active
+        scr._sync_next_step()
     if screen is not None and hasattr(screen, 'stop_loading'):
         screen.stop_loading()
     if then is not None:

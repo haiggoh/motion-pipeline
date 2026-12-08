@@ -37,6 +37,7 @@ class ProjectScreen(SubmenuScreen):
     ACTIONS: ClassVar[list] = [('create', 'Create new project'), ('sample', 'Create from sample'),
                ('load', 'Load from directory'), ('format', 'Apply format'),
                ('root', 'Save projects folder')]
+    NEXT_STEP = ('colours', 'Continue to CI colours')   # 0.10.0 Task 2: row below Back/home
     BODY_FILL = True
     # reclaim two rows so the format row stays on screen at 80x24 with the picker (Task 3 layout)
     CSS = ('.title { padding: 0; } #actions { margin: 0 0 0 0; } '
@@ -82,6 +83,7 @@ class ProjectScreen(SubmenuScreen):
         self._nav_id = 'home' if getattr(self, 'root_entry', False) else 'back'
         if self._nav_id == 'back':  # from Home: Back stays unavailable until a project is saved
             menu.set_enabled('back', bool(getattr(self.app, 'project_dir', None)))
+        self._sync_next_step()   # launch activation may have landed before this mount
         # 'home' (launch screen) is never greyed out — test users did not see why it would not
         # advance (2026-11-30); its label says what it will do instead (_update_nav_label)
         menu.set_enabled('format', False)

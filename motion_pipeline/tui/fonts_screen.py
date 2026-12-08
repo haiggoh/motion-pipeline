@@ -108,6 +108,7 @@ def bundled_ref(abs_path):
 class FontsScreen(SubmenuScreen):
     TITLE = 'Font'
     ACTIONS: ClassVar[list] = [('save', 'Save font config'), ('sharp', 'Sharp preview (Quick Look)')]
+    NEXT_STEP = ('inputs', 'Continue to Transcript + voiceover')   # 0.10.0 Task 2: row below Back
     BODY_FILL = True
 
     def compose_body(self):

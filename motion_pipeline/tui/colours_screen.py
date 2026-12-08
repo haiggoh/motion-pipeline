@@ -48,6 +48,7 @@ class ColoursScreen(SubmenuScreen):
     TITLE = 'CI colours'
     ACTIONS: ClassVar[list] = [('derive', 'Derive & preview'), ('save', 'Save colours'),
                ('fix', 'Fix contrast'), ('force', 'Save anyway (ignore contrast)')]
+    NEXT_STEP = ('fonts', 'Continue to Font')   # 0.10.0 Task 2: row below Back
     CSS = '#actions { margin: 0; }'   # the two contrast actions cost rows; keep 80x24 fitting
 
     def compose_body(self):

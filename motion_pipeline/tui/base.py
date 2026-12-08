@@ -264,6 +264,7 @@ class SubmenuScreen(LoadingMixin, Screen):
 
     TITLE = ''
     ACTIONS: ClassVar[list] = []
+    NEXT_STEP: ClassVar[tuple[str, str] | None] = None   # (step id, label) for the row below Back
     BODY_FILL = False
     HINT = '↑↓ move · Enter/click select · b/esc back (no save) · q quit'
     BINDINGS: ClassVar[list] = [Binding('escape', 'back', 'Back (no save)', show=False)]
@@ -277,7 +278,13 @@ class SubmenuScreen(LoadingMixin, Screen):
                 yield Label('loading…', classes='op-loader-label muted')
             with Vertical(id='body', classes='body-fill' if self.BODY_FILL else ''):
                 yield from self.compose_body()
-            yield ActionMenu(self.ACTIONS + [self.trailing_action()], numbered=False, id='actions')
+            actions = self.ACTIONS + [self.trailing_action()]
+            if self.NEXT_STEP:
+                actions.append(('next-step', self.NEXT_STEP[1]))
+            menu = ActionMenu(actions, numbered=False, id='actions')
+            if self.NEXT_STEP:   # the shortcut leads into the pipeline: dim until a project is open
+                menu.set_enabled('next-step', bool(getattr(self.app, 'project_dir', None)))
+            yield menu
             yield from self.compose_after_actions()
             yield Static(self.hint_text(), classes='hint')
         yield Static('', id='render-pin', classes='render-pin')
@@ -313,6 +320,8 @@ class SubmenuScreen(LoadingMixin, Screen):
     def run_menu_action(self, action_id: str) -> None:
         if action_id == 'back':
             self.action_back()
+        elif action_id == 'next-step' and self.NEXT_STEP:
+            self.app.goto_step(self.NEXT_STEP[0])
         else:
             self.on_action(action_id)
 
@@ -346,6 +355,13 @@ class SubmenuScreen(LoadingMixin, Screen):
 
     def on_screen_resume(self):
         self.app._sync_pin()   # 0.8.10: keep the pinned render bar truthful on every screen
+        self._sync_next_step()
+
+    def _sync_next_step(self):
+        """The 'next-step' row needs an open project — dim it while app.project_dir is falsy."""
+        if self.NEXT_STEP and self.query('#actions'):
+            self.query_one('#actions', ActionMenu).set_enabled(
+                'next-step', bool(getattr(self.app, 'project_dir', None)))
 
 
 class QuitConfirmScreen(SubmenuScreen):
