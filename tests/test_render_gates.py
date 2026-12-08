@@ -156,6 +156,18 @@ def test_zone_overlap_fails_before_hyperframes(tmp_path):
     assert open(calls).read().strip() == '', 'hyperframes must not be called after a zone-gate failure'
 
 
+def test_zone_verdict_message_names_the_offenders_not_intersection(tmp_path):
+    """0.9.6: the zone-verdict stderr names the real problem (text cannot be placed clear of
+    the active keep-out zones — see the OFFENDER lines) and no longer says 'intersects'."""
+    p = make_project(tmp_path / 'z2', zones=[{'section': 'S', 'rect': [0, 0, 1920, 1000], 'aspect': '16:9'}])
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b)
+    assert r.returncode == 6, (r.returncode, r.stderr[-400:])
+    assert 'OFFENDER' in r.stdout and 'does not fit' in r.stdout, r.stdout[-400:]
+    assert 'zone gate: text cannot be placed clear of the active keep-out zones — see the OFFENDER lines above (exit 6)' in r.stderr, r.stderr[-400:]
+    assert 'intersects' not in r.stderr, r.stderr[-400:]
+
+
 def _crashing_zone_project(tmp_path):
     """A project check_zone.py cannot even load (invalid text_style -> ValueError)."""
     p = make_project(tmp_path / 'c')

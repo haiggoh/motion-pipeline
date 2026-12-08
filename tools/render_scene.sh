@@ -199,8 +199,8 @@ if [ $DRY = 0 ] && [ $STAGE = 0 ]; then
   # a zone VERDICT is rc 1 AND an OFFENDER line: Python exits 1 for ANY uncaught error too —
   # including an import that fails before check_zone's own handler exists (QC 2026-12-05)
   if [ "$zone_rc" = 1 ] && grep -q '^OFFENDER ' <<<"$zone_out"; then
-    echo "zone gate: a text block intersects an active keep-out zone — see above (exit 6)" >&2
-    DIAG_ERR='zone gate: text block intersects an active keep-out zone'
+    echo "zone gate: text cannot be placed clear of the active keep-out zones — see the OFFENDER lines above (exit 6)" >&2
+    DIAG_ERR='zone gate: text cannot be placed clear of the active keep-out zones'
     exit 6
   elif [ "$zone_rc" = 2 ]; then
     # 0.9.0 (deferred minor M-a): rc 2 is argparse rejecting the arguments — name that, never
