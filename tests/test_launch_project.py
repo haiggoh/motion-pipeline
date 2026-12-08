@@ -17,6 +17,8 @@ from motion_pipeline.tui.project_screen import ProjectScreen
 def _nav_row(scr):
     menu = scr.query_one('#actions')
     last = menu.get_option_at_index(menu.option_count - 1)
+    if last.id == 'next-step':   # 0.10.0 Task 2: the shortcut row sits below the nav row
+        last = menu.get_option_at_index(menu.option_count - 2)
     return menu, last
 
 
@@ -31,7 +33,7 @@ async def test_launch_lands_on_project_screen_not_home(_isolated_config):
             last.id, last.prompt)
         assert not menu.get_option('home').disabled, 'Continue is never a dead end'
         ids = [menu.get_option_at_index(i).id for i in range(menu.option_count)]
-        assert ids == ['create', 'sample', 'load', 'format', 'root', '_navgap0', 'home'], ids  # Task 3 actions + Task 4 nav gap
+        assert ids == ['create', 'sample', 'load', 'format', 'root', '_navgap0', 'home', 'next-step'], ids  # Task 3 actions + Task 4 nav gap + Task 2 shortcut
 
 
 async def test_nav_row_enables_after_create_and_home_reaches_menu(_isolated_config):

@@ -41,6 +41,8 @@ async def test_nav_labels():
         await pilot.pause()
         menu = app.screen.query_one('#actions')
         last = menu.get_option_at_index(menu.option_count - 1)
+        if last.id == 'next-step':   # 0.10.0 Task 2: the shortcut row sits below the nav row
+            last = menu.get_option_at_index(menu.option_count - 2)
         assert last.id == 'home' and str(last.prompt).startswith('Continue to main menu'), (last.id, last.prompt)
         app.push_screen(app.SCREENS['zones']())
         await pilot.pause()
