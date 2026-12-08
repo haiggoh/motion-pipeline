@@ -233,6 +233,9 @@ PY
   FMOD="${MP_NODE_MODULES:-}"
 fi
 
+# 0.9.6: pass 1 stages and frame-gates EVERY scene before any capture starts, so a frame-gate
+# failure on a later scene exits 7 with nothing captured (Review Focus 4)
+declare -a GATE_SCENES=()
 for scene in "${SCENES[@]}"; do
   name="$(basename "$scene" .html)"
   work="$OUT/work_$name"
@@ -242,7 +245,6 @@ for scene in "${SCENES[@]}"; do
     echo "  would: hyperframes render $scene --format png-sequence -> $work/frames -> FFV1 bgr0 $work/raw.mkv -> master $OUT/$name$SUFFIX.mov (yuv422p10le bt709)"
     continue
   fi
-  [ $STAGE = 1 ] || "$PY" "$TOOLS/render_info.py" start --dir "$OUT" --rev "$VARIANT" --colour blue --parts "$name$SUFFIX" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" --content "$PROJECT" >/dev/null
   # stage the scene as a site directory (hyperframes renders a directory, not a file)
   site="$work/site"; mkdir -p "$site"
   cp "$scene" "$site/index.html"
@@ -277,6 +279,16 @@ for scene in "${SCENES[@]}"; do
     exit 3
   fi
   DIAG_GATES="$DIAG_GATES; frame gate: OK ($name)"
+  GATE_SCENES+=("$scene")
+done
+
+# 0.9.6 pass 2: capture the gated scenes in the original order (render_info start moved here)
+SCENE_I=0
+for scene in "${GATE_SCENES[@]}"; do
+  name="$(basename "$scene" .html)"
+  work="$OUT/work_$name"
+  site="$work/site"
+  [ $STAGE = 1 ] || "$PY" "$TOOLS/render_info.py" start --dir "$OUT" --rev "$VARIANT" --colour blue --parts "$name$SUFFIX" --arm pinned --hf "$HFV" --intermediate "$INTERMEDIATE" --content "$PROJECT" >/dev/null
   # P4: never pass --resolution — compositions are authored at the project's real resolution
   # (hyperframes renders 1080x1350 natively when omitted, E5)
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))

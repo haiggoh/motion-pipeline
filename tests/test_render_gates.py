@@ -97,12 +97,12 @@ def _gate_env(env):
     return env
 
 
-def run_render(p, extra_env=None, bin_dir=None, banded=False):
+def run_render(p, extra_env=None, bin_dir=None, banded=False, mode='test'):
     env = _gate_env(dict(os.environ))
     env['PATH'] = (bin_dir + ':' if bin_dir else '') + VENV_BIN + ':' + env['PATH']
     env.update(extra_env or {})
     cmd = ['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
-           '--project', p, '--variant', 'default', '--mode', 'test']
+           '--project', p, '--variant', 'default', '--mode', mode]
     if banded:
         cmd.append('--banded')  # injects window.__BANDED into the staged page
     return subprocess.run(cmd, capture_output=True, text=True, env=env)
@@ -432,6 +432,27 @@ def test_clean_render_records_the_frame_gate(tmp_path):
     assert r.returncode == 0, r.stderr[-600:]
     text = open(os.path.join(p, 'renders', 'default', 'diagnostic.txt')).read()
     assert 'frame gate: OK' in text, text[:600]
+
+
+def test_frame_gate_runs_for_every_scene_before_any_capture(tmp_path):
+    """0.9.6: pass 1 frame-gates EVERY scene before pass 2 captures — a gate failure on the
+    SECOND scene exits 7 with NO capture for the first (no .mov, hyperframes never called)."""
+    p = make_project(tmp_path / 'two')
+    scenes = json.load(open(os.path.join(p, 'src', 'scenes.json')))
+    scenes.append({'index': 1, 'name': 'S2', 'slug': 's2', 'start': 2.0, 'end': 4.0,
+                   'file': 'scene_01_s2.html'})
+    open(os.path.join(p, 'src', 'scenes.json'), 'w').write(json.dumps(scenes))
+    (Path(p) / 'src' / 'scene_01_s2.html').write_text(
+        '<html><head></head><body style="margin:0;width:1920px;height:1080px">'
+        '<div class="line" style="position:absolute;left:1700px;top:300px;font-size:90px;'
+        'white-space:nowrap"><span>overflowing</span></div></body></html>')
+    b, calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b, mode='full')   # mode test renders only the FIRST scene
+    assert r.returncode == 7, (r.returncode, r.stdout[-400:], r.stderr[-400:])
+    assert 'scene_01_s2' in r.stdout and 'frame' in r.stdout
+    assert open(calls).read().strip() == '', 'a capture started before the later scene was gated'
+    assert not os.path.exists(os.path.join(p, 'renders', 'default', 'scene_00_s.mov')), \
+        'scene 1 was captured although scene 2 failed the gate'
 
 
 def test_gate_ignores_a_background_particle_in_the_strip(tmp_path):
