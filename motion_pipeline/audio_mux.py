@@ -155,13 +155,40 @@ def join(scenes, out_mov, vo, sfx_cues, sr: int = 48000):
     return False, -1
 
 
+def _audio_track_count(path):
+    """Number of audio streams in a media file. Raises when ffprobe fails: an unreadable master
+    must stop the render loudly, never turn into a silently audio-less preview."""
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries',
+                        'stream=index', '-of', 'csv=p=0', path],
+                       capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise RuntimeError(f'ffprobe failed ({r.returncode}) on {path}: {r.stderr[-300:]}')
+    return len(r.stdout.split())
+
+
 def preview(scene_movs, out_mp4):
-    """Small VO-synced preview from the scene .mov files via the concat demuxer as INPUT:
-    1280-wide yuv420p 8-bit H.264 CRF 23 + AAC 192k stereo."""
+    """Small preview from the scene .mov files via the concat demuxer as INPUT: 1280-wide yuv420p
+    8-bit H.264 CRF 23 + AAC 192k stereo, the VO and SFX tracks MIXED (0.10.0, user decision
+    2026-12-09) at their master levels. Before, ffmpeg's default pick kept one audio track only
+    (the one with more channels, the first on a tie), so the SFX were inaudible in the preview."""
+    # any track count, so the preview never fails the render at its very end: N >= 2 tracks are
+    # mixed, 1 is mapped as is, 0 gives a silent preview. The concat demuxer takes its stream
+    # layout from the FIRST file and tolerates a later master with fewer tracks (measured), so
+    # the first master decides; the smallest count over all would silence every scene's SFX
+    # because of one SFX-less master.
+    n_audio = _audio_track_count(scene_movs[0])
     lst = out_mp4 + '.concat.txt'
     _write_concat_list(lst, scene_movs)
+    fc, amap = '[0:v]scale=1280:-2[v]', []
+    if n_audio >= 2:
+        ins = ''.join(f'[0:a:{i}]' for i in range(n_audio))
+        fc += f';{ins}amix=inputs={n_audio}:normalize=0:duration=first[a]'
+        amap = ['-map', '[a]']
+    elif n_audio == 1:
+        amap = ['-map', '0:a:0']
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst,
-           '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p',
+           '-filter_complex', fc, '-map', '[v]', *amap,
+           '-c:v', 'libx264', '-crf', '23', '-pix_fmt', 'yuv420p',
            '-c:a', 'aac', '-b:a', '192k', '-ac', '2', out_mp4]
     _run(cmd)
     os.remove(lst)
