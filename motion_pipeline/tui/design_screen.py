@@ -65,7 +65,7 @@ class DesignScreen(SubmenuScreen):
     async def on_mount(self):
         self._page = 0
         self._answers = {}
-        self._last_pick = None
+        self._last_gesture = None
         self._load_saved()
         await self.render_page()
         self._sync_gates()
@@ -187,9 +187,12 @@ class DesignScreen(SubmenuScreen):
         # arrive even after the user navigated back — swallow both: a duplicate is either for
         # the page we just left (last_pick) or names a button that is not the current set's
         # pressed button (stale set). A legit re-click is the current set's pressed button.
-        lp = getattr(self, '_last_pick', None)
-        if lp and lp[0] == rid and self._page == lp[1] + 1:
-            return
+        import time
+        now = time.monotonic()
+        lg = getattr(self, '_last_gesture', None)
+        if lg and lg[0] == rid and now - lg[1] < 0.03:
+            return          # one user click can dispatch Changed twice; duplicates arrive together
+        self._last_gesture = (rid, now)
         sets = self.query('#options')
         if sets and radio is not sets[0].pressed_button:
             return
@@ -198,7 +201,6 @@ class DesignScreen(SubmenuScreen):
             return          # stale event from a previous page's radio set
         if rid == 'opt-skip':
             self._answers.pop(qid, None)
-            self._last_pick = (rid, self._page)
             self._advance()
         elif rid == 'opt-other':
             radio.value = True
@@ -207,7 +209,6 @@ class DesignScreen(SubmenuScreen):
         else:
             self._answers[qid] = rid.removeprefix('opt-')
             radio.value = True
-            self._last_pick = (rid, self._page)
             self._advance()
 
     def _advance(self):
