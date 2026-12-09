@@ -26,6 +26,8 @@ PALETTE_KEYS = ('background_dark', 'background_light', 'accent', 'text',
 CONTRAST_TEXT = 4.5
 CONTRAST_ACCENT = 3.0
 
+GRADIENT_SHAPES = ('horizontal', 'vertical', 'diagonal', 'radial', 'radial-offset')
+
 
 def _hex_to_srgb(h):
     h = h.lstrip('#')
@@ -131,6 +133,17 @@ def validate_scheme(scheme):
     if 'contrast_override' in scheme and not isinstance(scheme['contrast_override'], bool):
         raise ValueError(f'contrast_override must be true or false, '
                          f'got {scheme["contrast_override"]!r}')
+    if 'gradient' in scheme:   # 0.10.0 Task 5: optional shape key on the base scheme
+        g = scheme['gradient']
+        if not isinstance(g, dict) or g.get('shape') not in GRADIENT_SHAPES:
+            raise ValueError(f'gradient.shape must be one of {GRADIENT_SHAPES}, got {g!r}')
+        if g['shape'] == 'radial-offset':
+            c = g.get('center')
+            if not (isinstance(c, list) and len(c) == 2
+                    and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 3 for v in c)):
+                raise ValueError(f'gradient.center must be [i, j] with i, j in 0..3, got {c!r}')
+        elif 'center' in g:
+            raise ValueError(f'gradient.center is only valid for radial-offset, got {g!r}')
     return scheme
 
 
@@ -285,7 +298,7 @@ def derive_palette(scheme, warn=None):
         'particle_colour': mix(accent, dark, 0.60),
         'highlight_bar': accent,
         'gradient_stops': [dark, light],
-    }
+    } | ({'gradient': scheme['gradient']} if 'gradient' in scheme else {})
 
 
 def load_scheme(path):

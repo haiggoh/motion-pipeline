@@ -31,12 +31,12 @@ def _scheme(**over):
 
 def _gradT_fn(shape, center=None):
     g = None if shape is None else dict(shape=shape, **({'center': center} if center else {}))
-    return background.gradient_js(g)
+    return background.gradient_js(g, 1920, 1080)
 
 
 def _gradT_text(js_page):
     i = js_page.index('function gradT')
-    return js_page[i:js_page.index('\n}', i) + 2]
+    return js_page[i:js_page.index('}', i) + 1]   # gradT bodies here are brace-free
 
 
 def _t(fn, x, y):
@@ -52,8 +52,9 @@ def test_default_gradient_golden():
 
 
 def test_one_shape_function_in_both_pages():
-    page = background.generate_background_page(PAL)
-    bjs = background.background_js(PAL, 1920, 1080)
+    pal = dict(PAL, gradient={'shape': 'radial-offset', 'center': [1, 2]})
+    page = background.generate_background_page(pal)
+    bjs = background.background_js(pal, 1920, 1080)
     assert 'function gradT' in page and 'function gradT' in bjs
     assert _gradT_text(page) == _gradT_text(bjs), 'PAGE_TMPL and background_js must share one gradT'
 

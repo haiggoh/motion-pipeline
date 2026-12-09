@@ -31,6 +31,72 @@ function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.im
   t=t+Math.imul(t^t>>>7,61|t)^t; return (t^t>>>14)>>>0; }; }
 """
 
+SHAPES = ('horizontal', 'vertical', 'diagonal', 'radial', 'radial-offset')
+
+# The verbatim 0.9.x inline blocks — the default (no 'gradient' key) must stay byte-identical
+# (golden tests), so gradient_pixel_js returns these unchanged for gradient=None.
+_DEFAULT_PIXEL_PAGE = (
+    "    // linear gradient across the stops along X, plus gaussian glow toward the last stop\n"
+    "    const n=stops.length-1, ft=Math.min(Math.max(X,0),1)*n, i=Math.floor(ft), ft2=ft-i;\n"
+    "    const base=mixHex(STOPS[Math.min(i,n)], STOPS[Math.min(i+1,n)], ft2);\n"
+    "    let c=base.map((v,k)=> v + (stops[n][k]-v)*0.85*g);"
+)
+_DEFAULT_PIXEL_JS = (
+    "    const n=stops.length-1, ft=Math.min(Math.max(X,0),1)*n, i=Math.floor(ft);\n"
+    "    const base=mixHex(stops[Math.min(i,n)], stops[Math.min(i+1,n)], ft-i);\n"
+    "    const c=base.map((v,k)=> v + (stops[n][k]-v)*0.85*g);"
+)
+
+
+def gradient_fn_js(gradient, width, height):
+    """The ONE shape function shared by the test page and the embedded scene JS.
+    Returns '' for the default (keeps the golden byte-identical); otherwise emits
+    `function gradT(X,Y)` returning the stop position t in [0,1] (0 = dark stop)."""
+    if not gradient:
+        return ''
+    shape = gradient['shape']
+    if shape == 'horizontal':
+        body = 'return Math.min(Math.max(X,0),1);'
+    elif shape == 'vertical':
+        body = 'return Math.min(Math.max(1-Y,0),1);'
+    elif shape == 'diagonal':
+        body = 'return Math.min(Math.max((X+1-Y)/2,0),1);'
+    else:  # radial / radial-offset: lightest at the shape center
+        if shape == 'radial':
+            cx = cy = 0.5
+        else:
+            i, j = gradient['center']
+            cx, cy = i / 3, j / 3
+        ar = width / height
+        body = (f'const dx=(X-{cx})*{ar:.6f}, dy=Y-{cy};'
+                f'const md=Math.hypot(Math.max({cx},1-{cx})*{ar:.6f},Math.max({cy},1-{cy}));'
+                'return Math.min(Math.max(1-Math.hypot(dx,dy)/md,0),1);')
+    return f'\nfunction gradT(X,Y){{ {body} }}'
+
+
+def gradient_pixel_js(gradient, width, height, upper):
+    """Per-pixel gradient+glow lines for the field loop. Default: the verbatim 0.9.x block."""
+    if not gradient:
+        return _DEFAULT_PIXEL_PAGE if upper else _DEFAULT_PIXEL_JS
+    shape = gradient['shape']
+    if shape == 'radial':
+        gcx = gcy = 0.5
+    elif shape == 'radial-offset':
+        i, j = gradient['center']
+        gcx, gcy = i / 3, j / 3
+    else:
+        gcx, gcy = 0.5, 0.42   # the fixed glow for the linear shapes
+    return (f'    const t=gradT(X,Y), n=stops.length-1, i=Math.floor(t*n), ft2=t*n-i;\n'
+            f'    const base=mixHex(stops[Math.min(i,n)], stops[Math.min(i+1,n)], ft2);\n'
+            f'    const g2=Math.exp(-0.5*(((X-{gcx})/0.45)**2+((Y-{gcy})*0.5625/0.9)**2));\n'
+            f'    let c=base.map((v,k)=> v + (stops[n][k]-v)*0.85*g2);')
+
+
+def gradient_js(gradient, width=1920, height=1080):
+    """Test-facing alias: the gradT function text ('' for the default)."""
+    return gradient_fn_js(gradient, width, height)
+
+
 PAGE_TMPL = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{{margin:0;width:{W}px;height:{H}px;overflow:hidden}}
 canvas{{display:block}}
@@ -45,15 +111,12 @@ const SAT=1.15, GLOW={{cx:0.5, cy:0.42, sx:0.45, sy:0.9}};
 function hex(h){{ return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]; }}
 function mixHex(h1,h2,t){{ const a=hex(h1),b=hex(h2);
   return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }}
-const stops=STOPS.map(hex), particle=hex(PARTICLE);
+const stops=STOPS.map(hex), particle=hex(PARTICLE);{GRADIENT_FN}
 const field=new Float32Array(W*H*3);
 for(let y=0;y<H;y++){{ const Y=(y+.5)/H, dy=(Y-GLOW.cy)*0.5625/GLOW.sy;
   for(let x=0;x<W;x++){{ const X=(x+.5)/W, dx=(X-GLOW.cx)/GLOW.sx,
     g=Math.exp(-0.5*(dx*dx+dy*dy)), o=(y*W+x)*3;
-    // linear gradient across the stops along X, plus gaussian glow toward the last stop
-    const n=stops.length-1, ft=Math.min(Math.max(X,0),1)*n, i=Math.floor(ft), ft2=ft-i;
-    const base=mixHex(STOPS[Math.min(i,n)], STOPS[Math.min(i+1,n)], ft2);
-    let c=base.map((v,k)=> v + (stops[n][k]-v)*0.85*g);
+{GRADIENT_PIXEL}
     const [L,A,B]=toOklab(c[0],c[1],c[2]), c1=fromOklab(L,A*SAT,B*SAT);
     const d=0.2126*(c[0]-c1[0])+0.7152*(c[1]-c1[1])+0.0722*(c[2]-c1[2]);
     for(let k=0;k<3;k++) field[o+k]=c1[k]+d; }} }}
@@ -101,6 +164,7 @@ ctx.putImageData(img,0,0);
 
 def generate_background_page(palette, width=1920, height=1080, sample_text='Sample', banded=False):
     """Full HTML page painting one background frame (plus optional sample text)."""
+    g = palette.get('gradient')
     return PAGE_TMPL.format(
         W=width, H=height, FS=max(12, height // 12),
         OKLAB=OKLAB_JS,
@@ -109,6 +173,8 @@ def generate_background_page(palette, width=1920, height=1080, sample_text='Samp
         TEXT=json.dumps(palette['text']),
         BANDED='true' if banded else 'false',
         SAMPLE=sample_text,
+        GRADIENT_FN=gradient_fn_js(g, width, height),
+        GRADIENT_PIXEL=gradient_pixel_js(g, width, height, upper=True),
     )
 
 
@@ -116,20 +182,19 @@ def background_js(palette, width, height):
     """JS snippet painting the animated background onto a <canvas id="bg"> at the page's
     timeline time (tl.time(), seeked per frame by hyperframes) — embedded into every generated scene page,
     so the menu's background test and the full render share this one code path."""
+    g = palette.get('gradient')
     return """
 {oklab}
 const BW={w}, BH={h}, STOPS={stops}, PARTICLE={particle}, SAT=1.15,
       GLOW={{cx:0.5, cy:0.42, sx:0.45, sy:0.9}};
 function hex(h){{ return [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]; }}
 function mixHex(a,b,t){{ return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }}
-const stops=STOPS.map(hex), particle=hex(PARTICLE);
+const stops=STOPS.map(hex), particle=hex(PARTICLE);{GRADIENT_FN}
 const field=new Float32Array(BW*BH*3);
 for(let y=0;y<BH;y++){{ const Y=(y+.5)/BH, dy=(Y-GLOW.cy)*0.5625/GLOW.sy;
   for(let x=0;x<BW;x++){{ const X=(x+.5)/BW, dx=(X-GLOW.cx)/GLOW.sx,
     g=Math.exp(-0.5*(dx*dx+dy*dy)), o=(y*BW+x)*3;
-    const n=stops.length-1, ft=Math.min(Math.max(X,0),1)*n, i=Math.floor(ft);
-    const base=mixHex(stops[Math.min(i,n)], stops[Math.min(i+1,n)], ft-i);
-    const c=base.map((v,k)=> v + (stops[n][k]-v)*0.85*g);
+{GRADIENT_PIXEL}
     const [L,A,B]=toOklab(c[0],c[1],c[2]), c1=fromOklab(L,A*SAT,B*SAT);
     const d=0.2126*(c[0]-c1[0])+0.7152*(c[1]-c1[1])+0.0722*(c[2]-c1[2]);
     for(let k=0;k<3;k++) field[o+k]=c1[k]+d; }} }}
@@ -162,4 +227,6 @@ function paintBg(T){{
 paintBg(0);
 if (window.gsap && gsap.ticker) {{ gsap.ticker.add(() => paintBg(tl.time())); }}
 """.format(oklab=OKLAB_JS, w=width, h=height, stops=json.dumps(palette['gradient_stops']),
-           particle=json.dumps(palette['particle_colour']))
+           particle=json.dumps(palette['particle_colour']),
+           GRADIENT_FN=gradient_fn_js(g, width, height),
+           GRADIENT_PIXEL=gradient_pixel_js(g, width, height, upper=False))
