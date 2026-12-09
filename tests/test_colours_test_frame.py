@@ -132,5 +132,7 @@ def test_test_frame_real_render(tmp_path):
     assert os.path.isfile(png), 'test-frame PNG missing'
     from PIL import Image
     assert Image.open(png).size == (1920, 1080), Image.open(png).size
-    movs = [f for f in os.listdir(os.path.join(p, 'renders', 'default')) if f.endswith('.mov')]
+    renders = os.path.join(p, 'renders', 'default')
+    movs = ([f for f in os.listdir(renders) if f.endswith('.mov')]
+            if os.path.isdir(renders) else [])   # still-frame mode may never create the dir
     assert not movs, movs
