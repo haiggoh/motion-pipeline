@@ -652,7 +652,7 @@ def prepare_test_project(project_dir):
 
 
 def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None,
-           on_existing=None):
+           on_existing=None, still_frame=None):
     from . import audio_mux, exports, generate, project
     env = dict(os.environ)
     if full_master is not None:
@@ -699,6 +699,11 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
                     vout, suf = exports.keep_both(project_dir, v)
         cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', work,
                '--variant', v, '--mode', mode, '--out', vout, '--suffix', suf]
+        if still_frame is not None:
+            # 0.10.0 Task 5: the test frame is frame N ONLY — captured via --start/--end
+            # (hyperframes 0.10.23), through the normal encoder; the shell copies the PNG out
+            cmd += ['--frames', f'{still_frame}-{still_frame}']
+            env['MP_TEST_FRAME_OUT'] = os.path.join(vout, '_test_frame.png')
         if dry_run:
             cmd.append('--dry-run')
         print('[render_cli] ' + ' '.join(cmd), flush=True)
@@ -771,6 +776,8 @@ def main(argv=None):
     ap.add_argument('--variant')
     ap.add_argument('--out')
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--still-frame', type=int, metavar='N',
+                    help='with --mode test: render ONLY frame N into scratch/test-render (0.10.0 Task 5 test frame)')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--setup', action='store_true')
     ap.add_argument('--prepare-only', action='store_true',
@@ -859,7 +866,8 @@ def main(argv=None):
         if a.mode == 'remux':
             return remux(os.path.abspath(a.project), a.variant, a.out)
         return render(os.path.abspath(a.project), a.mode, a.variant, a.out, a.dry_run,
-                      full_master=a.full_master, on_existing=a.on_existing)
+                      full_master=a.full_master, on_existing=a.on_existing,
+                      still_frame=a.still_frame)
     except (Missing, _ModelMissing) as e:   # 0.9.0: a required speech model is a missing dependency
         print(f'missing dependency: {e}', file=sys.stderr)
         return 3

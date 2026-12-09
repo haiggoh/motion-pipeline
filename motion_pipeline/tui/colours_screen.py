@@ -7,16 +7,18 @@ updates hex + swatch. Off by default, the "Multiple colour variants" checkbox re
 variant picker: a variant is an OVERLAY (<project>/variants/<name>.json holding only the
 colours that differ from the base), so it stays in sync with every other project change.
 """
+import json
 import os
 from typing import ClassVar
 
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Input, Label, Select, Static
+from textual.widgets import Input, Label, RichLog, Select, Static
 
 from .. import project as project_mod
 from .. import scheme as scheme_mod
 from .base import ActionMenu, SubmenuScreen
 from .fonts_screen import CheckRow
+from .grid_picker import GridPointPicker
 
 COLOUR_KEYS = scheme_mod.COLOUR_KEYS
 NEW_VARIANT = '__new__'
@@ -47,9 +49,13 @@ def scheme_path(project_dir):
 class ColoursScreen(SubmenuScreen):
     TITLE = 'CI colours'
     ACTIONS: ClassVar[list] = [('derive', 'Derive & preview'), ('save', 'Save colours'),
-               ('fix', 'Fix contrast'), ('force', 'Save anyway (ignore contrast)')]
+               ('fix', 'Fix contrast'), ('force', 'Save anyway (ignore contrast)'),
+               ('test-frame', 'Test frame (frame 120)')]   # 0.10.0 Task 5: dim until scheme saved
     NEXT_STEP = ('fonts', 'Continue to Font')   # 0.10.0 Task 2: row below Back
     CSS = '#actions { margin: 0; }'   # the two contrast actions cost rows; keep 80x24 fitting
+    CSS += '.title { padding: 0; }'   # reclaim a row so the menu keeps fitting at 80x24
+    CSS += '#grid-picker { display: none; height: 10; }'   # 0.10.0 Task 5: only for radial-offset
+    CSS += '#joblog { display: none; height: 3; }'          # hidden job log for the test-frame run
 
     def compose_body(self):
         with Vertical(id='colour-rows'):
@@ -75,10 +81,19 @@ class ColoursScreen(SubmenuScreen):
             yield Select([('default', 'default')], id='variant', value='default',
                          allow_blank=False, classes='variant-select')
             yield Input(id='variant-name', placeholder='new variant name', classes='variant-name')
+            yield Label('gradient', classes='gradient-label')
+            yield Select([('Horizontal', 'horizontal'), ('Vertical', 'vertical'),
+                         ('Diagonal (bottom left → top right)', 'diagonal'),
+                         ('Circular, centred', 'radial'),
+                         ('Circular, off-centre', 'radial-offset')],
+                        id='gradient-shape', allow_blank=False, value='horizontal',
+                        classes='variant-select')
+        yield GridPointPicker(id='grid-picker')
 
     def compose_after_actions(self):
         yield Static('', id='preview', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
+        yield RichLog(id='joblog', wrap=True, markup=False, max_lines=100)
 
     # ---- state ------------------------------------------------------------------------
     def project_dir(self):
@@ -98,6 +113,16 @@ class ColoursScreen(SubmenuScreen):
         self._contrast_shown = False
         self.load_variant('default')
         self._refresh_contrast()
+        gsel = self.query_one('#gradient-shape', Select)
+        gsel.value = 'horizontal'
+        if pd and os.path.isfile(scheme_path(pd)):
+            try:
+                with open(scheme_path(pd)) as f:
+                    gsel.value = json.load(f).get('gradient', {}).get('shape', 'horizontal')
+            except (ValueError, OSError):
+                pass
+        self.query_one('#actions', ActionMenu).set_enabled(
+            'test-frame', bool(pd and os.path.isfile(scheme_path(pd))))
 
     def _refresh_variant_options(self, variants, selected):
         sel = self.query_one('#variant', Select)
@@ -188,6 +213,11 @@ class ColoursScreen(SubmenuScreen):
             self._show_variant_bar(event.row.value)
 
     def on_select_changed(self, event):
+        if event.select.id == 'gradient-shape':   # 0.10.0 Task 5: picker only for off-centre
+            offset = event.value == 'radial-offset'
+            self.query_one('#grid-picker', GridPointPicker).display = offset
+            self.query_one('#colour-rows', Vertical).display = not offset
+            return
         if event.select.id != 'variant':
             return
         v = event.value
@@ -277,6 +307,27 @@ class ColoursScreen(SubmenuScreen):
             # canonicalise on the way in: scheme.json always stores '#rrggbb', never bare hex
             colours = {k: scheme_mod.normalise_hex(v) for k, v in self.current_colours().items()}
             scheme = scheme_mod.validate_scheme({'name': os.path.basename(pd), **colours})
+            if action_id == 'test-frame':
+                # 0.10.0 Task 5: render ONLY frame 120 through the normal path (--start/--end),
+                # then Quick Look the PNG (same viewer mechanism as the font preview)
+                import subprocess as sp
+                import sys
+
+                from .jobs import run_command
+                pd2 = self.require_project()
+                cmd = [sys.executable, '-P', '-m', 'motion_pipeline.render_cli',
+                       '--project', pd2, '--mode', 'test', '--still-frame', '120']
+                png = os.path.join(pd2, 'scratch', 'test-render', 'default', '_test_frame.png')
+
+                def _done(rc):
+                    if rc == 0 and os.path.isfile(png):
+                        self.query_one('#preview', Static).update(f'test frame (frame 120): {png}')
+                        sp.Popen(['qlmanage', '-p', png], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+                    else:
+                        self.query_one('#error', Static).update(f'test frame failed (exit {rc})')
+
+                run_command(self.app, cmd, self.query_one('#joblog', RichLog), on_finish=_done)
+                return
             if action_id == 'fix':
                 fix = scheme_mod.suggest_contrast_fix(scheme)
                 if not fix:
@@ -303,6 +354,15 @@ class ColoursScreen(SubmenuScreen):
                 if variant == NEW_VARIANT:
                     variant = scheme_mod.check_variant_name(self.query_one('#variant-name', Input).value.strip())
                 if variant == 'default':
+                    gsel = self.query_one('#gradient-shape', Select)
+                    if gsel.value and gsel.value != 'horizontal':
+                        g = {'shape': gsel.value}
+                        if gsel.value == 'radial-offset':
+                            pk = self.query_one('#grid-picker', GridPointPicker)
+                            g['center'] = [pk.i, pk.j]
+                        scheme['gradient'] = g
+                    else:
+                        scheme.pop('gradient', None)   # absent key = horizontal
                     scheme_mod.save_scheme(scheme_path(pd), scheme)
                     msg = f'saved {scheme_path(pd)}'
                 else:

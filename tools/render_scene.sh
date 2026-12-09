@@ -359,6 +359,11 @@ for scene in "${GATE_SCENES[@]}"; do
   ffmpeg -v error -y -f image2 -framerate "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" -start_number 1 -i "$work/frames/frame_%06d.png" -c:v ffv1 -level 3 -pix_fmt bgr0 -g 1 "$work/raw.mkv" || exit 1
   got=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$work/raw.mkv")
   [ "$got" = "$n" ] || { echo "$name: packed $got != $n pngs" >&2; exit 1; }
+  # 0.10.0 Task 5: a single-frame render IS the test frame — copy the captured PNG out
+  if [ -n "${MP_TEST_FRAME_OUT:-}" ]; then
+    mkdir -p "$(dirname "$MP_TEST_FRAME_OUT")"
+    cp "$work/frames/frame_000001.png" "$MP_TEST_FRAME_OUT"
+  fi
   rm -rf "$work/frames"
   # master: the single RGB->YUV conversion is here and only here (honour --frames S-E)
   trimvf=""
@@ -472,6 +477,10 @@ PY
     fi
   fi
   rm -rf "$work"  # no video-only copy is ever kept (user 2026-11-16)
+  # 0.10.0 Task 5: a single-frame test render leaves NO master behind — only the PNG
+  if [ -n "${MP_TEST_FRAME_OUT:-}" ]; then
+    rm -f "$OUT/$name$SUFFIX.mov"
+  fi
   echo "[render_scene] $name ok: $got fr -> $OUT/$name$SUFFIX.mov"
 done
 # old .mp4 masters are refused (masters are .mov now)

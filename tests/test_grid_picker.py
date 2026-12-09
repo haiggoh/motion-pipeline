@@ -42,6 +42,6 @@ async def test_grid_picker_click_posts_point():
         pk = app.query_one('#picker', GridPointPicker)
         pk.focus()
         await pilot.pause()
-        await pilot.click('#picker', offset=(70, 20))       # far corner of the drawn frame
+        await pilot.click('#picker', offset=(77, 22))       # bottom-right inside the widget (78 wide: scrollbar)
         await pilot.pause()
         assert app.picked and app.picked[-1] == (3, 3), app.picked
