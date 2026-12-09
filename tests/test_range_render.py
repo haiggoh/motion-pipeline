@@ -51,7 +51,9 @@ def test_range_render_passes_start_end(tmp_path):
     p, r, hf_calls, ff_calls = _run_range(tmp_path, frames='60-89', fps=60)
     assert r.returncode == 0, r.stderr[-800:]
     assert '--start 1.0' in hf_calls and '--end 1.5' in hf_calls, hf_calls
-    assert 'trim=' not in ff_calls, ff_calls   # capture already limited; no trim filter
+    # capture already limited: the master encode must not carry the old trim=start_frame filter
+    # (audio_mux's own span trim is a different, legitimate filter)
+    assert 'trim=start_frame' not in ff_calls, ff_calls
 
 
 def test_range_progress_totals(tmp_path):

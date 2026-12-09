@@ -116,6 +116,18 @@ PY
 [ "$MODE" = test ] && SCENES=( "${SCENES[0]}" )
 [ -n "$FRAMES" ] || { [ "$MODE" = test ] && FRAMES="0-59" || FRAMES="all"; }
 
+# 0.10.0 Task 5b (issue #8 item 6): a --frames S-E range is CAPTURED, not trimmed —
+# hyperframes gets --start S/fps --end (E+1)/fps (seconds, --end exclusive); empty = all.
+RANGE_FLAGS=()   # 0.10.0 Task 5b: --start/--end (seconds, --end exclusive) when --frames S-E
+RANGE_OFF_START=""; RANGE_OFF_END=""
+if [ "$FRAMES" != all ]; then
+  RANGE_S="${FRAMES%-*}"; RANGE_E="${FRAMES#*-}"
+  RANGE_OFF_START=$("$PY" -c 'import json,sys; f=json.load(open(sys.argv[1]))["fps"]; print(int(sys.argv[2])/f)' "$PROJECT/project.json" "$RANGE_S")
+  RANGE_OFF_END=$("$PY" -c 'import json,sys; f=json.load(open(sys.argv[1]))["fps"]; print((int(sys.argv[2])+1)/f)' "$PROJECT/project.json" "$RANGE_E")
+  RANGE_FLAGS=(--start "$RANGE_OFF_START" --end "$RANGE_OFF_END")
+  export RENDER_FRAMES="$FRAMES"
+fi
+
 # render ETA (user 2026-11-30): frames per rendered scene (scenes.json span x fps, same order
 # as SCENES) -> 'progress: frame <done>/<total> scene <i>/<n>' lines, cumulative over the run
 SCENE_FRAMES=()
@@ -128,6 +140,18 @@ PY
 )
 TOTAL_FRAMES=0
 for c in "${SCENE_FRAMES[@]}"; do TOTAL_FRAMES=$((TOTAL_FRAMES + c)); done
+# 0.10.0 Task 5b: in a range render each scene captures only its share of S-E, so the
+# progress totals are the range, not the whole scene
+if [ ${#RANGE_FLAGS[@]} -gt 0 ]; then
+  i=0
+  for c in "${SCENE_FRAMES[@]}"; do
+    cap=$((RANGE_E + 1)); [ "$cap" -gt "$c" ] && cap=$c
+    got=$((cap - RANGE_S)); [ "$got" -lt 0 ] && got=0
+    SCENE_FRAMES[$i]=$got; i=$((i + 1))
+  done
+  TOTAL_FRAMES=0
+  for c in "${SCENE_FRAMES[@]}"; do TOTAL_FRAMES=$((TOTAL_FRAMES + c)); done
+fi
 DONE_FRAMES=0; SCENE_I=0
 
 # disk guard (finding 17, Task 13): need = SUM over the scenes of ceil(duration*fps) frames,
@@ -304,7 +328,7 @@ for scene in "${GATE_SCENES[@]}"; do
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))
   # in the background so the frame count can be polled for the ETA; cancel signals the whole
   # process group (tui/jobs.py), so this child stops with the script
-  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" --quality "$HF_QUALITY" --format png-sequence --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
+  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" --quality "$HF_QUALITY" --format png-sequence "${RANGE_FLAGS[@]}" --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
   hfpid=$!
   # 0.8.14: hyperframes writes the PNGs only at the END (a file count said 0/N for the whole
   # capture); read its own '@hf-progress {"code":"capture","done":N,...}' lines instead, and
@@ -340,16 +364,20 @@ for scene in "${GATE_SCENES[@]}"; do
   trimvf=""
   case "$FRAMES" in
     all) ;;
-    *) s="${FRAMES%-*}"; e="${FRAMES#*-}"; trimvf="trim=start_frame=$s:end_frame=$((e + 1)),setpts=PTS-STARTPTS," ;;
+    # 0.10.0 Task 5b: a range render is already captured limited (--start/--end above) —
+    # no trim filter, or the frame count would be wrong
+    *) [ ${#RANGE_FLAGS[@]} -eq 0 ] && { s="${FRAMES%-*}"; e="${FRAMES#*-}"; trimvf="trim=start_frame=$s:end_frame=$((e + 1)),setpts=PTS-STARTPTS,"; } ;;
   esac
   # Task 15: the video-only encode is TEMPORARY ($work) — it is muxed into the .mov and deleted
   # 0.8.14 qpmax (default 18): on easy content the 49M ABR undershot (1.3 MB/s) and flattened steep chroma
   # gradients inside 8x8 blocks (gate 2.37 vs 1.0 lossless); the cap keeps the lossless value
   encode_master "$work/raw.mkv" "$work/video.mp4" "$trimvf" || exit 1
   # Task 15: mux VO+SFX into the scene master .mov (video stream copied bit-exact, E9)
-  "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name$SUFFIX.mov" "$ROOT" "$SUFFIX" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
+  "$PY" - "$PROJECT" "$work/video.mp4" "$OUT/$name$SUFFIX.mov" "$ROOT" "$SUFFIX" "$RANGE_OFF_START" "$RANGE_OFF_END" <<'PY' || { echo "audio mux failed for $name" >&2; exit 1; }
 import json, os, sys
 proj_dir, video, out_mov, root, suffix = sys.argv[1:6]
+off_s = float(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else 0.0
+off_e = float(sys.argv[7]) if len(sys.argv) > 7 and sys.argv[7] else None
 sys.path.insert(0, root)
 from motion_pipeline import audio_mux, project as pm
 p = pm.load(proj_dir)
@@ -364,7 +392,10 @@ vo = p.get('vo')
 if vo and not os.path.isabs(vo):
     vo = os.path.join(proj_dir, vo)
 cues = audio_mux.sfx_cues(proj_dir, timing, model)
-audio_mux.mux_scene(video, out_mov, scene['start'], scene['end'], vo, cues)
+# 0.10.0 Task 5b: a range render muxes only the range's audio span, not the whole scene
+mux_start = scene['start'] + off_s
+mux_end = scene['end'] if off_e is None else scene['start'] + off_e
+audio_mux.mux_scene(video, out_mov, mux_start, mux_end, vo, cues)
 PY
   # chroma gate (Task 13) after each MASTER (.mov): no chroma staircase on the top strip; exit 6
   # on failure, master kept in $OUT, render_info.json NOT marked VERIFIED
@@ -413,7 +444,7 @@ PY
         DIAG_ERR="chroma gate: background-only staging failed for $name"
         exit 3
       fi
-      if ! (cd "$work/bgsite" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$bg_fps" --quality high --format png-sequence --output "$work/bgframes" > "$work/bg-render.log" 2>&1 < /dev/null) \
+      if ! (cd "$work/bgsite" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$bg_fps" --quality high --format png-sequence "${RANGE_FLAGS[@]}" --output "$work/bgframes" > "$work/bg-render.log" 2>&1 < /dev/null) \
          || [ ! -f "$work/bgframes/frame_000001.png" ]; then
         echo "chroma gate: background-only render FAILED for $name (see $work/bg-render.log, exit 3)" >&2
         DIAG_ERR="chroma gate: background-only render failed for $name"
@@ -486,6 +517,12 @@ if os.path.isfile(ip):
     info['container'] = 'mov'
     info['audio'] = 'vo+sfx'
     info['scenes'] = [{'file': s['file'], 'start': s['start'], 'end': s['end']} for s in scenes]
+    # 0.10.0 Task 5b: record the mux span actually used (the range, not the whole scene)
+    frames = os.environ.get('RENDER_FRAMES', 'all')
+    if frames != 'all':
+        fs, fe = (int(x) for x in frames.split('-'))
+        for sc in info['scenes']:
+            sc['mux'] = [round(sc['start'] + fs / fps, 6), round(sc['start'] + (fe + 1) / fps, 6)]
     with open(ip, 'w') as f:
         json.dump(info, f, indent=2)
 PY
