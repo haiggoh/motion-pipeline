@@ -113,3 +113,12 @@ def test_project_with_decisions_validates_on_load(tmp_path):
     json.dump(p, open(os.path.join(d, 'project.json'), 'w'))
     with pytest.raises(ValueError, match=r'decisions\.style'):
         project.load(d)
+
+
+# ---- 0.10.0 Task 6.1 (RED until 6.2): six clear questions, colour last ----
+
+NEW_IDS = ['text_mode', 'style', 'density', 'sfx', 'sfx_loudness', 'colour']
+
+
+def test_six_pages_colour_last():
+    assert [q.id for q in decisions.questions()] == NEW_IDS

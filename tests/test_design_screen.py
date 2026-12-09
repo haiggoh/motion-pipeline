@@ -596,3 +596,206 @@ async def test_quick_second_press_cancels_the_first_render(tmp_path, monkeypatch
         await asyncio.gather(first, second, return_exceptions=True)
         assert first.cancelled(), 'the first render must be cancelled by the second press'
         assert len(done) == 1, f'exactly one render_page completed, got {done}'
+
+
+# ---- 0.10.0 Task 6.1 (RED until 6.2): pick-to-advance wizard, action rows under the page ----
+
+async def _wait_title(scr, pilot, want, timeout=10):
+    import time
+
+    from textual.css.query import NoMatches
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        await pilot.pause(0.05)
+        task = getattr(scr, '_render_task', None)
+        if task is not None and not task.done():
+            continue
+        try:
+            if str(scr.query_one('#page-title').render()) == want:
+                return
+        except NoMatches:
+            continue
+    got = str(scr.query_one('#page-title').render())
+    raise AssertionError(f'page title never became {want!r} (got {got!r})')
+
+
+def _is_cyan(st) -> bool:
+    c = st.color
+    return c is not None and (c.name in ('bright_cyan', 'color(14)') or c.number == 14)
+
+
+@pytest.mark.asyncio
+async def test_skip_is_first_option_and_advances(tmp_path):
+    from motion_pipeline import decisions
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        radios = list(scr.query('#options RadioButton'))
+        assert str(radios[0].label).startswith('Skip'), str(radios[0].label)
+        assert decisions.SKIP_LABEL in str(radios[0].label)
+        await pilot.click(radios[0])
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        assert 'text_mode' not in scr._answers
+
+
+@pytest.mark.asyncio
+async def test_no_id_in_any_label(tmp_path):
+    from motion_pipeline import decisions
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        labels = [str(r.label) for r in scr.query('#options RadioButton')]
+        assert labels, 'no options rendered'
+        for l in labels:
+            assert '(' not in l, l
+        for l in (decisions.SKIP_LABEL, decisions.OTHER_LABEL):
+            assert l and '(' not in l, l
+
+
+@pytest.mark.asyncio
+async def test_pick_advances_and_locks_cyan_bold(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await pilot.click(scr.query_one('#opt-full', RadioButton))
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        assert scr._answers.get('text_mode') == 'full'
+        await choose(pilot, scr, 'prev')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        row = scr.query_one('#opt-full', RadioButton)
+        assert row.value
+        st = row.query_one('.toggle--label').rich_style
+        assert _is_cyan(st), f'picked row is not cyan: {st}'
+        assert st.bold, f'picked row is not bold: {st}'
+
+
+@pytest.mark.asyncio
+async def test_reclick_selected_answer_advances(tmp_path):
+    """Review Focus 2: re-picking the already-selected answer must advance too
+    (RadioSet.Changed does not fire for it — the click path handles it)."""
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await pilot.click(scr.query_one('#opt-full', RadioButton))
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await choose(pilot, scr, 'prev')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await pilot.click(scr.query_one('#opt-full', RadioButton))
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+
+
+@pytest.mark.asyncio
+async def test_other_field_grows_and_collapses(tmp_path):
+    from textual.widgets import TextArea
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await pilot.click(scr.query_one('#opt-other', RadioButton))
+        await pilot.pause()
+        ta = scr.query_one('#other', TextArea)
+        assert not ta.has_class('hidden'), 'Something else must reveal the text field'
+        assert ta.region.height == 1, f'starts one line high: {ta.region.height}'
+        text = '\n'.join(f'line {i}' for i in range(8))
+        ta.text = text
+        await pilot.pause()
+        assert ta.region.height == 6, f'grows with content, capped at 6: {ta.region.height}'
+        scr.query_one('#options').focus()
+        await pilot.pause()
+        assert ta.has_class('hidden') or ta.region.height <= 1, 'must collapse on blur'
+        assert ta.text == text, 'the full text is preserved, only the display collapses'
+        collapsed = [w for w in scr.query('Static') if '[…]' in str(w.render())]
+        assert collapsed, 'collapsed view must show the first line + " […]" marker'
+
+
+@pytest.mark.asyncio
+async def test_save_from_any_page(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await choose(pilot, scr, 'next')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await choose(pilot, scr, 'next')
+        await _wait_title(scr, pilot, 'Design decisions — 3 of 6: How many graphics')
+        await pilot.click(scr.query_one('#opt-key-moments', RadioButton))
+        await _wait_title(scr, pilot, 'Design decisions — 4 of 6: Sound effects')
+        await choose(pilot, scr, 'save')
+        await _wait_saved(scr, pilot)
+        assert _saved(d)['decisions'].get('density') == 'key-moments'
+
+
+@pytest.mark.asyncio
+async def test_action_rows_follow_page_not_pinned(tmp_path):
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        menu = scr.query_one('#actions')
+        body = scr.query_one('#body')
+        assert menu.region.y == body.region.y + body.region.height + 1, (menu.region, body.region)
+        ids = [a for a, _l in scr.ACTIONS] + ['back']
+        assert ids == ['prev', 'next', 'save', 'render-text', 'graphics', 'back'], ids
+        labels = [str(menu.get_option(a).label) for a in ids]
+        assert labels[-1] == 'Back to main menu', labels
+
+
+@pytest.mark.asyncio
+async def test_render_text_and_graphics_rows_gated(tmp_path):
+    app = MenuApp()                      # no project open: both rows dim
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        menu = scr.query_one('#actions')
+        assert menu.get_option('render-text').disabled
+        assert menu.get_option('graphics').disabled
+    app, d = _app_with_project(tmp_path)  # project with fresh timings: both enabled
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        menu = scr.query_one('#actions')
+        assert not menu.get_option('render-text').disabled
+        assert not menu.get_option('graphics').disabled
+
+
+@pytest.mark.asyncio
+async def test_legacy_decision_ids_load_and_are_ignored(tmp_path):
+    """Review Focus 3: a real 0.9.x project.json (all nine old ids) still loads — the legacy
+    ids validate — but the wizard ignores them."""
+    from motion_pipeline import project as project_mod
+    app, d = _app_with_project(tmp_path)
+    p = json.load(open(os.path.join(d, 'project.json')))
+    p['decisions'] = {'text_animation': 'typewriter', 'chapters': ['Intro'], 'skills': 'look-up',
+                      'style': 'bold-shapes'}
+    json.dump(p, open(os.path.join(d, 'project.json'), 'w'))
+    loaded = project_mod.load(d)
+    assert loaded['decisions']['text_animation'] == 'typewriter'
+    async with app.run_test(size=(100, 30)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        for legacy in ('text_animation', 'chapters', 'skills'):
+            assert legacy not in scr._answers, legacy
+        assert scr._answers.get('style') == 'bold-shapes'
