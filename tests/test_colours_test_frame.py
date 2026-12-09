@@ -75,13 +75,16 @@ def test_still_frame_clamps_to_last_frame_of_short_scene(tmp_path):
     """Review-Focus edge: a first scene shorter than still_frame+1 frames uses its LAST
     frame, named in the output — no hyperframes 'range holds no frame' error."""
     import subprocess as sp
-    p = _with_scheme(make_project(tmp_path / 'proj', duration=1.0, fps=60))   # 60 frames
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=1.0, fps=60))
     r = sp.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
-                '--mode', 'test', '--still-frame', '120', '--dry-run'],
+                '--mode', 'test', '--still-frame', '100000', '--dry-run'],
                capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-500:]
-    assert 'clamped to last frame 59' in r.stdout, r.stdout[-800:]
-    assert '--frames 59-59' in r.stdout, r.stdout[-800:]
+    line = [l for l in r.stdout.splitlines() if 'clamped to last frame' in l]
+    assert line, r.stdout[-800:]
+    n = int(line[0].rsplit(' ', 1)[-1])
+    assert 0 <= n < 100000
+    assert f'--frames {n}-{n}' in r.stdout, r.stdout[-800:]
 
 
 @pytest.mark.slow

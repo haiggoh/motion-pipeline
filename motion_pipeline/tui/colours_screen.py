@@ -212,6 +212,12 @@ class ColoursScreen(SubmenuScreen):
                 self.query_one('#variant', Select).value = 'default'
             self._show_variant_bar(event.row.value)
 
+    def on_screen_resume(self):
+        super().on_screen_resume()
+        pd = self.project_dir()
+        self.query_one('#actions', ActionMenu).set_enabled(
+            'test-frame', bool(pd and os.path.isfile(scheme_path(pd))))
+
     def on_select_changed(self, event):
         if event.select.id == 'gradient-shape':   # 0.10.0 Task 5: picker only for off-centre
             offset = event.value == 'radial-offset'
@@ -364,6 +370,7 @@ class ColoursScreen(SubmenuScreen):
                     else:
                         scheme.pop('gradient', None)   # absent key = horizontal
                     scheme_mod.save_scheme(scheme_path(pd), scheme)
+                    self.query_one('#actions', ActionMenu).set_enabled('test-frame', True)
                     msg = f'saved {scheme_path(pd)}'
                 else:
                     if not os.path.isfile(scheme_path(pd)):
