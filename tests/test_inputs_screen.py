@@ -252,7 +252,8 @@ async def test_engine_line_shows_model_states_and_retry_only_on_failure(tmp_path
         app._set_model_state('downloading 42%')
         await pilot.pause()
         assert 'downloading 42%' in str(scr.query_one('#engine-status', Static).render())
-        assert menu.get_option('retry-model').disabled
+        # 0.10.0 Task 4.2: the retry row is HIDDEN (not dimmed) until the state is failed:
+        assert 'retry-model' not in [o.id for o in menu.options], 'retry row hidden until failure'
         app._set_model_state('failed: boom')
         await pilot.pause()
         err_line = str(scr.query_one('#engine-status', Static).render())
