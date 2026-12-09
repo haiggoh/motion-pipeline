@@ -114,7 +114,11 @@ async def _save_with(tmp_path, monkeypatch, aligner, have_medium):
         scr = await open_inputs(pilot, app, d)
         scr.query_one('#aligner', Select).value = aligner
         await pilot.pause()
-        await save(pilot, scr)
+        from motion_pipeline.tui.app import MediumModelScreen
+        if aligner == 'whisper-medium' and isinstance(app.screen, MediumModelScreen):
+            await pilot.click('#btn-install')   # 0.10.0 Task 4.2: dialog confirms the pick
+        else:
+            await save(pilot, scr)
         for _ in range(50):
             await pilot.pause(0.1)
             if getattr(scr, '_timing_job', None) is not None:
@@ -195,6 +199,20 @@ async def _until(pilot, cond, tries=50):
     return False
 
 
+async def _pick_medium(pilot, app, scr):
+    """0.10.0 Task 4.2: picking whisper-medium with the model absent opens the install
+    dialog — Install now saves + downloads; with the model present there is no dialog."""
+    from test_inputs_screen import save
+
+    from motion_pipeline.tui.app import MediumModelScreen
+    scr.query_one('#aligner', Select).value = 'whisper-medium'
+    await pilot.pause()
+    if isinstance(app.screen, MediumModelScreen):
+        await pilot.click('#btn-install')
+    else:
+        await save(pilot, scr)
+
+
 @pytest.mark.asyncio
 async def test_failed_medium_download_enables_retry_and_retry_fetches_medium(tmp_path, monkeypatch):
     """Important 2: a failed medium download left the engine line frozen at 'downloading N%', the
@@ -204,9 +222,7 @@ async def test_failed_medium_download_enables_retry_and_retry_fetches_medium(tmp
     app, d, calls, open_inputs, save, choose = await _pilot_medium(tmp_path, monkeypatch, fail_first=True)
     async with app.run_test(size=(100, 40)) as pilot:
         scr = await open_inputs(pilot, app, d)
-        scr.query_one('#aligner', Select).value = 'whisper-medium'
-        await pilot.pause()
-        await save(pilot, scr)
+        await _pick_medium(pilot, app, scr)
         assert await _until(pilot, lambda: app.model_state.startswith('failed:')), app.model_state
         assert 'medium' in app.model_state
         assert 'failed:' in str(scr.query_one('#engine-status', Static).render())
@@ -225,9 +241,7 @@ async def test_engine_line_names_medium_for_a_medium_project(tmp_path, monkeypat
     app, d, calls, open_inputs, save, choose = await _pilot_medium(tmp_path, monkeypatch, fail_first=False)
     async with app.run_test(size=(100, 40)) as pilot:
         scr = await open_inputs(pilot, app, d)
-        scr.query_one('#aligner', Select).value = 'whisper-medium'
-        await pilot.pause()
-        await save(pilot, scr)
+        await _pick_medium(pilot, app, scr)
         assert await _until(pilot, lambda: getattr(scr, '_timing_job', None) is not None), calls
         app._set_model_state('ready')
         await pilot.pause()

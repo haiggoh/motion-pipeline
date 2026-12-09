@@ -537,6 +537,30 @@ class TestRendersScreen(_ChoiceModal):
         self.dismiss('kept')
 
 
+class MediumModelScreen(_ChoiceModal):
+    """0.10.0 Task 4.2: picking 'Whisper medium' while ggml-medium.bin is absent asks
+    Install now / Not now; the text names the ~1.5 GB download. Dismisses 'install' |
+    'not-now' | None (escape = Not now)."""
+    AUTO_FOCUS = '#btn-not-now'   # the safe choice has focus on open (see _ChoiceModal)
+    BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Not now', show=False)]
+
+    def compose(self):
+        with Vertical(id='overlay-box'):
+            yield Static('Download the whisper medium speech model?', id='overlay-title')
+            yield Static('ggml-medium.bin — about 1.5 GB, downloaded once and kept in the '
+                         'models folder. Timings then use medium (best for songs).',
+                         id='overlay-text')
+            with Horizontal(id='overlay-buttons'):
+                yield Button('Install now', id='btn-install')
+                yield Button('Not now', id='btn-not-now')
+
+    def on_button_pressed(self, event):
+        self.dismiss('install' if event.button.id == 'btn-install' else 'not-now')
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+
 class _RenderLog:
     """Wraps a render screen's RichLog: every line is logged AND 'progress: frame d/t scene i/n'
     lines (render_scene.sh) update the status line with an ETA (user 2026-11-30). run_command
@@ -610,7 +634,8 @@ class _ProgressLog:
 class InputsScreen(SubmenuScreen):
     TITLE = 'Transcript + voiceover'
     ACTIONS: ClassVar[list] = [('save', 'Save inputs + compute timings'),
-               ('retry-model', 'Retry speech model download')]   # Task 18 (B4): model installs itself
+               ('render-text', 'Render now — text animations only'),   # 0.10.0 Task 4.2: gated on fresh timings
+               ('retry-model', 'Retry speech model download')]   # Task 18 (B4): model installs itself; hidden until failed:
     CSS = '#actions { margin: 0; }'  # fit 80x24 with the engine-status line (Task 17)
     CSS += '#timing-log { display: none; height: 3; min-height: 1; }'  # shown when a timings job starts; 80x24 layout test decides
     CSS += '#timing-spinner, #timing-progress, #timing-stage { display: none; }'  # shown only while the job runs
@@ -618,6 +643,8 @@ class InputsScreen(SubmenuScreen):
     def compose_body(self):
         from textual.containers import Horizontal
         from textual.widgets import Input, Select
+
+        from .. import text_styles
         yield Label('Transcript path — .txt/.md/.rtf/.doc/.docx/.pdf (drag a file from Finder; '
                     'docx maps real headings, rtf/doc load as plain text via textutil)')
         yield PathInput(id='transcript', value='transcript.txt', accepts=TRANSCRIPT_EXTS)
@@ -635,6 +662,10 @@ class InputsScreen(SubmenuScreen):
                          ('Whisper (required)', 'whisper'),
                          ('Whisper medium — best for songs; 1.5 GB download when first chosen', 'whisper-medium')],
                          id='aligner', allow_blank=False, classes='variant-select')
+        with Horizontal(classes='path-row'):
+            yield Label('text animation')
+            yield Select([(s.label, name) for name, s in text_styles.STYLES.items()],
+                         id='text-style', allow_blank=False, classes='variant-select')
         yield Static('', id='status', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
         yield Static('', id='engine-status', classes='muted')  # Task 17: speech-model engine line
@@ -652,8 +683,11 @@ class InputsScreen(SubmenuScreen):
         from textual.widgets import Input, Select
 
         from .. import project as project_mod
+        from .. import text_styles
         self._update_engine_status()
+        self._sync_render_text()
         self._load_error = None
+        self._aligner_last = 'auto'
         pd = getattr(self.app, 'project_dir', None)
         if not pd:
             return
@@ -675,6 +709,8 @@ class InputsScreen(SubmenuScreen):
         self.query_one('#language', Select).value = p.get('language', 'auto')   # B4: auto default
         self._check_language_against_transcript(pd, p)
         self.query_one('#aligner', Select).value = p.get('aligner', 'auto')
+        self._aligner_last = p.get('aligner', 'auto')
+        self.query_one('#text-style', Select).value = p.get('text_style', text_styles.DEFAULT)
         self._sync_wpm_field()
         self._update_wpm_indicator()
 
@@ -762,6 +798,34 @@ class InputsScreen(SubmenuScreen):
             self._sync_wpm_field()
             self._update_wpm_indicator()
 
+    def on_select_changed(self, event) -> None:
+        """0.10.0 Task 4.2: picking 'Whisper medium' with the model absent asks Install now /
+        Not now (MediumModelScreen) instead of silently starting a 1.5 GB download."""
+        if event.select.id != 'aligner':
+            return
+        prev = getattr(self, '_aligner_last', None)
+        if event.value != prev:
+            self._aligner_last = event.value
+        if event.value != 'whisper-medium' or prev is None or prev == event.value:
+            return   # not a fresh pick of medium (prefill echo changes nothing)
+        from .. import align_whisper
+        try:
+            have_medium = align_whisper.find_engine('medium') is not None
+        except ValueError as e:
+            self.query_one('#error', Static).update(f'error: {e}')
+            return
+        if have_medium:
+            return
+        self.app.push_screen(MediumModelScreen(),
+                             callback=lambda r: self._on_medium_choice(r, prev))
+
+    def _on_medium_choice(self, result, prev) -> None:
+        from textual.widgets import Select
+        if result == 'install':
+            self.on_action('save')          # persist inputs, download medium, then time
+        else:
+            self.query_one('#aligner', Select).value = prev   # revert; nothing downloaded
+
     def _on_timing_done(self, rc: int) -> None:
         # user-reported crash (2026-11-21): the job can finish after the user left this screen
         # (e.g. entering step 4 mid-job) — then the widgets are gone from the DOM and
@@ -795,6 +859,7 @@ class InputsScreen(SubmenuScreen):
                     f'engine {timing["method"]}')
                 self.query_one('#error', Static).update('')
                 self._update_wpm_indicator()
+                self._sync_render_text()   # 0.10.0 Task 4.2: timings now fresh -> render-now enabled
                 return
             except Exception as e:
                 self.query_one('#error', Static).update(f'error: {e}')
@@ -812,7 +877,31 @@ class InputsScreen(SubmenuScreen):
             return
         self.query_one('#engine-status', Static).update(self.app._engine_line())
         menu = self.query_one('#actions')
-        menu.set_enabled('retry-model', self.app.model_state.startswith('failed:'))
+        failed = self.app.model_state.startswith('failed:')
+        menu.set_hidden('retry-model', not failed)   # 0.10.0 Task 4.2: hidden until failure
+        if failed:
+            menu.set_enabled('retry-model', True)
+
+    def _sync_render_text(self):
+        """0.10.0 Task 4.2: 'Render now — text animations only' is enabled only while the
+        saved timings are still fresh for the current inputs."""
+        if not self.query('#actions'):
+            return
+        pd = getattr(self.app, 'project_dir', None)
+        fresh = False
+        if pd:
+            from .. import align
+            from .. import project as project_mod
+            try:
+                fresh = align.timing_is_fresh(pd, project_mod.load(pd))
+            except Exception:
+                fresh = False
+        self.query_one('#actions').set_enabled('render-text', fresh)
+
+    def on_screen_resume(self):
+        super().on_screen_resume()
+        self._update_engine_status()   # re-check the hidden retry row on resume
+        self._sync_render_text()
 
     def on_action(self, action_id):
         if action_id == 'retry-model':
@@ -839,6 +928,25 @@ class InputsScreen(SubmenuScreen):
 
             self.run_worker(_dl, thread=True, exclusive=True, name='model-download')
             return
+        if action_id == 'render-text':
+            # 0.10.0 Task 4.2: save the text animation choice, then jump to the render step
+            import json
+
+            from textual.widgets import Select
+
+            from .. import project as project_mod
+            try:
+                pd = self.require_project()
+                if getattr(self, '_load_error', None):
+                    raise ValueError(self._load_error)
+                p = project_mod.load(pd)
+                p['text_style'] = self.query_one('#text-style', Select).value
+                project_mod.save(pd, p)
+            except (ValueError, json.JSONDecodeError) as e:
+                self.query_one('#error', Static).update(f'error: {e}')
+                return
+            self.app.goto_step('render')
+            return
         if action_id != 'save':
             return
         import json
@@ -861,12 +969,14 @@ class InputsScreen(SubmenuScreen):
                 p['wpm'] = int(raw_wpm) if raw_wpm else p.get('wpm', 140)
             p['language'] = self.query_one('#language', Select).value
             p['aligner'] = self.query_one('#aligner', Select).value
+            p['text_style'] = self.query_one('#text-style', Select).value   # 0.10.0 Task 4.2
             project_mod.save(pd, p)
             self._update_engine_status()   # 0.10.0 Task 4.1: engine line names the model just saved
             from .. import align_whisper
             if p['aligner'] == 'whisper-medium' and not align_whisper.find_engine('medium'):
-                self._download_medium_then_time(pd)   # 0.9.0 Task W: fetched only when chosen
-                return
+                if not getattr(self, '_medium_dl', False):
+                    self._download_medium_then_time(pd)   # 0.9.0 Task W: fetched only when chosen
+                return   # a running download queues the timings itself (_done) — Review Focus 5
             self._start_timing(pd)
         except (ValueError, json.JSONDecodeError) as e:
             self.query_one('#error', Static).update(f'error: {e}')
@@ -876,6 +986,7 @@ class InputsScreen(SubmenuScreen):
         then compute timings; a failed download shows the error and computes nothing."""
         from .. import align_whisper
         self._retry_model = 'medium'   # "Retry speech model download" now means this download
+        self._medium_dl = True   # 0.10.0 Task 4.2: Save mid-download must not start a second one
         self.app.model_state = 'medium downloading 0%'
         self._update_engine_status()
         self.query_one('#status', Static).update('saving inputs… downloading the whisper medium model…')
@@ -884,6 +995,7 @@ class InputsScreen(SubmenuScreen):
 
         def _done():
             self._retry_model = 'base'
+            self._medium_dl = False
             self.app._set_model_state('ready')
             self._start_timing(pd)
 
@@ -895,6 +1007,7 @@ class InputsScreen(SubmenuScreen):
                         self.app._set_model_state, f'medium downloading {round(d / max(t, 1) * 100)}%'))
                 self.app.call_from_thread(_done)
             except Exception as e:
+                self._medium_dl = False
                 self.app.call_from_thread(self.app._set_model_state, f'failed: whisper medium: {e}')
                 self.app.call_from_thread(self.query_one('#error', Static).update,
                                           f'error: whisper medium download failed: {e}')
@@ -1104,8 +1217,11 @@ class MenuApp(MenuAppBase):
             menus = scr.query('#actions')
             if menus:
                 menu = menus.first()
-                if any(o.id == 'retry-model' for o in menu.options):
-                    menu.set_enabled('retry-model', state.startswith('failed:'))
+                if any(aid == 'retry-model' for aid, _ in menu.actions):
+                    failed = state.startswith('failed:')
+                    menu.set_hidden('retry-model', not failed)   # 0.10.0 Task 4.2: hidden until failure
+                    if failed:
+                        menu.set_enabled('retry-model', True)
 
     def _engine_line(self):
         """Task 18 (B4): the engine line shows the live model state."""
