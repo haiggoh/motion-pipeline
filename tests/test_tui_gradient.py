@@ -149,5 +149,5 @@ def test_offset_glow_executes():
         assert out.returncode == 0, out.stderr
         vals.append((float(out.stdout.strip()), x, y))
     best = max(vals)
-    assert abs(best[1] - 1 / 3) < 0.2 and abs(best[2] - 2 / 3) < 0.2, best
+    assert abs(best[1] - 1 / 3) < 0.1 and abs(best[2] - 2 / 3) < 0.1, best
     assert best[0] > 0.9, best
