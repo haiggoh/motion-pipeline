@@ -386,8 +386,11 @@ async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page):
         await pilot.pause(0.2)
         f = app.focused
         assert isinstance(f, RadioSet) and f.id == 'options', f   # focus starts on the choices
+        before = str(scr.query_one('#page-title').render())
         await pilot.press('enter'); await pilot.pause(0.3)
         assert app.screen is scr, 'Enter on a fresh page must not leave the wizard'
+        after = str(scr.query_one('#page-title').render())
+        assert after != before, f'Enter on the focused choice must pick-and-advance: {before!r} -> {after!r}'
 
 
 @pytest.mark.asyncio
