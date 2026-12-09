@@ -86,3 +86,46 @@ def test_playbook_has_zones_and_manifest_entries(tmp_path):
     text = open(playbook.write_playbook(pd)).read()
     assert '[760, 440, 400, 200]' in text        # live zone rect in the zones table
     assert '`pulse`' in text                     # live manifest entry listed
+
+
+# ---- 0.10.0 Task 7.1 (RED until 7.2): style skill hints, consented look-up, conversational brief ----
+
+def _pb7(tmp_path, dec=None):
+    from motion_pipeline import project
+    pd = make_project(tmp_path / 'p7')
+    if dec is not None:
+        p = project.load(pd)
+        p['decisions'] = dec
+        project.save(pd, p)
+    return open(playbook.write_playbook(pd)).read()
+
+
+def test_style_hint_reaches_playbook(tmp_path):
+    """The chosen style's skill hint must reach the rendered playbook (the AI reads it there)."""
+    text = _pb7(tmp_path, {'style': '3d-lowpoly'})
+    assert 'Three.js' in text and '`three`' in text, 'style hint missing from the playbook'
+
+
+def test_skill_lookup_needs_two_consents(tmp_path):
+    """§11 carries both consent questions, and no install instruction precedes them."""
+    text = _pb7(tmp_path)
+    s11 = text.split('## 11 Skills', 1)[1]
+    may, per_find = 'May I look up skills', 'Use it?'
+    assert may in s11 and per_find in s11, s11
+    assert s11.index(may) < s11.index(per_find), 'consent (a) must precede consent (b)'
+    assert 'install' not in s11[:s11.index(per_find)].lower(), 'nothing may be installed before the per-find yes'
+
+
+def test_playbook_has_no_skills_question_in_ask_list(tmp_path):
+    """The legacy 'skills' decision is never asked: it must not appear in section 0's ask list."""
+    text = _pb7(tmp_path)     # no decisions at all: every question is skipped
+    s0 = text.split('## 0 Decisions already made', 1)[1].split('## 1', 1)[0]
+    ask = s0.split('Ask only these', 1)[1]
+    assert '`skills`' not in ask and 'Skills memory' not in ask, ask
+
+
+def test_playbook_builds_on_answers_rule_present(tmp_path):
+    """Phrase-level check: the playbook tells the AI to build on answers already given (copy whose
+    delivery IS the text)."""
+    text = _pb7(tmp_path, {'style': 'bold-shapes', 'density': 'key-moments'})
+    assert 'build on the answers already given' in text.lower(), 'conversation rule missing'
