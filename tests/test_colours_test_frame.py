@@ -122,7 +122,8 @@ def test_test_frame_real_render(tmp_path):
     from render_env import render_env_or_skip, require_disk_or_skip
     env = render_env_or_skip()
     require_disk_or_skip()
-    p = make_project(tmp_path / 'proj', duration=3.0, fps=60)   # the project's own default scheme
+    from projfix import make_project as pf_make_project   # writes the default DARK scheme.json
+    p = pf_make_project(tmp_path / 'proj')
     r = subprocess.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
                         '--mode', 'test', '--still-frame', '120'],
                        capture_output=True, text=True, cwd=ROOT, env=env)
