@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from test_render_gates import make_bin, make_project
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,5 +67,40 @@ def test_test_frame_is_frame_120(tmp_path):
     hf = open(calls).read()
     assert f'--start {120/60}' in hf and f'--end {121/60}' in hf, hf   # 120/60, 121/60 as python prints them
     assert out_png.exists(), 'test-frame PNG not written'
+    movs = [f for f in os.listdir(os.path.join(p, 'renders', 'default')) if f.endswith('.mov')]
+    assert not movs, movs
+
+
+def test_still_frame_clamps_to_last_frame_of_short_scene(tmp_path):
+    """Review-Focus edge: a first scene shorter than still_frame+1 frames uses its LAST
+    frame, named in the output — no hyperframes 'range holds no frame' error."""
+    import subprocess as sp
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=1.0, fps=60))   # 60 frames
+    r = sp.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
+                '--mode', 'test', '--still-frame', '120', '--dry-run'],
+               capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 0, r.stderr[-500:]
+    assert 'clamped to last frame 59' in r.stdout, r.stdout[-800:]
+    assert '--frames 59-59' in r.stdout, r.stdout[-800:]
+
+
+@pytest.mark.slow
+@pytest.mark.real_render
+def test_test_frame_real_render(tmp_path):
+    """M2 blocker, real toolchain (coordinator-run, NOT in the executor's gate): the real
+    render_cli --mode test --still-frame 120 produces scratch/test-render/default/_test_frame.png
+    at 1920x1080 and leaves no scene_*.mov. RED until the max_seconds cap is fixed."""
+    from render_env import render_env_or_skip, require_disk_or_skip
+    env = render_env_or_skip()
+    require_disk_or_skip()
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=3.0, fps=60))
+    r = subprocess.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
+                        '--mode', 'test', '--still-frame', '120'],
+                       capture_output=True, text=True, cwd=ROOT, env=env)
+    png = os.path.join(p, 'scratch', 'test-render', 'default', '_test_frame.png')
+    assert r.returncode == 0, r.stderr[-800:]
+    assert os.path.isfile(png), 'test-frame PNG missing'
+    from PIL import Image
+    assert Image.open(png).size == (1920, 1080), Image.open(png).size
     movs = [f for f in os.listdir(os.path.join(p, 'renders', 'default')) if f.endswith('.mov')]
     assert not movs, movs
