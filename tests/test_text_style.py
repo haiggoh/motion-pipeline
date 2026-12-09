@@ -43,8 +43,8 @@ def test_legacy_project_without_text_style_loads_and_defaults(tmp_path):
 
 def test_steps_has_text_animation_after_inputs():
     ids = [k for k, _ in STEPS]
-    assert ids == ['project', 'colours', 'fonts', 'zones', 'bgtest', 'inputs',
-                   'design', 'graphics', 'render'], ids
+    # 0.10.0 Task 3: zones/bgtest left the menu (keys 0-6); their screens stay wired in SCREENS
+    assert ids == ['project', 'colours', 'fonts', 'inputs', 'design', 'graphics', 'render'], ids
 
 
 def test_generate_refuses_unknown_text_style_with_valid_names(tmp_path):

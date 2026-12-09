@@ -99,3 +99,18 @@ async def test_shortcut_dim_without_project(tmp_path):
         assert not menu.get_option('next-step').disabled
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
         assert not app.screen.query_one('#actions').get_option('next-step').disabled
+
+
+@pytest.mark.asyncio
+async def test_shortcut_dim_on_colours_and_fonts_without_project():
+    """QC M1 row D: the next-step row is dim on EVERY screen that declares one when no
+    project is open — not only the launch screen (colours and fonts covered here)."""
+    app = MenuApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.push_screen(MenuScreen()); await pilot.pause()
+        for key in ('colours', 'fonts'):
+            app.push_screen(app.SCREENS[key]()); await pilot.pause()
+            menu = app.screen.query_one('#actions')
+            assert menu.get_option('next-step').disabled, key
+            app.pop_screen(); await pilot.pause()

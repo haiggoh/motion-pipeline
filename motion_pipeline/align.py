@@ -294,7 +294,9 @@ def measured_wpm(timing):
 # re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
 ALIGN_VERSION = 4   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections;
 #                     4 = 0.9.0 the 'whisper-medium' aligner (align_auto picks the model by name)
-ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043', 4: 'b7e54ee98ec01aa4'}
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043', 4: '57677f634306dbdc'}
+# 4 re-pinned 0.10.0: message text only (step renumbering, Task 3), no timing change — do NOT
+# bump ALIGN_VERSION for copy-only edits (that would re-align every project for zero change)
 _CURRENT = object()
 
 

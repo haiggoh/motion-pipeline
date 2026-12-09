@@ -116,6 +116,30 @@ def test_set_zone_cli_refuses_unknown_section(tmp_path, capsys):
     assert project_json_bytes(d) == before
 
 
+@pytest.mark.parametrize('rect', ['a,b,c,d',    # non-integer rect
+                                  '10,20,30',    # 3 values, not x,y,w,h
+                                  '10,20,0,0'])  # w/h <= 0
+def test_set_zone_cli_refuses_malformed_rect(tmp_path, capsys, rect):
+    """QC M1 row C (trust boundary): every malformed rect exits 2 and leaves project.json
+    byte-unchanged."""
+    d = make_project(tmp_path / 'p')
+    before = project_json_bytes(d)
+    rc = __main__.main(['--set-zone', d, '--section', 'Welcome', '--rect', rect])
+    assert rc == 2, capsys.readouterr()
+    assert project_json_bytes(d) == before
+
+
+@pytest.mark.parametrize('argv_tail', [['--rect', '10,20,100,100'],   # missing --section
+                                       ['--section', 'Welcome']])     # missing --rect
+def test_set_zone_cli_refuses_missing_args(tmp_path, capsys, argv_tail):
+    """QC M1 row C: --set-zone without --section or --rect exits 2, byte-unchanged."""
+    d = make_project(tmp_path / 'p')
+    before = project_json_bytes(d)
+    rc = __main__.main(['--set-zone', d] + argv_tail)
+    assert rc == 2, capsys.readouterr()
+    assert project_json_bytes(d) == before
+
+
 def test_clear_zones_cli_removes_one_then_all(tmp_path, capsys):
     d = make_project(tmp_path / 'p')
     __main__.main(['--set-zone', d, '--section', 'Welcome', '--rect', '10,20,100,100'])
@@ -142,9 +166,9 @@ def test_no_stale_step_numbers():
                 continue
             text = open(os.path.join(dirpath, f)).read()
             rel = os.path.relpath(os.path.join(dirpath, f), root)
-            for m in re.finditer(r'step ([0-9])', text):
+            for m in re.finditer(r'step ([0-9])', text, re.IGNORECASE):   # 0.10.0 QC M1: case-insensitive, 'Step 5' counts too
                 singles.append((rel, int(m.group(1))))
-            for m in re.finditer(r'([0-9])-([0-9]) step', text):
+            for m in re.finditer(r'([0-9])-([0-9]) step', text, re.IGNORECASE):
                 ranges.append((rel, (int(m.group(1)), int(m.group(2)))))
     bad = [h for h in singles if h[1] > 6]
     assert not bad, f'stale step numbers (menu keys are 0-6 now): {bad}'

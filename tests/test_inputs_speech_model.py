@@ -305,3 +305,26 @@ async def test_render_text_row_saves_style_and_opens_render_screen(tmp_path, mon
         await pilot.pause(0.3)
         assert isinstance(app.screen, RenderScreen), type(app.screen)
         assert project_json(d)['text_style'] == 'words-appear', project_json(d)
+
+
+@pytest.mark.asyncio
+async def test_escape_on_install_dialog_behaves_like_not_now(tmp_path, monkeypatch):
+    """QC M1 row G: Escape on the medium-install dialog dismisses it as 'Not now' — the
+    aligner Select reverts and nothing is downloaded or saved."""
+    from motion_pipeline.tui.app import MediumModelScreen
+
+    _have, calls = _mock_models(monkeypatch, have_medium=False)
+    monkeypatch.setenv('MP_MODELS_DIR', str(tmp_path / 'models'))
+    d = mk_project(tmp_path / 'proj', aligner='auto')
+    app = MenuApp()
+    async with app.run_test(size=(100, 40)) as pilot:
+        scr = await _open(pilot, app, d)
+        scr.query_one('#aligner', Select).value = 'whisper-medium'
+        await pilot.pause()
+        assert isinstance(app.screen, MediumModelScreen), type(app.screen)
+        await pilot.press('escape')
+        await pilot.pause()
+        assert app.screen is scr, type(app.screen)
+        assert scr.query_one('#aligner', Select).value == 'auto'
+        assert not calls, calls
+        assert project_json(d)['aligner'] == 'auto'
