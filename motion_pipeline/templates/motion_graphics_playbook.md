@@ -147,3 +147,7 @@ Current manifest entries: {manifest_entries}
 ## 11 Skills
 
 {skills_section}
+
+Conversation: the listed questions are a floor, not a script — build on the answers already given
+in section 0 ("you chose bold shapes and key moments — shall the key numbers punch in as big
+blocks?"), ask in the user's terms, and invite the user's own ideas.

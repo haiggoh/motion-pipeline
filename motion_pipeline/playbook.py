@@ -29,14 +29,21 @@ def _decisions_sections(p, chapter_names):
                 made.append(f'- {q.title} — the user\'s own brief: "{v["other"]}"')
             elif isinstance(v, list):
                 made.append(f'- {q.title} — {", ".join(v)}')
-            elif q.multi:                       # chapters given as free text
+            elif q.multi:                       # legacy chapters given as free text
                 made.append(f'- {q.title} — the user\'s own brief: "{v}"')
             else:
-                made.append(f'- {q.title} — {labels.get(v, v)}')
+                line = f'- {q.title} — {labels.get(v, v)}'
+                if q.id == 'style' and v in decisions.STYLE_SKILL_HINTS:
+                    line += f' (skill hint: {decisions.STYLE_SKILL_HINTS[v]})'
+                made.append(line)
         elif q.id in skipped:
             pick = 'pick any' if q.multi else 'pick one'
-            ask.append(f'- {q.title} (`{q.id}`, {pick}): '
-                       + ' / '.join(lbl for _id, lbl in opts) + ' / something else')
+            if q.id == 'style':
+                opt_txt = ' / '.join(f'{lbl} — {decisions.STYLE_SKILL_HINTS.get(pid, "built-ins")}'
+                                     for pid, lbl in opts)
+            else:
+                opt_txt = ' / '.join(lbl for _id, lbl in opts)
+            ask.append(f'- {q.title} (`{q.id}`, {pick}): ' + opt_txt + ' / something else')
     return ('\n'.join(made) or '(none yet — every question below is open)',
             '\n'.join(ask) or 'Nothing skipped — summarise the plan and ask for a go.')
 
@@ -80,16 +87,18 @@ _LOOKUP_HOW = ('search the web for popular 2D/3D motion-design skills/plugins, p
 
 
 def _skills_section(p, known_skills):
-    """part 2 Task 8: section 11 body — known skills from earlier projects + the look-up decision."""
-    v = p.get('decisions', {}).get('skills')
+    """0.10.0 Task 7, section 11 body: known skills from earlier projects + the two-consented
+    look-up. The legacy 'skills' decision is ignored — the look-up always needs both consents."""
     lines = ['Skills used in earlier projects:', known_skills, '']
-    if v == 'built-ins':
-        lines.append('Decision: built-ins only — do not look up skills on the web unless the user asks.')
-    elif isinstance(v, dict):
-        lines.append(f'Decision: the user\'s own brief: "{v["other"]}"')
-        lines.append('Otherwise: ' + _LOOKUP_HOW)
-    else:   # 'look-up', or skipped (section 0 asks it and the user agrees)
-        lines.append('Decision: look up skills — ' + _LOOKUP_HOW)
+    lines.append('The skills look-up needs TWO consents:')
+    lines.append('(a) Ask once: "May I look up skills that would suit this project?"')
+    lines.append('(b) For each find, ask: "I found <skill> (<stars> ★). It needs <dependency>, '
+                 'about <N> MB. Use it?" Nothing is installed without a yes to (b).')
+    lines.append('Research: ' + _LOOKUP_HOW)
+    lines.append('Compatibility: a skill or library is only proposed when it can run inside a '
+                 'hyperframes page under section 6 (the seeked timeline, no requestAnimationFrame/'
+                 'timers/unseeded random). Remotion and Motion Canvas are whole renderers of their '
+                 'own — use them as technique references unless you can show they fit.')
     lines.append('Record every skill you install in `ai_graphics/skills.json` '
                  '([{"name", "source", "stars", "installed_via", "used_for"}]) — the app merges it '
                  'into the projects-wide skills-used.json on the next playbook write.')

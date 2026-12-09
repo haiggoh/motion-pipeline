@@ -25,6 +25,17 @@ STYLE_OPTIONS = (
     ('illustrated', 'Animated vector illustrations and morphing shapes'),
 )
 
+# The hint passed to the AI for each style (playbook section 0) — one table with STYLE_OPTIONS.
+STYLE_SKILL_HINTS = {
+    'line-art': 'built-ins (`MP.drawOn`)',
+    'bold-shapes': 'built-ins',
+    'data-viz': 'built-ins; a chart skill if you find one',
+    'iconographic': 'built-ins + an icon set',
+    'kinetic-type': 'HyperFrames + GSAP skills (`hyperframes skills`)',
+    '3d-lowpoly': 'Three.js skill + the `three` dependency',
+    'illustrated': 'Motion Canvas / Remotion skills as technique references',
+}
+
 
 @dataclass
 class Question:

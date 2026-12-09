@@ -119,12 +119,10 @@ def test_playbook_lists_known_skills(tmp_path):
     assert used['gsap-flip']['projects'][0]['project'] == 'earlier'
 
 
-@pytest.mark.parametrize('dec, has, lacks', [
-    ('look-up', ['suggest 3–5', 'look up'], ['built-ins only']),
-    (None, ['look up'], ['built-ins only']),
-    ('built-ins', ['built-ins only', 'unless the user asks'], ['suggest 3–5']),
-])
-def test_skills_section_follows_decision(tmp_path, dec, has, lacks):
+@pytest.mark.parametrize('dec', ['look-up', 'built-ins', None])
+def test_skills_section_always_two_consents(tmp_path, dec):
+    """0.10.0 Task 7: the legacy 'skills' decision is ignored — section 11 always carries the
+    two-consented look-up, whatever the old project said."""
     root = _root(tmp_path)
     d = make_project(str(root / 'p'))
     p = project.load(d)
@@ -132,10 +130,8 @@ def test_skills_section_follows_decision(tmp_path, dec, has, lacks):
         p['decisions'] = {'skills': dec}
     project.save(d, p)
     s11 = _section(open(playbook.write_playbook(d)).read(), '11 Skills')
-    for h in has:
-        assert h in s11, (dec, h, s11)
-    for x in lacks:
-        assert x not in s11, (dec, x, s11)
+    assert 'May I look up skills' in s11 and 'Use it?' in s11, (dec, s11)
+    assert 'built-ins only' not in s11, (dec, s11)
 
 
 def test_check_graphics_validates_skills_json(tmp_path):
