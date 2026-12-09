@@ -679,8 +679,18 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
     rc = 0
     for v in variants:
         print(f'[render_cli] generate variant {v}', flush=True)
-        # Task 12 test_frames mode: a test render caps every scene at 60 frames (E7)
-        generate.generate(work, v, max_seconds=(60 / p['fps']) if mode == 'test' else None)
+        # Task 12 test_frames mode: a test render caps every scene at 60 frames (E7).
+        # 0.10.0 Task 5: --still-frame N needs frame N to EXIST — no 60-frame cap then;
+        # a first scene shorter than N clamps to its LAST frame (named in the output)
+        if mode == 'test' and still_frame is not None:
+            generate.generate(work, v, max_seconds=(still_frame + 1) / p['fps'])
+            sc0 = load_json(os.path.join(work, 'src', 'scenes.json'))[0]
+            n = max(1, round((sc0['end'] - sc0['start']) * p['fps']))
+            if still_frame >= n:
+                still_frame = n - 1
+                print(f'[render_cli] first scene has {n} frames — test frame clamped to last frame {still_frame}', flush=True)
+        else:
+            generate.generate(work, v, max_seconds=(60 / p['fps']) if mode == 'test' else None)
         if out:
             vout = out if len(variants) == 1 else os.path.join(out, v)
             suf = ''                       # explicit --out bypasses versioning
