@@ -71,6 +71,32 @@ def test_test_frame_is_frame_120(tmp_path):
     assert not movs, movs
 
 
+def test_still_frame_render_never_calls_preview(tmp_path):
+    """M2 integration bug: in --still-frame mode the master .mov is already removed, so the
+    preview step must be skipped entirely — never call audio_mux.preview, exit 0."""
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=3.0, fps=60))
+    b, calls = make_bin(tmp_path)
+    ff_log = tmp_path / 'ffmpeg-calls.log'
+    for name, body in (('ffmpeg', FAKE_FFMPEG), ('ffprobe', FAKE_FFPROBE)):
+        f = os.path.join(b, name)
+        open(f, 'w').write(body.replace('$FFMPEG_CALLS', str(ff_log)))
+        os.chmod(f, 0o755)
+    out_png = tmp_path / '_test_frame.png'
+    env = dict(os.environ)
+    env['PATH'] = b + ':' + VENV_BIN + ':' + env['PATH']
+    env['MP_NODE_MODULES'] = os.path.join(ROOT, 'node_modules')
+    env['MP_SKIP_CHROMA_GATE'] = '1'
+    env['FFMPEG_CALLS'] = str(ff_log)
+    env['MP_TEST_FRAME_OUT'] = str(out_png)
+    cmd = ['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
+           '--project', p, '--variant', 'default', '--mode', 'full', '--frames', '120-120']
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert out_png.exists()
+    ff = open(ff_log).read() if ff_log.exists() else ''
+    assert '_preview' not in ff, 'preview must be skipped in still-frame mode:\n' + ff[-600:]
+
+
 def test_still_frame_clamps_to_last_frame_of_short_scene(tmp_path):
     """Review-Focus edge: a first scene shorter than still_frame+1 frames uses its LAST
     frame, named in the output — no hyperframes 'range holds no frame' error."""
@@ -96,7 +122,7 @@ def test_test_frame_real_render(tmp_path):
     from render_env import render_env_or_skip, require_disk_or_skip
     env = render_env_or_skip()
     require_disk_or_skip()
-    p = _with_scheme(make_project(tmp_path / 'proj', duration=3.0, fps=60))
+    p = make_project(tmp_path / 'proj', duration=3.0, fps=60)   # the project's own default scheme
     r = subprocess.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
                         '--mode', 'test', '--still-frame', '120'],
                        capture_output=True, text=True, cwd=ROOT, env=env)

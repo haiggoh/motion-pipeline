@@ -503,7 +503,10 @@ fps = p['fps']
 scenes = json.load(open(os.path.join(proj_dir, 'src', 'scenes.json')))
 movs = [os.path.join(out, s['file'][:-5] + suffix + '.mov') for s in scenes]
 audio_mux.write_timeline(os.path.join(out, 'timeline.json'), scenes, fps, suffix)
-audio_mux.preview(movs, os.path.join(out, f'{variant}{suffix}_preview.mp4'))
+# 0.10.0 Task 5: a single-frame test render has no master and nothing to preview — skip it
+# (its .mov is already removed above; previewing would raise on the missing file)
+if not os.environ.get('MP_TEST_FRAME_OUT'):
+    audio_mux.preview(movs, os.path.join(out, f'{variant}{suffix}_preview.mp4'))
 timing = json.load(open(os.path.join(proj_dir, 'timing.json')))
 model = json.load(open(os.path.join(proj_dir, 'transcript_model.json')))
 vo = p.get('vo')
