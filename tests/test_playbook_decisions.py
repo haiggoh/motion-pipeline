@@ -26,11 +26,10 @@ def _section(text, heading):
 
 def test_section0_lists_answers_and_other_verbatim(tmp_path):
     brief = 'hand-drawn chalk look, "like a lecture board" — no neon'
-    text = _pb(tmp_path, {'style': 'bold-shapes', 'density': {'other': brief}, 'chapters': ['Welcome']})
+    text = _pb(tmp_path, {'style': 'bold-shapes', 'density': {'other': brief}})
     s0 = _section(text, '0 Decisions already made')
     assert '- Graphics style — Bold shapes' in s0, s0
-    assert f'- Graphic density — the user\'s own brief: "{brief}"' in s0, s0
-    assert '- Which chapters get graphics — Welcome' in s0, s0
+    assert f'- How many graphics — the user\'s own brief: "{brief}"' in s0, s0
     assert 'Start with questions' not in text
 
 
@@ -38,10 +37,9 @@ def test_section0_ask_only_lists_skipped(tmp_path):
     text = _pb(tmp_path, {'style': 'line-art'})
     s0 = _section(text, '0 Decisions already made')
     ask = s0.split('Ask only these', 1)[1]
-    assert '`density`' in ask and 'Key moments / Every chapter / Continuous' in ask, ask
+    assert '`density`' in ask and 'Key moments' in ask, ask
     assert '`style`' not in ask
-    # chapters' options come from the project's transcript sections
-    assert '`chapters`' in ask and 'Welcome / Explore' in ask, ask
+    assert '`chapters`' not in ask and '`skills`' not in ask   # legacy ids are never asked
 
 
 def test_nothing_skipped_says_ask_for_a_go(tmp_path):
@@ -55,7 +53,7 @@ def test_sfx_none_does_not_ask_loudness(tmp_path):
     assert '`sfx_loudness`' not in ask and '`sfx`' not in ask
 
 
-def test_no_decisions_asks_all_nine(tmp_path):
+def test_no_decisions_asks_all_six(tmp_path):
     s0 = _section(_pb(tmp_path), '0 Decisions already made')
     ask = s0.split('Ask only these', 1)[1]
     for q in decisions.questions():

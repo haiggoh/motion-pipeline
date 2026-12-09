@@ -8,12 +8,12 @@ Three layers, cheapest first:
    draws on the terminal's own background (probe 2026-12-07: TextArea/Switch/DataTable painted
    $surface grey in ansi mode until the theme set it to ansi_default).
 2. CSL_CSS — what variables cannot reach: frames, spacing, text-colour-only highlights.
-3. RadioChoice / CheckChoice — glyphs are Python class attributes, not CSS: plain ○/● and ☐/☑.
+3. RadioChoice — glyphs are a Python class attribute, not CSS: plain ○/●.
 Screens build toggles from here; tests/test_theme_guard.py fails on any screen that shows the
 stock look, and on a RadioButton/Checkbox constructed anywhere else.
 """
 from textual.theme import Theme
-from textual.widgets import Checkbox, RadioButton
+from textual.widgets import RadioButton
 
 MP_THEME = Theme(
     name='motion-pipeline',
@@ -154,6 +154,8 @@ RadioSet:focus { border: none; background-tint: ansi_default 0%; }
 RadioSet > RadioButton { background: ansi_default; color: ansi_default; border: none; padding: 0; height: auto; width: 1fr; }
 RadioSet > RadioButton > .toggle--button { background: ansi_default; color: ansi_bright_black; }
 RadioSet > RadioButton.-on > .toggle--button { color: ansi_bright_blue; }
+/* 0.10.0 Task 6: the PICKED answer reads cyan + bold (the wizard's lock-in signal) */
+RadioSet > RadioButton.-on > .toggle--label { color: ansi_bright_cyan; text-style: bold; }
 RadioSet > RadioButton > .toggle--label { background: ansi_default; }
 RadioSet:focus > RadioButton.-selected > .toggle--label,
 RadioSet:blur > RadioButton.-selected > .toggle--label { background: ansi_default; color: ansi_bright_blue; text-style: none; }
@@ -225,10 +227,3 @@ class RadioChoice(RadioButton):
         return '●' if self.value else '○'
 
 
-class CheckChoice(Checkbox):
-    """A plain ☐/☑ instead of '▐X▌' (whose unchecked faint X read as checked)."""
-    BUTTON_LEFT = BUTTON_RIGHT = ''
-
-    @property
-    def BUTTON_INNER(self):
-        return '☑' if self.value else '☐'

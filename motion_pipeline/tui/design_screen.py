@@ -1,50 +1,96 @@
-"""DesignScreen — the 'Design decisions' wizard (part 2 Part B Task 5), replacing 'Text animation'.
+"""DesignScreen — the 'Design decisions' wizard (0.10.0 Task 6): six questions, pick-to-advance.
 
-One page per decisions.questions() row; answers land in project.json's menu-owned `decisions`
-key (answered ids only — skipping REMOVES the id), and page 1's preset also writes `text_style`.
-The chapters page needs fresh saved timings; sfx_loudness is dropped when sfx == 'none'."""
-import json
+One page per decisions.questions() row plus a summary page after the last. Answers land in
+project.json's menu-owned `decisions` key (answered ids only — skipping REMOVES the id).
+Picking an option (mouse or Enter, INCLUDING re-picking the current one) records it and
+advances; Skip is the first option and advances without recording; Something else opens a
+growing free-text field and does NOT auto-advance. Action rows are the ordinary ActionMenu
+directly under the page: prev/next/save on every page, render-text + graphics gated, Back last.
+Legacy 0.9.x decision ids load but are ignored here."""
 import os
 from typing import ClassVar
 
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Checkbox, RadioButton, RadioSet, Static, TextArea
+from textual import events
+from textual.containers import Vertical
+from textual.widgets import RadioButton, RadioSet, Static, TextArea
 
-from .. import align, decisions
+from .. import decisions
 from .. import project as project_mod
-from ..util import read_text
 from .base import SubmenuScreen
-from .theme import CheckChoice, RadioChoice
+from .theme import RadioChoice
 
-OTHER_PARTS = ('#other', '#counter', '#other-note')   # the Something-else field and what belongs to it
+OTHER_MAX_LINES = 6   # the Something-else field grows to at most this many lines
+
+
+class _OtherArea(TextArea):
+    """Blur does not bubble (events.Blur, bubble=False) — collapse via the widget itself."""
+
+    def _on_blur(self, event: events.Blur) -> None:
+        super()._on_blur(event)
+        if isinstance(self.screen, DesignScreen):
+            self.screen._collapse_other()
+
+
+class PickRadioSet(RadioSet):
+    """A RadioSet that posts Changed for EVERY user pick — including re-clicking the already
+    pressed button, which the stock set swallows (it bounces the value off and back). One pick,
+    one Changed, mouse or keyboard."""
+
+    def _on_radio_button_changed(self, event: RadioButton.Changed) -> None:
+        if not event.radio_button.value and self._pressed_button is event.radio_button:
+            super()._on_radio_button_changed(event)      # restores value=True
+            self.post_message(self.Changed(self, event.radio_button))
+            return
+        super()._on_radio_button_changed(event)
 
 
 class DesignScreen(SubmenuScreen):
     TITLE = 'Design decisions'
-    ACTIONS: ClassVar[list] = []          # the wizard's buttons live in the page body
-    BODY_FILL = True
-    # base.py's Checkbox padding-top lines checkboxes up with 3-row input rows; a choice list is 1 row each
-    CSS = '#page Checkbox { padding: 0; height: 1; }'
+    ACTIONS: ClassVar[list] = [('prev', '‹ Previous question'), ('next', 'Next question ›'),
+                               ('save', 'Save decisions'),
+                               ('render-text', 'Render now — text animations only'),
+                               ('graphics', 'Add motion graphics')]
+    BODY_FILL = False
+    CSS = '#other { height: 1; min-height: 1; border: none; }'   # Something-else: one line high, no frame
 
     def compose_body(self):
         yield Static('', id='page-title', classes='title')
         with Vertical(id='page'):
             yield Static('…', id='page-body')
+
+    def compose_after_actions(self):
         yield Static('', id='status', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
 
     async def on_mount(self):
         self._page = 0
         self._answers = {}
+        self._last_pick = None
         self._load_saved()
         await self.render_page()
+        self._sync_gates()
+
+    def on_screen_resume(self):
+        super().on_screen_resume()
+        self._sync_gates()
 
     # ---- state -------------------------------------------------------------
     def _qs(self):
         return decisions.questions()
 
     def current_id(self):
-        return self._qs()[self._page].id
+        qs = self._qs()
+        return qs[self._page].id if self._page < len(qs) else None
+
+    def goto_page(self, qid):
+        self._page = [q.id for q in self._qs()].index(qid)
+        self._start_render()
+
+    def answer_current(self, value):
+        self._answers[self.current_id()] = value
+
+    def skip_current(self):
+        self._answers.pop(self.current_id(), None)
 
     def _project(self):
         pd = getattr(self.app, 'project_dir', None)
@@ -60,207 +106,165 @@ class DesignScreen(SubmenuScreen):
         _pd, p = self._project()
         if p:
             for k, v in p.get('decisions', {}).items():
-                self._answers[k] = v
-            # an older project's text_style is the page-1 answer when no decision was saved yet
-            if 'text_animation' not in self._answers and p.get('text_style'):
-                self._answers['text_animation'] = p['text_style']
+                if k not in decisions.LEGACY_IDS:
+                    self._answers[k] = v
 
-    def goto_page(self, qid):
-        self._collect_page()          # navigation keeps the current page's selection too
-        self._page = [q.id for q in self._qs()].index(qid)
-        self._start_render()
-
+    # ---- rendering ---------------------------------------------------------
     def _start_render(self):
-        """Every page render goes through here, so _render_task always names the one in flight
-        (0.9.5: Back/Next/Skip rendered untracked, and the title flips before the old body goes)."""
+        """Every page render goes through here, so _render_task always names the one in flight."""
         import asyncio
         prior = getattr(self, '_render_task', None)
         if prior is not None and not prior.done():
-            prior.cancel()          # two quick presses run one render, not two interleaved
+            prior.cancel()
         self._render_task = asyncio.get_running_loop().create_task(self.render_page())
 
-    def answer_current(self, value):
-        self._answers[self.current_id()] = value
-
-    def skip_current(self):
-        self._answers.pop(self.current_id(), None)
-
-    def chapters_disabled(self):
-        pd, p = self._project()
-        if not pd or p is None:
-            return True
-        try:
-            return not align.timing_is_fresh(pd, p)
-        except (ValueError, OSError):
-            return True
-
-    # ---- rendering ---------------------------------------------------------
     async def render_page(self):
-        import asyncio  # noqa: F401  (loop handle kept via _render_task)
+        import asyncio  # noqa: F401
         qs = self._qs()
-        q = qs[self._page]
         title = self.query_one('#page-title', Static)
-        title.update(f'Design decisions — {self._page + 1} of {len(qs)}: {q.title}')
         page = self.query_one('#page', Vertical)
         await page.remove_children()
-        if q.id == 'chapters':
-            await self._render_chapters(page)
-        else:
-            await self._render_single(page, q)
-        row = []
-        if self._page > 0:
-            row.append(Button('‹ Back', id='back'))
-        row.append(Button('Skip — let the AI ask', id='skip'))
-        if self._page < len(qs) - 1:
-            row.append(Button('Next ›', id='next'))
-        else:
-            row.append(Button('Save', id='save', variant='primary'))
+        if self._page >= len(qs):
+            title.update('Design decisions — summary')
             await page.mount(Static(self._summary_text(), id='summary', classes='muted'))
-        await page.mount(Horizontal(*row, id='page-buttons'))
-        # 0.9.2: start on the choices — focus on the bottom menu made Enter leave without saving
-        first = [w for w in page.query('#options, #page Checkbox, #page-buttons Button') if not w.disabled]
-        if first:
-            first[0].focus()
+        else:
+            q = qs[self._page]
+            title.update(f'Design decisions — {self._page + 1} of {len(qs)}: {q.title}')
+            await self._render_single(page, q)
+        self._sync_gates()
+        if page.query('#options'):
+            page.query_one('#options').focus()   # focus starts on the choices, never the menu
 
     async def _render_single(self, page, q):
-        buttons = [RadioChoice(f'{label}  ({preset})', id=f'opt-{preset}') for preset, label in q.options]
-        buttons.append(RadioChoice('Something else:', id='opt-other'))
-        rs = RadioSet(*buttons, id='options')
+        buttons = [RadioChoice(decisions.SKIP_LABEL, id='opt-skip')]
+        buttons += [RadioChoice(label, id=f'opt-{preset}') for preset, label in q.options]
+        buttons.append(RadioChoice(decisions.OTHER_LABEL, id='opt-other'))
+        rs = PickRadioSet(*buttons, id='options')
         await page.mount(rs)
-        await page.mount(TextArea(id='other', classes='hidden'))
+        await page.mount(_OtherArea(id='other', classes='hidden'))
+        await page.mount(Static('', id='other-collapsed', classes='muted hidden'))
         await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted hidden'))
         cur = self._answers.get(q.id)
-        if isinstance(cur, str) and cur in {p for p, _l in q.options}:
-            rs.query_one(f'#opt-{cur}', RadioButton).value = True
-        elif isinstance(cur, dict):
-            rs.query_one('#opt-other', RadioButton).value = True
+        if isinstance(cur, dict):
+            with rs.prevent(RadioButton.Changed):   # prefilling must not look like a pick
+                b = rs.query_one('#opt-other', RadioButton)
+                b.value = True
+                rs._pressed_button = b
             self._show_other(True)
             ta = page.query_one('#other', TextArea)
-            ta.text = cur.get('other', '')
+            ta.text = cur['other']
             self.on_other_changed(ta.text)
-
-    async def _render_chapters(self, page):
-        disabled = self.chapters_disabled()
-        if disabled:
-            await page.mount(Static('needs saved timings (step 3) — answer after the first align',
-                              id='chapters-disabled', classes='feedback-error'))
-        pd, _p = self._project()
-        names = []
-        if pd and os.path.isfile(os.path.join(pd, 'transcript_model.json')):
-            try:
-                names = [sec['name'] for sec in json.loads(read_text(os.path.join(pd, 'transcript_model.json')))['sections']]
-            except (ValueError, OSError):
-                names = []
-        cur = self._answers.get('chapters')
-        cur_list = cur if isinstance(cur, list) else []
-        self._chapter_names = {}
-        for i, name in enumerate(names):
-            cb = CheckChoice(name, id=f'chk-{i}', disabled=disabled)
-            self._chapter_names[f'chk-{i}'] = name
-            if name in cur_list:
-                cb.value = True
-            await page.mount(cb)
-        other_cb = CheckChoice('Something else:', id='chk-other', disabled=disabled)
-        await page.mount(other_cb)
-        await page.mount(Static('free text replaces the chapter picks', id='other-note', classes='muted hidden'))
-        await page.mount(TextArea(id='other', classes='hidden'))
-        await page.mount(Static(decisions.counter_text(''), id='counter', classes='muted hidden'))
-        if isinstance(cur, dict):
-            other_cb.value = True
-            self._show_other(True)
-            page.query_one('#other', TextArea).text = cur.get('other', '')
-            self.on_other_changed(cur.get('other', ''))
+        elif isinstance(cur, str) and cur in {p for p, _l in q.options}:
+            with rs.prevent(RadioButton.Changed):
+                b = rs.query_one(f'#opt-{cur}', RadioButton)
+                b.value = True
+                rs._pressed_button = b
 
     def _summary_text(self):
         lines = []
         for q in self._qs():
             v = self._answers.get(q.id)
-            lines.append(f'{q.title} — {v if v is not None else "skipped — the AI will ask"}')
+            if v is None:
+                lines.append(f'{q.title} — skipped — the AI asks')
+            elif isinstance(v, dict):
+                lines.append(f'{q.title} — the user\'s own brief')
+            else:
+                lines.append(f'{q.title} — {dict(q.options).get(v, v)}')
         return '\n'.join(lines)
 
-    # ---- events ------------------------------------------------------------
-    def _show_other(self, show):
-        for sel in OTHER_PARTS:
-            for w in self.query(sel):
-                w.set_class(not show, 'hidden')
-
-    def on_other_changed(self, text):
-        if not self.query('#counter'):
-            return
-        counter = self.query_one('#counter', Static)
-        counter.update(decisions.counter_text(text))
-        over = decisions.word_count(text) > decisions.WORD_LIMIT
-        counter.set_class(over, '-over')
-
-    def on_text_area_changed(self, event: TextArea.Changed):
-        self.on_other_changed(event.text_area.text)
-
-    def on_checkbox_changed(self, event: Checkbox.Changed):
-        if event.checkbox.id == 'chk-other' and self.query('#other'):
-            ta = self.query_one('#other', TextArea)
-            self._show_other(event.checkbox.value)
-            if event.checkbox.value:
-                self.on_other_changed(ta.text)
-
+    # ---- picking -----------------------------------------------------------
     def on_radio_set_changed(self, event: RadioSet.Changed):
-        if not self.query('#other'):
-            return
-        rs = self.query_one('#options', RadioSet)
-        pressed = rs.pressed_button
-        ta = self.query_one('#other', TextArea)
-        self._show_other(pressed is not None and pressed.id == 'opt-other')
-        if pressed is not None and pressed.id == 'opt-other':
-            self.on_other_changed(ta.text)
+        pressed = event.radio_set.pressed_button
+        if pressed is not None:
+            self._pick(pressed)
 
-    def on_button_pressed(self, event: Button.Pressed):
-        bid = event.button.id
-        if bid == 'back':
-            self._collect_page()          # keep the current page's selection
-            if self._page > 0:
-                self._page -= 1
-                self._start_render()
-        elif bid == 'skip':
-            self.skip_current()
+    def _pick(self, radio):
+        qid = self.current_id()
+        if qid is None:
+            return
+        rid = radio.id
+        # one user click can dispatch RadioSet.Changed more than once, and a duplicate may
+        # arrive even after the user navigated back — swallow both: a duplicate is either for
+        # the page we just left (last_pick) or names a button that is not the current set's
+        # pressed button (stale set). A legit re-click is the current set's pressed button.
+        lp = getattr(self, '_last_pick', None)
+        if lp and lp[0] == rid and self._page == lp[1] + 1:
+            return
+        sets = self.query('#options')
+        if sets and radio is not sets[0].pressed_button:
+            return
+        q = self._qs()[self._page]
+        if rid not in ('opt-skip', 'opt-other') and rid.removeprefix('opt-') not in {p for p, _l in q.options}:
+            return          # stale event from a previous page's radio set
+        if rid == 'opt-skip':
+            self._answers.pop(qid, None)
+            self._last_pick = (rid, self._page)
             self._advance()
-        elif bid == 'next':
-            self._collect_page()
+        elif rid == 'opt-other':
+            radio.value = True
+            self._show_other(True)
+            self.query_one('#other', TextArea).focus()
+        else:
+            self._answers[qid] = rid.removeprefix('opt-')
+            radio.value = True
+            self._last_pick = (rid, self._page)
             self._advance()
-        elif bid == 'save':
-            self._collect_page()
-            self.save()
 
     def _advance(self):
-        if self._page < len(self._qs()) - 1:
+        if self._page < len(self._qs()):
             self._page += 1
             self._start_render()
 
     def _collect_page(self):
-        q = self._qs()[self._page]
-        if q.id == 'chapters':
-            other = self.query_one('#other', TextArea).text if not self.query_one('#other').has_class('hidden') else ''
-            if other.strip():   # mutually exclusive, and the page says so: free text wins
-                self._answers['chapters'] = {'other': other}
-            else:
-                chosen = [self._chapter_names.get(cb.id, str(cb.label))
-                          for cb in self.query('#page Checkbox') if cb.value and cb.id != 'chk-other']
-                if chosen:
-                    self._answers['chapters'] = chosen
-                else:
-                    self._answers.pop('chapters', None)
+        qid = self.current_id()
+        if qid is None or not self.query('#options'):
             return
-        rs = self.query_one('#options', RadioSet)
-        sel = [r for r in rs.query(RadioButton) if r.value]
+        sel = [r for r in self.query_one('#options', RadioSet).query(RadioButton) if r.value]
         if not sel:
             return
         rid = sel[0].id
-        if rid == 'opt-other':
+        if rid == 'opt-skip':
+            self._answers.pop(qid, None)
+        elif rid == 'opt-other':
             text = self.query_one('#other', TextArea).text
             if text.strip():
-                self._answers[q.id] = {'other': text}
+                self._answers[qid] = {'other': text}
             else:
-                self._answers.pop(q.id, None)
+                self._answers.pop(qid, None)
         else:
-            self._answers[q.id] = rid.removeprefix('opt-')
+            self._answers[qid] = rid.removeprefix('opt-')
+
+    # ---- actions -----------------------------------------------------------
+    def on_action(self, action_id):
+        if action_id == 'prev':
+            if self._page > 0:
+                self._page -= 1
+                self._start_render()
+        elif action_id == 'next':
+            self._advance()
+        elif action_id == 'save':
+            self.save()
+        elif action_id == 'render-text':
+            self.save()
+            self.app.goto_step('render')
+        elif action_id == 'graphics':
+            self.save()
+            self.app.goto_step('graphics')
+
+    def _sync_gates(self):
+        if not self.query('#actions'):
+            return
+        menu = self.query_one('#actions')
+        pd = getattr(self.app, 'project_dir', None)
+        fresh = False
+        if pd:
+            from .. import align
+            try:
+                fresh = align.timing_is_fresh(pd, project_mod.load(pd))
+            except Exception:
+                fresh = False
+        menu.set_enabled('render-text', fresh)
+        menu.set_enabled('graphics', bool(getattr(self.app, 'graphics_step_enabled', lambda: False)()))
 
     def save(self):
         err = self.query_one('#error', Static)
@@ -269,15 +273,50 @@ class DesignScreen(SubmenuScreen):
         try:
             pd = self.require_project()
             p = project_mod.load(pd)
+            self._collect_page()
             d = dict(self._answers)
             if d.get('sfx') == 'none':
                 d.pop('sfx_loudness', None)
             p['decisions'] = d
-            page1 = d.get('text_animation')
-            if isinstance(page1, str):
-                p['text_style'] = page1
             project_mod.save(pd, p)                    # validate() re-checks decisions
             left = decisions.skipped(p)
             status.update(f'saved {len(d)} decisions — {len(left)} left for the AI')
         except (ValueError, OSError) as e:
             err.update(f'error: {e}')
+
+    # ---- something-else field ----------------------------------------------
+    def _show_other(self, show):
+        for sel in ('#other', '#counter'):
+            for w in self.query(sel):
+                w.set_class(not show, 'hidden')
+        for w in self.query('#other-collapsed'):
+            w.set_class(True, 'hidden') if show else w.set_class(False, 'hidden')
+        if show:
+            ta = self.query_one('#other', TextArea)
+            ta.styles.height = 1
+            ta.styles.min_height = 1
+
+    def _collapse_other(self):
+        ta = self.query_one('#other', TextArea)
+        if ta.has_class('hidden'):
+            return
+        first = ta.text.splitlines()[0] if ta.text.strip() else ''
+        self.query_one('#other-collapsed', Static).update(first + ' […]' if first else '')
+        for sel in ('#other', '#counter'):
+            for w in self.query(sel):
+                w.set_class(True, 'hidden')
+        for w in self.query('#other-collapsed'):
+            w.set_class(False, 'hidden')
+
+    def on_other_changed(self, text):
+        if not self.query('#counter'):
+            return
+        counter = self.query_one('#counter', Static)
+        counter.update(decisions.counter_text(text))
+        over = decisions.word_count(text) > decisions.WORD_LIMIT
+        counter.set_class(over, '-over')
+        ta = self.query_one('#other', TextArea)
+        ta.styles.height = min(OTHER_MAX_LINES, max(1, text.count('\n') + 1))
+
+    def on_text_area_changed(self, event: TextArea.Changed):
+        self.on_other_changed(event.text_area.text)

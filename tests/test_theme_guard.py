@@ -82,7 +82,7 @@ async def test_no_screen_shows_the_stock_look(tmp_path, name, size):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('size', SIZES)
-@pytest.mark.parametrize('page', ['style', 'chapters'])
+@pytest.mark.parametrize('page', ['style'])
 async def test_design_pages_with_something_else_open(tmp_path, page, size, monkeypatch):
     """The design wizard mounts its widgets per page, and the Something-else TextArea only shows
     once picked — walk those states too, not just the first paint."""
@@ -94,7 +94,7 @@ async def test_design_pages_with_something_else_open(tmp_path, page, size, monke
         scr = await _mount(app, pilot, 'design')
         scr.goto_page(page)
         await _settle(pilot, 20)
-        await pilot.click('#opt-other' if page == 'style' else '#chk-other')
+        await pilot.click('#opt-other')
         await _settle(pilot, 8)
         assert scr.query_one('#other').display
         assert _leaks(scr) == [], f'design/{page} at {size}:\n' + '\n'.join(_leaks(scr))

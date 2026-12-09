@@ -19,6 +19,8 @@ def _decisions_sections(p, chapter_names):
     made, ask = [], []
     skipped = set(decisions.skipped(p))
     for q in decisions.questions():
+        if q.id in decisions.LEGACY_IDS:   # 0.10.0 Task 6: never ask or list legacy ids
+            continue
         opts = q.options or tuple((c, c) for c in chapter_names)
         labels = dict(opts)
         if q.id in dec:

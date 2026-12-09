@@ -4,7 +4,7 @@ import os
 
 import pytest
 from projfix import make_project
-from textual.widgets import Button, RadioButton, RadioSet
+from textual.widgets import RadioButton, RadioSet
 from tui_probe import choose, on_screen
 
 from motion_pipeline.tui.app import STEPS, MenuApp
@@ -12,22 +12,20 @@ from motion_pipeline.tui.design_screen import DesignScreen
 
 
 async def _wait_page(scr, pilot, qid):
+    """Wait until the named question's page is fully rendered (title + options mounted)."""
     from motion_pipeline import decisions
     qs = decisions.questions()
     i = [q.id for q in qs].index(qid)
     want = f'Design decisions — {i + 1} of {len(qs)}: {qs[i].title}'
+    await _wait_title(scr, pilot, want)
     import time
 
     from textual.css.query import NoMatches
     deadline = time.monotonic() + 10     # generous: -n 12 starves the event loop
     while time.monotonic() < deadline:
         await pilot.pause(0.05)
-        task = getattr(scr, '_render_task', None)
-        if task is not None and not task.done():
-            continue                     # the title updates FIRST; the body is still mounting
         try:
-            if (str(scr.query_one('#page-title').render()) == want
-                    and scr.query('#page-buttons')):   # mounted last by render_page
+            if str(scr.query_one('#page-title').render()) == want and scr.query('#options RadioButton'):
                 return
         except NoMatches:
             continue
@@ -62,17 +60,11 @@ async def test_counter_updates_live(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         assert isinstance(app.screen, DesignScreen)
-        scr.goto_page('chapters')                      # the page with the Something-else TextArea
-        await _wait_page(scr, pilot, 'chapters')
-        from textual.css.query import NoMatches
-        for _ in range(100):
-            await pilot.pause(0.05)
-            try:
-                ta = scr.query_one('#other'); break
-            except NoMatches:
-                continue
-        else:
-            raise AssertionError('#other never mounted')
+        scr.goto_page('style')
+        await _wait_page(scr, pilot, 'style')
+        await pilot.click('#opt-other')          # Something else reveals the TextArea
+        await pilot.pause()
+        ta = scr.query_one('#other')
         ta.text = 'a b c'
         ta.post_message(type(ta).Changed(ta))   # the real TextArea.Changed path
         await pilot.pause()
@@ -87,16 +79,12 @@ async def test_over_limit_is_red_and_still_saves(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        scr.goto_page('chapters')
-        await _wait_page(scr, pilot, 'chapters')
-        from textual.css.query import NoMatches
-        for _ in range(100):
-            await pilot.pause(0.05)
-            try:
-                scr.query_one('#other'); break
-            except NoMatches:
-                continue
+        scr.goto_page('style')
+        await _wait_page(scr, pilot, 'style')
+        await pilot.click('#opt-other')
+        await pilot.pause()
         text = ' '.join(['w'] * 201)
+        scr.query_one('#other').text = text
         scr.on_other_changed(text)
         await pilot.pause()
         counter = scr.query_one('#counter')
@@ -107,7 +95,7 @@ async def test_over_limit_is_red_and_still_saves(tmp_path):
         scr.answer_current({'other': text})
         scr.save()
         await pilot.pause()
-        assert _saved(d)['decisions']['chapters'] == {'other': text}
+        assert _saved(d)['decisions']['style'] == {'other': text}
 
 
 @pytest.mark.asyncio
@@ -146,41 +134,6 @@ async def test_answer_then_skip_removes_key(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_page1_preset_writes_text_style(tmp_path):
-    app, d = _app_with_project(tmp_path)
-    async with app.run_test(size=(100, 30)) as pilot:
-        scr = DesignScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        assert scr.current_id() == 'text_animation'
-        preset = next(iter(__import__('motion_pipeline.text_styles', fromlist=['STYLES']).STYLES))
-        scr.answer_current(preset)
-        scr.save()
-        await pilot.pause()
-        assert _saved(d)['text_style'] == preset
-        assert _saved(d)['decisions']['text_animation'] == preset
-
-
-@pytest.mark.asyncio
-async def test_chapters_disabled_before_timings(tmp_path):
-    app, d = _app_with_project(tmp_path)          # fresh project: no fresh timings yet
-    async with app.run_test(size=(100, 30)) as pilot:
-        scr = DesignScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        scr.goto_page('chapters')
-        await _wait_page(scr, pilot, 'chapters')
-        assert scr.chapters_disabled(), 'chapters page must be disabled without fresh timings'
-        scr.answer_current('key-moments')          # another page saves fine
-        scr.goto_page('density')
-        await _wait_page(scr, pilot, 'density')
-        scr.answer_current('key-moments')
-        scr.save()
-        await pilot.pause()
-        assert _saved(d)['decisions']['density'] == 'key-moments'
-
-
-@pytest.mark.asyncio
 async def test_menu_step_reaches_wizard(_isolated_config, tmp_path):
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
@@ -197,40 +150,19 @@ async def test_menu_step_reaches_wizard(_isolated_config, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_page1_lists_styles_and_saves(tmp_path):
-    """Ported from test_text_style.py: the wizard's page 1 IS the data-driven style list."""
-    from motion_pipeline import text_styles
+async def test_style_page_lists_the_style_table(tmp_path):
+    """The Graphics style page renders decisions.STYLE_OPTIONS, Skip first, Something else last."""
+    from motion_pipeline import decisions
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        assert scr.current_id() == 'text_animation'
-        radios = list(scr.query('#options RadioButton'))
-        assert len(radios) == len(text_styles.STYLES) + 1   # + the 'Something else' row
-        labels = [str(r.label) for r in radios]
-        assert all(st.label in labels[i] for i, st in enumerate(text_styles.STYLES.values())), labels
-        target = 'typewriter'
-        scr.answer_current(target)
-        scr.save()
-        await pilot.pause()
-        assert _saved(d)['text_style'] == target
-
-
-@pytest.mark.asyncio
-async def test_page1_is_data_driven(tmp_path, monkeypatch):
-    from motion_pipeline import text_styles
-    extra = text_styles.TextStyle(label='Zigzag (test row)', granularity='word', css='',
-                                 layout=lambda *a: [], tween_js=lambda: '')
-    monkeypatch.setitem(text_styles.STYLES, 'zigzag', extra)
-    app, d = _app_with_project(tmp_path)
-    async with app.run_test(size=(100, 30)) as pilot:
-        scr = DesignScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        radios = list(scr.query('#options RadioButton'))
-        assert len(radios) == len(text_styles.STYLES) + 1
-        assert any('Zigzag (test row)' in str(r.label) for r in radios)
+        scr.goto_page('style')
+        await _wait_page(scr, pilot, 'style')
+        ids = [r.id for r in scr.query('#options RadioButton')]
+        assert ids[0] == 'opt-skip' and ids[-1] == 'opt-other', ids
+        assert ids[1:-1] == [f'opt-{p}' for p, _l in decisions.STYLE_OPTIONS], ids
 
 
 @pytest.mark.asyncio
@@ -257,14 +189,16 @@ async def test_sfx_none_drops_loudness_on_disk(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
-        scr.answer_current('subtle')
-        scr.goto_page('sfx_loudness'); await _wait_page(scr, pilot, 'sfx_loudness')
-        scr.answer_current('prominent')
-        scr.save(); await pilot.pause()
+        await pilot.click('#opt-subtle')          # pick-to-advance lands on sfx_loudness
+        await _wait_page(scr, pilot, 'sfx_loudness')
+        await pilot.click('#opt-prominent')       # lands on colour
+        await _wait_page(scr, pilot, 'colour')
+        await choose(pilot, scr, 'save'); await _wait_saved(scr, pilot)
         assert _saved(d)['decisions']['sfx_loudness'] == 'prominent'
         scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
-        scr.answer_current('none')            # change sfx to none AFTER loudness was saved
-        scr.save(); await pilot.pause()
+        await pilot.click('#opt-none')            # change sfx to none AFTER loudness was saved
+        await _wait_page(scr, pilot, 'sfx_loudness')
+        await choose(pilot, scr, 'save'); await _wait_saved(scr, pilot)
         dec = _saved(d)['decisions']
         assert dec['sfx'] == 'none' and 'sfx_loudness' not in dec, dec
 
@@ -290,42 +224,39 @@ async def test_reentry_prefills_saved_answers(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_navigation_buttons_and_summary_page(tmp_path):
+async def test_navigation_and_summary_page(tmp_path):
+    from motion_pipeline import decisions
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
-        await _wait_page(scr, pilot, 'text_animation')
-        scr.query_one('#next', Button).press()
+        await _wait_page(scr, pilot, 'text_mode')
+        await choose(pilot, scr, 'next')
+        await _wait_page(scr, pilot, 'style')
+        assert scr.current_id() == 'style', scr.current_id()
+        await choose(pilot, scr, 'prev')
         await _wait_page(scr, pilot, 'text_mode')
         assert scr.current_id() == 'text_mode', scr.current_id()
-        scr.query_one('#back', Button).press()
-        await _wait_page(scr, pilot, 'text_animation')
-        assert scr.current_id() == 'text_animation', scr.current_id()
-        from motion_pipeline import decisions
         scr.goto_page(decisions.questions()[-1].id)
         await _wait_page(scr, pilot, decisions.questions()[-1].id)
-        assert scr.query('#save'), 'last page must have the Save button'
+        await choose(pilot, scr, 'next')          # past the last question -> the summary page
+        await _wait_title(scr, pilot, 'Design decisions — summary')
         summary = str(scr.query_one('#summary').render())
-        assert 'skipped — the AI will ask' in summary, summary
+        assert 'skipped — the AI asks' in summary, summary
 
 
 @pytest.mark.asyncio
-async def test_click_radio_button_through_next_and_save(tmp_path):
-    """Real UI path: click a RadioButton (not answer_current), Next, Save."""
+async def test_click_radio_button_then_save_from_the_landed_page(tmp_path):
+    """Real UI path: click a RadioButton (pick-to-advance), then Save from the page it lands on."""
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_page(scr, pilot, 'text_animation')
         scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
-        await pilot.click('#opt-line-art')
-        await pilot.pause()
-        scr.query_one('#next', Button).press()
+        await pilot.click('#opt-line-art')        # advances to density
         await _wait_page(scr, pilot, 'density')
-        scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
-        scr.query_one('#save', Button).press()
+        await choose(pilot, scr, 'save')
         await _wait_saved(scr, pilot)
         assert _saved(d)['decisions']['style'] == 'line-art', _saved(d).get('decisions')
 
@@ -345,47 +276,11 @@ async def test_wait_page_returns_only_once_the_page_is_fully_mounted(tmp_path, m
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
-        await _wait_page(scr, pilot, 'text_animation')
+        await _wait_page(scr, pilot, 'text_mode')
         scr.goto_page('style')
         await _wait_page(scr, pilot, 'style')
-        assert scr.query('#back') and scr.query('#next'), 'buttons must be mounted when the wait returns'
+        assert scr.query('#actions'), 'action rows must be mounted when the wait returns'
         assert scr.query('#options RadioButton'), 'options must be mounted when the wait returns'
-
-
-@pytest.mark.asyncio
-async def test_click_chapter_checkbox_through_save(tmp_path, monkeypatch):
-    """BLOCKER regression: clicking a chapter Checkbox must save the section NAME (str), not Content."""
-    import json as _json
-
-    from motion_pipeline import align
-    monkeypatch.setattr(align, 'timing_is_fresh', lambda pd, p=None: True)
-    app, d = _app_with_project(tmp_path)
-    model = _json.load(open(os.path.join(d, 'transcript_model.json')))
-    model['sections'] = [{'name': 'Intro'}, {'name': 'Chorus 2'}]
-    _json.dump(model, open(os.path.join(d, 'transcript_model.json'), 'w'))
-    async with app.run_test(size=(100, 30)) as pilot:
-        scr = DesignScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
-        assert not scr.chapters_disabled()
-        from textual.css.query import NoMatches
-        for _ in range(100):                       # checkboxes mount after the title
-            await pilot.pause(0.05)
-            try:
-                scr.query_one('#chk-1'); break
-            except NoMatches:
-                continue
-        else:
-            raise AssertionError('#chk-1 never mounted')
-        await pilot.click('#chk-1')
-        await pilot.pause()
-        scr.goto_page('skills'); await _wait_page(scr, pilot, 'skills')
-        scr.query_one('#save', Button).press()
-        await _wait_saved(scr, pilot)
-        dec = _saved(d).get('decisions', {})
-        assert dec.get('chapters') == ['Chorus 2'], dec
-        assert str(scr.query_one('#error').render()) == '', scr.query_one('#error').render()
 
 
 @pytest.mark.asyncio
@@ -412,104 +307,77 @@ async def test_decisions_page_layout_and_theme(tmp_path, size):
             # toggle--button is a component class in Textual 8, not a DOM node — read its visual style
             bg = rb.get_visual_style('toggle--button').background
             assert bg is None or bg.ansi == -1, f'{rb.id} toggle paints: {bg}'
-        await pilot.click(f'#{opts[0].id}')
+        await pilot.click(f'#{opts[1].id}')       # a real option (opts[0] is Skip): pick-to-advance
         await pilot.pause(0.3)
+        await choose(pilot, scr, 'prev')           # back to the style page to inspect the picked row
+        await _wait_page(scr, pilot, 'style')
+        rs = scr.query_one('#options', RadioSet)
         on_rb = [r for r in rs.query(RadioButton) if r.value]
         assert on_rb and on_rb[0].get_visual_style('toggle--button').foreground.ansi == 12, 'on toggle is not blue'
-        last = opts[-1]
-        btns = scr.query_one('#page-buttons')
-        assert btns.region.y - last.region.bottom <= 1, (last.region, btns.region)
+        last = list(rs.query(RadioButton))[-1]
+        actions = scr.query_one('#actions')
+        assert actions.region.y - last.region.bottom <= 1, (last.region, actions.region)
         other = scr.query_one('#other')
         assert other.styles.display == 'none', f'#other visible before picked: {other.styles.display}'
         assert other.region.height == 0, other.region
-        y_before = btns.region.y
+        y_before = actions.region.y
         await pilot.click('#opt-other')
         await pilot.pause(0.4)
         assert scr.query_one('#other').styles.display != 'none'
         assert scr.query_one('#other').region.height > 0
-        assert scr.query_one('#page-buttons').region.y > y_before, 'buttons must move down when Other shows'
-
-
-async def _chapters_page(tmp_path, pilot_size, monkeypatch):
-    import json as _json
-
-    from motion_pipeline import align
-    monkeypatch.setattr(align, 'timing_is_fresh', lambda pd, p=None: True)
-    app, d = _app_with_project(tmp_path)
-    model = _json.load(open(os.path.join(d, 'transcript_model.json')))
-    model['sections'] = [{'name': 'Intro'}, {'name': 'Verse 1'}, {'name': 'Chorus'}]
-    _json.dump(model, open(os.path.join(d, 'transcript_model.json'), 'w'))
-    return app
+        assert scr.query_one('#actions').region.y > y_before, 'action rows must move down when Other shows'
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('size', [(80, 24), (120, 45)])
-async def test_toggles_draw_plain_circle_and_box_glyphs(tmp_path, size, monkeypatch):
-    """0.9.2 (dogfood 0.9.1): the toggles still drew Textual's stock '▐●▌' / '▐X▌' blocks, and an
-    unchecked box showed a faint X. Approved look: ○ / ● and ☐ / ☑, nothing around them."""
-    app = await _chapters_page(tmp_path, size, monkeypatch)
+async def test_toggles_draw_plain_circle_glyphs(tmp_path, size):
+    """0.9.2 (dogfood 0.9.1): the radios must not draw Textual's stock '▐●▌' block. Approved look:
+    ○ / ●, nothing around them."""
+    app, d = _app_with_project(tmp_path)
     async with app.run_test(size=size) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
+        await pilot.click('#opt-line-art')        # pick-to-advance, then back to inspect
+        await pilot.pause(0.3)
+        await choose(pilot, scr, 'prev'); await _wait_page(scr, pilot, 'style')
         opts = list(scr.query_one('#options', RadioSet).query(RadioButton))
-        await pilot.click(f'#{opts[0].id}'); await pilot.pause(0.3)
         texts = [str(rb.render()) for rb in opts]
-        assert texts[0].lstrip().startswith('●'), texts[0]
-        assert all(t.lstrip().startswith('○') for t in texts[1:]), texts
-        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
-        await pilot.click('#chk-1'); await pilot.pause(0.3)
-        boxes = [str(scr.query_one(f'#chk-{i}').render()) for i in range(3)]
-        assert boxes[1].lstrip().startswith('☑') and boxes[0].lstrip().startswith('☐'), boxes
-        for t in texts + boxes:
+        assert texts[1].lstrip().startswith('●'), texts[1]
+        assert all(t.lstrip().startswith('○') for i, t in enumerate(texts) if i != 1), texts
+        for t in texts:
             assert not set(t) & set('▐▌X'), f'stock toggle glyph left in {t!r}'
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('size', [(80, 24), (120, 45)])
-async def test_chapter_checkboxes_are_single_spaced(tmp_path, size, monkeypatch):
-    """0.9.2: each chapter checkbox took two rows (base.py's Checkbox padding-top for 3-row input
-    rows) — the chapter list must read like the radio list, one row per choice."""
-    app = await _chapters_page(tmp_path, size, monkeypatch)
-    async with app.run_test(size=size) as pilot:
-        scr = DesignScreen()
-        app.push_screen(scr)
-        await pilot.pause()
-        scr.goto_page('chapters'); await _wait_page(scr, pilot, 'chapters')
-        ys = [scr.query_one(f'#{i}').region.y for i in ('chk-0', 'chk-1', 'chk-2', 'chk-other')]
-        assert [b - a for a, b in zip(ys, ys[1:])] == [1, 1, 1], ys
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('page', ['style', 'chapters'])
-async def test_something_else_parts_hidden_until_picked(tmp_path, page, monkeypatch):
-    """0.9.2: the word counter (and on the chapters page the 'free text replaces…' note) showed
-    while Something else was unpicked; they belong to the field and appear with it."""
-    app = await _chapters_page(tmp_path, (100, 30), monkeypatch)
+@pytest.mark.parametrize('page', ['style'])
+async def test_something_else_parts_hidden_until_picked(tmp_path, page):
+    """0.9.2: the word counter belongs to the Something-else field — hidden until it is picked,
+    and collapsed away again on blur."""
+    app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page(page); await _wait_page(scr, pilot, page)
-        parts = ['#other', '#counter'] + (['#other-note'] if page == 'chapters' else [])
-        for p in parts:
+        for p in ('#other', '#counter'):
             assert scr.query_one(p).region.height == 0, f'{p} shows before Something else is picked'
-        await pilot.click('#opt-other' if page == 'style' else '#chk-other'); await pilot.pause(0.4)
-        for p in parts:
+        await pilot.click('#opt-other'); await pilot.pause(0.4)
+        for p in ('#other', '#counter'):
             assert scr.query_one(p).region.height > 0, f'{p} still hidden after Something else picked'
-        await pilot.click('#chk-other' if page == 'chapters' else f'#{scr.query(RadioButton).first().id}')
-        await pilot.pause(0.4)
-        for p in parts:
-            assert scr.query_one(p).region.height == 0, f'{p} stays after Something else is un-picked'
+        scr.query_one('#options').focus(); await pilot.pause(0.4)   # blur collapses the field
+        for p in ('#other', '#counter'):
+            assert scr.query_one(p).region.height == 0, f'{p} stays visible after blur'
+        assert scr.query_one('#other-collapsed').region.height > 0, 'collapsed preview must show'
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('page', ['style', 'chapters'])
-async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page, monkeypatch):
+@pytest.mark.parametrize('page', ['style'])
+async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page):
     """0.9.2 review (pty dogfood): focus started on the bottom 'Back to main menu' item, so ↓ moved
-    nowhere visible and Enter LEFT the wizard without saving. Arrows must move between choices."""
-    app = await _chapters_page(tmp_path, (100, 30), monkeypatch)
+    nowhere visible and Enter LEFT the wizard without saving. Focus must start on the choices."""
+    app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
@@ -517,10 +385,7 @@ async def test_each_page_opens_with_focus_on_its_choices(tmp_path, page, monkeyp
         scr.goto_page(page); await _wait_page(scr, pilot, page)
         await pilot.pause(0.2)
         f = app.focused
-        if page == 'style':
-            assert isinstance(f, RadioSet) and f.id == 'options', f
-        else:
-            assert f is not None and f.id == 'chk-0', f
+        assert isinstance(f, RadioSet) and f.id == 'options', f   # focus starts on the choices
         await pilot.press('enter'); await pilot.pause(0.3)
         assert app.screen is scr, 'Enter on a fresh page must not leave the wizard'
 
@@ -544,10 +409,10 @@ async def test_reentry_paints_the_saved_choice_filled_and_moves_it_on_a_new_pick
         await pilot.pause(0.2)
         glyph = {r.id: str(r.render()).lstrip()[0] for r in scr2.query('#options RadioButton')}
         assert glyph['opt-data-viz'] == '●' and list(glyph.values()).count('●') == 1, glyph
-        other = next(i for i in glyph if i not in ('opt-data-viz', 'opt-other'))
-        await pilot.click(f'#{other}'); await pilot.pause(0.3)
+        await pilot.click('#opt-line-art'); await pilot.pause(0.3)   # pick-to-advance leaves the page
+        await choose(pilot, scr2, 'prev'); await _wait_page(scr2, pilot, 'style')
         glyph = {r.id: str(r.render()).lstrip()[0] for r in scr2.query('#options RadioButton')}
-        assert glyph[other] == '●' and glyph['opt-data-viz'] == '○', glyph
+        assert glyph['opt-line-art'] == '●' and glyph['opt-data-viz'] == '○', glyph
 
 
 @pytest.mark.asyncio
@@ -560,15 +425,13 @@ async def test_next_and_back_renders_are_tracked(tmp_path):
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
-        await _wait_page(scr, pilot, 'text_animation')
-        for bid, want in (('next', 'text_mode'), ('back', 'text_animation'), ('skip', 'text_mode')):
-            scr.on_button_pressed(Button.Pressed(scr.query_one(f'#{bid}', Button)))
+        await _wait_page(scr, pilot, 'text_mode')
+        for action, want in (('next', 'style'), ('prev', 'text_mode'), ('next', 'style')):
+            scr.on_action(action)
             task = getattr(scr, '_render_task', None)
-            assert task is not None and not task.done(), f'{bid}: its page render is not tracked'
+            assert task is not None and not task.done(), f'{action}: its page render is not tracked'
             await task
-            # the NEW page's buttons, not the old one's: Back exists exactly off page 1
-            assert scr.current_id() == want, (bid, scr.current_id())
-            assert bool(scr.query('#back')) == (want != 'text_animation'), bid
+            assert scr.current_id() == want, (action, scr.current_id())
 
 
 @pytest.mark.asyncio
@@ -580,7 +443,7 @@ async def test_quick_second_press_cancels_the_first_render(tmp_path, monkeypatch
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
-        await _wait_page(scr, pilot, 'text_animation')
+        await _wait_page(scr, pilot, 'text_mode')
         done = []
         orig = scr.render_page
         async def slow():
@@ -588,9 +451,9 @@ async def test_quick_second_press_cancels_the_first_render(tmp_path, monkeypatch
             await orig()
             done.append(1)
         monkeypatch.setattr(scr, 'render_page', slow)
-        scr.on_button_pressed(Button.Pressed(scr.query_one('#next', Button)))
+        scr.on_action('next')
         first = scr._render_task
-        scr.on_button_pressed(Button.Pressed(scr.query_one('#next', Button)))
+        scr.on_action('next')
         second = scr._render_task
         assert first is not second, 'each press starts its own tracked render'
         await asyncio.gather(first, second, return_exceptions=True)
@@ -650,12 +513,16 @@ async def test_no_id_in_any_label(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
-        labels = [str(r.label) for r in scr.query('#options RadioButton')]
-        assert labels, 'no options rendered'
-        for l in labels:
-            assert '(' not in l, l
-        for l in (decisions.SKIP_LABEL, decisions.OTHER_LABEL):
-            assert l and '(' not in l, l
+        radios = list(scr.query('#options RadioButton'))
+        assert radios, 'no options rendered'
+        for r in radios:
+            preset = r.id.removeprefix('opt-')
+            assert f'({preset})' not in str(r.label), \
+                f'id {preset!r} in brackets leaked into label {r.label!r}'
+        for q in decisions.questions():
+            for preset, label in q.options:
+                assert f'({preset})' not in label, (q.id, preset, label)
+        assert decisions.SKIP_LABEL and decisions.OTHER_LABEL
 
 
 @pytest.mark.asyncio
@@ -673,7 +540,7 @@ async def test_pick_advances_and_locks_cyan_bold(tmp_path):
         await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
         row = scr.query_one('#opt-full', RadioButton)
         assert row.value
-        st = row.query_one('.toggle--label').rich_style
+        st = row.get_visual_style('toggle--label').rich_style   # computed style of the picked row's text
         assert _is_cyan(st), f'picked row is not cyan: {st}'
         assert st.bold, f'picked row is not bold: {st}'
 
@@ -754,7 +621,7 @@ async def test_action_rows_follow_page_not_pinned(tmp_path):
         assert menu.region.y == body.region.y + body.region.height + 1, (menu.region, body.region)
         ids = [a for a, _l in scr.ACTIONS] + ['back']
         assert ids == ['prev', 'next', 'save', 'render-text', 'graphics', 'back'], ids
-        labels = [str(menu.get_option(a).label) for a in ids]
+        labels = [str(menu.get_option(a).prompt) for a in ids]
         assert labels[-1] == 'Back to main menu', labels
 
 
@@ -769,6 +636,11 @@ async def test_render_text_and_graphics_rows_gated(tmp_path):
         assert menu.get_option('render-text').disabled
         assert menu.get_option('graphics').disabled
     app, d = _app_with_project(tmp_path)  # project with fresh timings: both enabled
+    from motion_pipeline import align, project as project_mod
+    tp = os.path.join(d, 'timing.json')
+    doc = json.load(open(tp))
+    doc['inputs'] = align.inputs_fingerprint(d, project_mod.load(d))
+    json.dump(doc, open(tp, 'w'))
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)

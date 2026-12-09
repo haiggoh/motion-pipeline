@@ -5,10 +5,9 @@ import os
 import pytest
 from projfix import make_project
 
-from motion_pipeline import decisions, project, text_styles
+from motion_pipeline import decisions, project
 
-IDS = ['text_animation', 'text_mode', 'style', 'density', 'chapters',
-       'colour', 'sfx', 'sfx_loudness', 'skills']
+IDS = ['text_mode', 'style', 'density', 'sfx', 'sfx_loudness', 'colour']   # 0.10.0 Task 6
 
 
 def test_question_order_and_preset_ids():
@@ -18,24 +17,13 @@ def test_question_order_and_preset_ids():
     assert [p for p, _l in by_id['text_mode'].options] == \
         ['full', 'keywords', 'takeover', 'keywords-takeover']
     assert [p for p, _l in by_id['style'].options] == \
-        ['line-art', 'bold-shapes', 'data-viz', 'iconographic']
+        [p for p, _l in decisions.STYLE_OPTIONS]
     assert [p for p, _l in by_id['density'].options] == \
         ['key-moments', 'every-chapter', 'continuous']
     assert [p for p, _l in by_id['colour'].options] == ['accent', 'full-palette']
     assert [p for p, _l in by_id['sfx'].options] == ['subtle', 'cinematic', 'none']
     assert [p for p, _l in by_id['sfx_loudness'].options] == ['quiet', 'balanced', 'prominent']
-    assert [p for p, _l in by_id['skills'].options] == ['look-up', 'built-ins']
-    assert by_id['chapters'].multi is True
-    assert all(not q.multi for q in qs if q.id != 'chapters')
-
-
-def test_text_animation_options_follow_styles_table(monkeypatch):
-    row = text_styles.TextStyle(label='Test Row', granularity='word', css='', layout=lambda *a: [],
-                                tween_js=lambda: '')
-    monkeypatch.setitem(text_styles.STYLES, 'test-row', row)
-    opts = {q.id: q for q in decisions.questions()}['text_animation'].options
-    assert 'test-row' in [p for p, _l in opts]
-    assert [p for p, _l in opts] == list(text_styles.STYLES)   # read at call time, table order
+    assert all(not q.multi for q in qs)
 
 
 def test_unknown_preset_names_the_key():
@@ -84,7 +72,7 @@ def test_skipped_lists_absent_ids_and_hides_loudness_when_no_sfx():
     p = {'decisions': {'sfx': 'none', 'style': 'bold-shapes'}}
     s = decisions.skipped(p)
     assert 'style' not in s and 'sfx_loudness' not in s
-    assert 'text_mode' in s and 'skills' in s
+    assert 'text_mode' in s and 'skills' not in s      # legacy ids are never listed
     p2 = {'decisions': {'sfx': 'subtle'}}
     assert 'sfx_loudness' in decisions.skipped(p2)
     assert set(decisions.skipped({})) == set(IDS)   # no decisions key at all: every question skipped
