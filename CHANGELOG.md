@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.10.1] — 2026-12-10 — VO track mono
+
+- **The VO track in the masters is mono, as documented.** It was written stereo: ffmpeg applied the SFX track's channel count to both tracks. Scene masters, re-muxed masters and the joined full master now carry VO mono + SFX stereo (both pcm_s24le 48 kHz). Your editor shows the VO as one mono channel instead of a duplicated pair; masters rendered before 0.10.1 are unchanged until re-rendered or re-muxed.
+
 ## [0.10.0] — 2026-12-10 — lighter menus, gradient shapes, text-only renders
 
 - **Submenus no longer number their action rows** — the numbers implied a mandatory order; a row is just a row now.
