@@ -109,7 +109,8 @@ def test_still_frame_clamps_to_last_frame_of_short_scene(tmp_path):
     line = [l for l in r.stdout.splitlines() if 'clamped to last frame' in l]
     assert line, r.stdout[-800:]
     n = int(line[0].rsplit(' ', 1)[-1])
-    assert 0 <= n < 100000
+    # M4 review: pin the clamped value — the sample's first scene is 250 frames at 60 fps, last = 249
+    assert n == 249, f'clamp must be the first scene\'s last frame 249, got {n}'
     assert f'--frames {n}-{n}' in r.stdout, r.stdout[-800:]
 
 
@@ -136,3 +137,22 @@ def test_test_frame_real_render(tmp_path):
     movs = ([f for f in os.listdir(renders) if f.endswith('.mov')]
             if os.path.isdir(renders) else [])   # still-frame mode may never create the dir
     assert not movs, movs
+
+
+def test_still_frame_requires_test_mode(tmp_path):
+    """M4 review (Important): --still-frame with --mode full must be refused — otherwise the
+    export is VERIFIED with exit 0 but no masters."""
+    from motion_pipeline import render_cli
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=1.0, fps=60))
+    with pytest.raises(SystemExit) as ei:
+        render_cli.main(['--project', p, '--mode', 'full', '--still-frame', '120'])
+    assert ei.value.code != 0, 'full-mode still-frame must not exit 0'
+
+
+def test_still_frame_rejects_negative(tmp_path):
+    """M4 review: a negative --still-frame must be a usage error, not a traceback deep in the shell."""
+    from motion_pipeline import render_cli
+    p = _with_scheme(make_project(tmp_path / 'proj', duration=1.0, fps=60))
+    with pytest.raises(SystemExit) as ei:
+        render_cli.main(['--project', p, '--mode', 'test', '--still-frame', '-1'])
+    assert ei.value.code == 2, ei.value.code   # argparse usage error

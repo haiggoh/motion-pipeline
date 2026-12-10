@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.0] — 2026-12-10 — lighter menus, gradient shapes, text-only renders
+
+- **Submenus no longer number their action rows** — the numbers implied a mandatory order; a row is just a row now.
+- **Rows that cannot be used yet are visibly dim** until their condition is met (e.g. Render now while timings are stale).
+- **Shortcut rows sit directly below Back** ("Continue to …") so every step stays reachable from its predecessor.
+- **Keep-out zones left the menu** — offer them to the AI, which sets them with `motion-pipeline --set-zone`; saved zones still apply everywhere they did.
+- **The background test is now the CI colours "Test frame (frame 120)" row** — one real frame at the 2-second mark instead of a separate menu entry and a 2-second video.
+- **CI colours offer five gradient shapes** (horizontal, vertical, diagonal, centred radial, off-centre radial) from a dropdown; the off-centre shape opens a 4×4 grid picker for the glow centre.
+- **Picking Whisper medium asks before installing** the first time, Save uses the picked model immediately, and the retry row only appears after a download actually failed.
+- **Text animation moved to the Transcript + voiceover menu** as a dropdown, with a "Render now — text animations only" row that saves and jumps straight to Render.
+- **Design decisions are six clear questions, one per page**: picking an answer — or Skip, now the first option — locks it in cyan + bold and advances; colour is asked last; Save works from any page; "Something else" grows a one-line field that collapses to its first line plus " […]" on blur; the action rows sit right under the page with Back last, alongside the Render now and Add motion graphics jumps. Projects from 0.9.x load unchanged; their old answers are ignored.
+- **The AI playbook carries your chosen style's skill hint** (3D low-poly → Three.js and its dependency), asks before looking up skills and again before each install, and builds on your answers conversationally instead of as a form.
+- **A text-only render works with no decisions and no AI session**, proven end to end through the real render command.
+- **Range renders**: `render_scene.sh --frames S-E` captures only that span instead of capturing everything and trimming.
+- **Test previews now carry sound effects**: voiceover and SFX are mixed in the preview, so it sounds like the finished video; the masters keep VO and SFX on separate tracks for the edit.
+
 ## [0.9.7] — 2026-12-08 — project folders with an apostrophe render all the way to the preview
 
 - **Project folders with an apostrophe in the name now render all the way through.** 0.9.6 said

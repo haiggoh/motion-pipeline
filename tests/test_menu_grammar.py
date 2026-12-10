@@ -46,6 +46,7 @@ async def test_submenu_rows_unnumbered(tmp_path):
         for key, _ in STEPS:
             app.push_screen(app.SCREENS[key]()); await pilot.pause()
             prompts = _prompts(app.screen.query_one('#actions', ActionMenu))
+            assert prompts, f'{key}: menu rendered zero rows — the unnumbered check would be vacuous'
             assert not [p for p in prompts if NUMBERED.match(p)], (key, prompts)
             app.pop_screen(); await pilot.pause()
 

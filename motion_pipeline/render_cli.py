@@ -778,6 +778,13 @@ def setup(dry_run=False):
     return 0
 
 
+def _nonnegative_int(s):
+    v = int(s)   # ValueError -> argparse usage error (exit 2), not a deep traceback (M4 review)
+    if v < 0:
+        raise argparse.ArgumentTypeError(f'--still-frame needs N >= 0, got {s}')
+    return v
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='motion_pipeline.render_cli', description=USAGE.split('\n')[0],
                                  epilog=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -786,7 +793,7 @@ def main(argv=None):
     ap.add_argument('--variant')
     ap.add_argument('--out')
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--still-frame', type=int, metavar='N',
+    ap.add_argument('--still-frame', type=_nonnegative_int, metavar='N',
                     help='with --mode test: render ONLY frame N into scratch/test-render (0.10.0 Task 5 test frame)')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--setup', action='store_true')
@@ -873,6 +880,9 @@ def main(argv=None):
             return 0
         if not a.project or not a.mode:
             ap.error('--project and --mode are required (or use --check / --check-graphics / --render-test / --prepare-only / --setup / --clean-test-renders)')
+        if a.still_frame is not None and a.mode != 'test':
+            # M4 review: full-mode still-frame deleted every master yet marked the export VERIFIED
+            ap.error('--still-frame needs --mode test')
         if a.mode == 'remux':
             return remux(os.path.abspath(a.project), a.variant, a.out)
         return render(os.path.abspath(a.project), a.mode, a.variant, a.out, a.dry_run,

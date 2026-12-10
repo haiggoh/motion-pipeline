@@ -82,9 +82,14 @@ def test_saved_zones_still_reach_playbook_and_render(tmp_path):
     assert 'zones: [[760, 440, 400, 200]]' in html                 # MP.zones in the page
 
 
-def test_cli_help_documents_zone_flags():
-    usage = __main__.USAGE or ''
-    assert '--set-zone' in usage and '--clear-zones' in usage
+def test_cli_help_documents_zone_flags(capsys):
+    """M4 review: assert on the SHIPPED --help output (the real entry point), not the USAGE
+    constant — dropping epilog=USAGE would silently undocument the flags while the old test stayed green."""
+    with pytest.raises(SystemExit) as ei:
+        __main__.main(['--help'])
+    assert ei.value.code == 0
+    out = capsys.readouterr().out
+    assert '--set-zone' in out and '--clear-zones' in out, out
 
 
 def test_set_zone_cli_writes_validated_zone(tmp_path, capsys):

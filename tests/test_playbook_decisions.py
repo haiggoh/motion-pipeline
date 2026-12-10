@@ -104,7 +104,7 @@ def test_free_launch_carries_new_prompt(tmp_path):
     inner, argv, prompt = free_agents.build_launch(FA(), 'gem', 'max', str(tmp_path), '/p/PLAY.md')
     assert 'Section 0 lists what I already decided in the app' in inner
     assert 'AskUserQuestion' not in inner and 'Begin with section 0' not in inner
-    assert prompt in argv[-1] or 'Section 0 lists' in argv[-1]
+    assert prompt in argv[-1]   # M4 review: the old disjunct was implied by the first — assert the prompt itself
 
 
 @pytest.mark.asyncio

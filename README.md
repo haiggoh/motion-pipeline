@@ -81,7 +81,7 @@ brew trust --formula haiggoh/tap/motion-pipeline   # required once on Homebrew 7
 brew install haiggoh/tap/motion-pipeline           # e.g. 0.8.6
 motion-pipeline --version
 motion-pipeline --setup-render       # pinned render toolchain into the user cache (dry-run first with --dry-run)
-motion-pipeline                     # the interactive project menu (steps 0-7)
+motion-pipeline                     # the interactive project menu (seven steps)
 ```
 
 **Why `brew trust`:** Homebrew 7+ refuses to load formulae from non-official taps until you trust
@@ -116,9 +116,10 @@ bash tools/test_portability.sh                 # == PORTABLE
 .venv/bin/python -m pytest tests/ -q           # the suite passes, incl. a real e2e render
 # new project from the sample:
 cp -r samples/globe projects/my-globe
-# then run the menu: .venv/bin/python -m motion_pipeline  (steps 0-7: project, colours,
-# font, zones, background test, transcript+VO, add motion graphics, render) — or drive it
-# headless via tools/render_scene.sh
+# then run the menu: .venv/bin/python -m motion_pipeline  (project, colours, font,
+# transcript+VO, design decisions, add motion graphics, render) — the colours menu
+# includes the frame-120 test frame; keep-out zones are set by the AI via
+# `motion-pipeline --set-zone` — or drive it headless via tools/render_scene.sh
 ```
 
 The render toolchain (pinned hyperframes 0.8.31 + chrome-headless-shell) installs into the
