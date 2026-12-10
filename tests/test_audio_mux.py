@@ -206,3 +206,25 @@ def test_remux_hash_mismatch_keeps_original(tmp_path, monkeypatch):
     assert rc == 7, rc
     assert open(mov, 'rb').read() == before
     assert not os.path.exists(mov + '.tmp')  # no .tmp left
+
+
+def _channels(path):
+    return [s['channels'] for s in _streams(path) if s['codec_type'] == 'audio']
+
+
+def test_every_master_writer_keeps_vo_mono_and_sfx_stereo(tmp_path):
+    # a bare -ac is GLOBAL for the output and the last one wins, so '-ac 1 … -ac 2' wrote the VO
+    # track stereo; each writer must scope -ac to its own stream (0.10.1)
+    v = _video(tmp_path / 'v.mp4')
+    vo = _wav(tmp_path / 'vo.wav', 2.0, freq=440)
+    click = _wav(tmp_path / 'c.wav', 0.1, freq=1000)
+    cues = [{'file': click, 'time': 0.5, 'gain_db': 0.0}]
+    mov = str(tmp_path / 's.mov')
+    audio_mux.mux_scene(v, mov, 0.0, 2.0, vo, cues)
+    assert _channels(mov) == [1, 2], 'mux_scene'
+    tmp = mov + '.tmp'
+    assert audio_mux.remux_scene(mov, tmp, 0.0, 2.0, vo, cues)
+    assert _channels(tmp) == [1, 2], 'remux_scene'
+    full = str(tmp_path / 'full.mov')
+    ok, _n = audio_mux.join([{'file': mov, 'start': 0.0, 'end': 2.0}], full, vo, cues)
+    assert ok and _channels(full) == [1, 2], 'join'

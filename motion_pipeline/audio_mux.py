@@ -117,9 +117,9 @@ def mux_scene(video: str, out_mov: str, start: float, end: float, vo, sfx_cues, 
     inputs, fc = _audio_filters(vo, sfx_cues, start, end, sr)
     cmd = ['ffmpeg', '-v', 'error', '-y', '-i', video, *inputs,
            '-map', '0:v', '-c:v', 'copy',
-           '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac', '1',
+           '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac:a:0', '1',
            '-metadata:s:a:0', 'title=VO',
-           '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac', '2',
+           '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac:a:1', '2',
            '-metadata:s:a:1', 'title=SFX',
            '-filter_complex', fc, out_mov]
     _run(cmd)
@@ -138,9 +138,9 @@ def join(scenes, out_mov, vo, sfx_cues, sr: int = 48000):
         cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', *extra, '-i', lst,
                *inputs,
                '-map', '0:v', '-c:v', 'copy',
-               '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac', '1',
+               '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac:a:0', '1',
                '-metadata:s:a:0', 'title=VO',
-               '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac', '2',
+               '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac:a:1', '2',
                '-metadata:s:a:1', 'title=SFX',
                '-filter_complex', fc, out_mov]
         r = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -213,9 +213,9 @@ def remux_scene(mov, tmp, start, end, vo, sfx_cues, sr=48000):
     inputs, fc = _audio_filters(vo, sfx_cues, start, end, sr)
     cmd = ['ffmpeg', '-v', 'error', '-y', '-i', mov, *inputs,
            '-map', '0:v', '-c:v', 'copy',
-           '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac', '1',
+           '-map', '[vo]', '-c:a:0', 'pcm_s24le', '-ar', str(sr), '-ac:a:0', '1',
            '-metadata:s:a:0', 'title=VO',
-           '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac', '2',
+           '-map', '[sfx]', '-c:a:1', 'pcm_s24le', '-ar', str(sr), '-ac:a:1', '2',
            '-metadata:s:a:1', 'title=SFX',
            '-filter_complex', fc, '-f', 'mov', tmp]
     _run(cmd)
