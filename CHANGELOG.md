@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.3] — 2026-12-11 — grey colour schemes render past the chroma gate
+
+- **A black-to-white (or any pure grey) gradient no longer fails the render with exit 6.** The chroma gate read a grey background — where colour is exactly neutral — as an empty frame ("nothing to measure") and refused every master, including *Test frame (frame 120)*. It now recognises an achromatic background (neutral Cb and Cr, varying brightness): there is no colour in it to band, so it passes. An empty frame still fails as before, and a colour background is measured exactly as before.
+- The render toolchain moves to HyperFrames 0.10.33 (the newest; the release gate requires it).
+
 ## [0.10.2] — 2026-12-11 — jobs that outlive their screen no longer break it
 
 - **Leaving a screen while its job still runs no longer crashes the app.** Starting *Test frame (frame 120)* on CI colours and pressing Back (or *Continue to Font*) while the still rendered ended in a `NoMatches` traceback when the render finished — the job's completion callback updated widgets of a screen that was already gone. Every job-completion callback now checks for its screen before touching it (the same guard the render, timing and fonts callbacks have had since 0.7.1).
