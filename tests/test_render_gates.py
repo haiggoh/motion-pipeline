@@ -413,6 +413,44 @@ def test_gate_refuses_an_empty_frame_instead_of_passing(tmp_path):
     assert 'nothing to measure' in (r.stdout + r.stderr), r.stdout + r.stderr
 
 
+def _gray_ramp_strip(path, w=1920, h=80):
+    """A painted, dithered #000000 -> #ffffff ramp: R=G=B everywhere, so Cb is exactly neutral."""
+    import numpy as np
+    from PIL import Image
+    x = np.linspace(0, 255, w)[None, :].repeat(h, 0)
+    g = np.clip(np.round(x + np.random.default_rng(1).uniform(-0.5, 0.5, (h, w))), 0, 255).astype(np.uint8)
+    Image.fromarray(np.dstack([g, g, g])).save(path)
+    return str(path)
+
+
+def test_gate_passes_a_painted_gray_background(tmp_path):
+    """mp-chroma-gate-bw (2026-12-09): a #000->#fff scheme failed with exit 6. A grey background
+    has no chroma, so Cb is perfectly flat — the same reading as an empty frame. Luma tells them
+    apart: painted (Y varies) passes as achromatic, empty (Y flat too) still fails (test above)."""
+    from PIL import Image
+    png = tmp_path / 'gray.png'
+    img = Image.new('RGB', (1920, 1080), (40, 40, 40))
+    img.paste(Image.open(_gray_ramp_strip(tmp_path / 'strip.png')), (0, 0))
+    img.save(png)
+    v = str(tmp_path / 'gray.mov')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(png), '-vf',
+                    'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv422p10le',
+                    '-pix_fmt', 'yuv422p10le', '-c:v', 'libx264', '-profile:v', 'high422', v], check=True)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'), '--video', v,
+                        '--frame', '0', '--strip', '96,1824,21,64'], capture_output=True, text=True)
+    assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+    assert 'achromatic' in r.stdout, r.stdout
+
+
+def test_gray_scheme_renders_through_the_chroma_gate(tmp_path):
+    """Delivery level: the same grey strip through render_scene.sh's real master encode + gate."""
+    p = make_project(tmp_path / 'gray', duration=1.0, fps=60)
+    b, _calls = make_bin(tmp_path)
+    r = run_render(p, bin_dir=b, extra_env={'HF_FAKE_STRIP': _gray_ramp_strip(tmp_path / 'strip.png')})
+    assert r.returncode == 0, (r.returncode, r.stdout[-400:], r.stderr[-400:])
+    assert 'chroma gate FAILED' not in r.stderr
+
+
 def test_rerender_into_a_finished_render_dir_succeeds(tmp_path):
     """0.8.14: the legacy-.mp4-master refusal globbed *.mp4, which matches the render's own
     <variant>_preview.mp4 — every second render into the same folder rendered everything and

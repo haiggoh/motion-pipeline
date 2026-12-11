@@ -6,6 +6,7 @@
 - **AI graphics — *Check ai_graphics* got the same guard.** Its completion lambda crashed identically if you left the screen mid-check.
 - **Speech inputs — a whisper-medium download now survives leaving the screen.** Until now the completion silently died the moment you navigated away: the download kept running, the engine line stayed at "downloading", the in-flight flag never cleared and the timings never computed. The download job now belongs to the app (like every render job) and holds a live app reference; when it finishes on a screen you have left, the engine state still updates and only the screen-only UI (starting the timing job) is skipped.
 - **Design wizard — long answers are fully visible.** The first page's answer rows (up to 165 characters) were clipped mid-sentence; they now wrap onto continuation lines aligned under the radio glyph, with the action rows still on screen at 80×24.
+- Development only: on Python 3.14 and newer the test extra installs OpenTimelineIO from upstream main (pinned by commit), because 0.18.1 has no wheels there and its source build fails on macOS; Python 3.11 keeps the 0.18.1 wheel. The installed app is unchanged.
 
 ## [0.10.1] — 2026-12-10 — VO track mono
 
