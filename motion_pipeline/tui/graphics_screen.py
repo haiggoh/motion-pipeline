@@ -203,8 +203,13 @@ class GraphicsScreen(SubmenuScreen):
                 self.app, [sys.executable, '-P', '-m', 'motion_pipeline.render_cli',
                            '--check-graphics', pd],
                 self.query_one('#log', RichLog),
-                on_finish=lambda rc: self.query_one('#status', Static).update(
-                    f'check-graphics exit {rc}' + (' — OK' if rc == 0 else ' — problems above')))
+                on_finish=self._check_graphics_done)
+
+    def _check_graphics_done(self, rc):
+        if not self.query('#actions'):
+            return                     # job-done on a removed screen (B2)
+        self.query_one('#status', Static).update(
+            f'check-graphics exit {rc}' + (' — OK' if rc == 0 else ' — problems above'))
 
     def on_button_pressed(self, event) -> None:
         if getattr(event.button, 'id', None) == 'fa-launch':

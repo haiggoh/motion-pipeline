@@ -326,6 +326,8 @@ class ColoursScreen(SubmenuScreen):
                 png = os.path.join(pd2, 'scratch', 'test-render', 'default', '_test_frame.png')
 
                 def _done(rc):
+                    if not self.query('#actions'):
+                        return     # job-done on a removed screen (B2)
                     if rc == 0 and os.path.isfile(png):
                         self.query_one('#preview', Static).update(f'test frame (frame 120): {png}')
                         sp.Popen(['qlmanage', '-p', png], stdout=sp.DEVNULL, stderr=sp.DEVNULL)

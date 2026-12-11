@@ -987,6 +987,8 @@ class InputsScreen(SubmenuScreen):
         from .. import align_whisper
         self._retry_model = 'medium'   # "Retry speech model download" now means this download
         self._medium_dl = True   # 0.10.0 Task 4.2: Save mid-download must not start a second one
+        app = self.app   # the screen may be detached when the download ends (self.app would
+                         # raise NoActiveAppError) — jobs outlive screens, so hold the app
         self.app.model_state = 'medium downloading 0%'
         self._update_engine_status()
         self.query_one('#status', Static).update('saving inputs… downloading the whisper medium model…')
@@ -996,23 +998,29 @@ class InputsScreen(SubmenuScreen):
         def _done():
             self._retry_model = 'base'
             self._medium_dl = False
-            self.app._set_model_state('ready')
+            app._set_model_state('ready')
+            if not self.query('#actions'):
+                return                 # job-done on a removed screen (B2)
             self._start_timing(pd)
+
+        def _dl_fail(e):
+            if not self.query('#actions'):
+                return                 # job-done on a removed screen (B2)
+            self.query_one('#error', Static).update(f'error: whisper medium download failed: {e}')
 
         def _dl():
             try:
                 align_whisper.ensure_model(
                     mdir, model='medium',
-                    progress=lambda d, t: self.app.call_from_thread(
-                        self.app._set_model_state, f'medium downloading {round(d / max(t, 1) * 100)}%'))
-                self.app.call_from_thread(_done)
+                    progress=lambda d, t: app.call_from_thread(
+                        app._set_model_state, f'medium downloading {round(d / max(t, 1) * 100)}%'))
+                app.call_from_thread(_done)
             except Exception as e:
                 self._medium_dl = False
-                self.app.call_from_thread(self.app._set_model_state, f'failed: whisper medium: {e}')
-                self.app.call_from_thread(self.query_one('#error', Static).update,
-                                          f'error: whisper medium download failed: {e}')
+                app.call_from_thread(app._set_model_state, f'failed: whisper medium: {e}')
+                app.call_from_thread(_dl_fail, e)
 
-        self.run_worker(_dl, thread=True, exclusive=True, name='model-download')
+        app.run_worker(_dl, thread=True, exclusive=True, name='model-download')
 
     def _start_timing(self, pd):
         # Task 5 (A5): compute timings in a job (prepare-only) via jobs.run_command so the
