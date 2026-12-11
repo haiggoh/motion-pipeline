@@ -20,6 +20,15 @@ from .base import SubmenuScreen
 from .theme import RadioChoice
 
 OTHER_MAX_LINES = 6   # the Something-else field grows to at most this many lines
+WRAP_COLS = 72   # answer rows pre-wrap at this width (80-col terminal minus panel margins)
+
+
+def _wrap_label(label):
+    # a ToggleButton row clips anything past its width; RadioChoice keeps every line
+    # (theme.py), so the wizard pre-wraps long answers — continuation lines align under
+    # the ● glyph (1 glyph col + 1 pad col)
+    import textwrap
+    return '\n'.join(textwrap.wrap(label, width=WRAP_COLS, subsequent_indent='  '))
 
 
 class _OtherArea(TextArea):
@@ -137,7 +146,7 @@ class DesignScreen(SubmenuScreen):
 
     async def _render_single(self, page, q):
         buttons = [RadioChoice(decisions.SKIP_LABEL, id='opt-skip')]
-        buttons += [RadioChoice(label, id=f'opt-{preset}') for preset, label in q.options]
+        buttons += [RadioChoice(_wrap_label(label), id=f'opt-{preset}') for preset, label in q.options]
         buttons.append(RadioChoice(decisions.OTHER_LABEL, id='opt-other'))
         rs = PickRadioSet(*buttons, id='options')
         await page.mount(rs)

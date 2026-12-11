@@ -674,3 +674,28 @@ async def test_legacy_decision_ids_load_and_are_ignored(tmp_path):
         for legacy in ('text_animation', 'chapters', 'skills'):
             assert legacy not in scr._answers, legacy
         assert scr._answers.get('style') == 'bold-shapes'
+
+
+@pytest.mark.asyncio
+async def test_long_option_labels_fully_visible_at_80x24(tmp_path):
+    """User report (0.10.1 dogfood): page 1 (text_mode) answers are longer than one row and
+    clipped mid-sentence. Every option row must grow to its wrapped line count, no wrapped
+    line may exceed the drawn width, and the action rows must stay on-screen at 80x24."""
+    from motion_pipeline import decisions
+    app, d = _app_with_project(tmp_path)
+    async with app.run_test(size=(80, 24)) as pilot:
+        scr = DesignScreen()
+        app.push_screen(scr)
+        await pilot.pause()
+        q = decisions.questions()[0]          # text_mode: 74..165-char options
+        await _wait_page(scr, pilot, 'text_mode')
+        rs = scr.query_one('#options', RadioSet)
+        for preset, label in q.options:
+            rb = rs.query_one(f'#opt-{preset}', RadioButton)
+            lines = rb.label.plain.splitlines()
+            assert len(lines) >= 2, f'{preset}: label not wrapped: {label!r}'
+            assert rb.region.height == len(lines), (preset, rb.region, len(lines))
+            longest = max(len(l) for l in lines)
+            assert rb.region.width >= longest, (preset, rb.region.width, longest)
+        assert on_screen(app, scr.query_one('#actions')), 'actions pushed off-screen at 80x24'
+        assert on_screen(app, list(rs.query(RadioButton))[-1]), 'last choice off-screen at 80x24'

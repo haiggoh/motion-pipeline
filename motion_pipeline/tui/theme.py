@@ -12,6 +12,7 @@ Three layers, cheapest first:
 Screens build toggles from here; tests/test_theme_guard.py fails on any screen that shows the
 stock look, and on a RadioButton/Checkbox constructed anywhere else.
 """
+from textual.content import Content
 from textual.theme import Theme
 from textual.widgets import RadioButton
 
@@ -219,11 +220,21 @@ TextArea:focus { border: round ansi_bright_blue; }
 
 
 class RadioChoice(RadioButton):
-    """A plain ○/● instead of Textual's '▐●▌' block (the inner glyph follows the value)."""
+    """A plain ○/● instead of Textual's '▐●▌' block (the inner glyph follows the value).
+    Long (pre-wrapped, newline-separated) labels are kept whole: stock ToggleButton keeps
+    only Content.first_line and hard-codes its height to 1, which clipped the design
+    wizard's long answers (user report 0.10.1)."""
+
     BUTTON_LEFT = BUTTON_RIGHT = ''
 
     @property
     def BUTTON_INNER(self):
         return '●' if self.value else '○'
+
+    def _make_label(self, label):
+        return Content.from_text(label)   # keep every line — callers pre-wrap long labels
+
+    def get_content_height(self, container, viewport, width):
+        return max(1, len(self._label.plain.splitlines()))
 
 
