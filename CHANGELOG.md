@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2] — 2026-12-11 — jobs that outlive their screen no longer break it
+
+- **Leaving a screen while its job still runs no longer crashes the app.** Starting *Test frame (frame 120)* on CI colours and pressing Back (or *Continue to Font*) while the still rendered ended in a `NoMatches` traceback when the render finished — the job's completion callback updated widgets of a screen that was already gone. Every job-completion callback now checks for its screen before touching it (the same guard the render, timing and fonts callbacks have had since 0.7.1).
+- **AI graphics — *Check ai_graphics* got the same guard.** Its completion lambda crashed identically if you left the screen mid-check.
+- **Speech inputs — a whisper-medium download now survives leaving the screen.** Until now the completion silently died the moment you navigated away: the download kept running, the engine line stayed at "downloading", the in-flight flag never cleared and the timings never computed. The download job now belongs to the app (like every render job) and holds a live app reference; when it finishes on a screen you have left, the engine state still updates and only the screen-only UI (starting the timing job) is skipped.
+- **Design wizard — long answers are fully visible.** The first page's answer rows (up to 165 characters) were clipped mid-sentence; they now wrap onto continuation lines aligned under the radio glyph, with the action rows still on screen at 80×24.
+
 ## [0.10.1] — 2026-12-10 — VO track mono
 
 - **The VO track in the masters is mono, as documented.** It was written stereo: ffmpeg applied the SFX track's channel count to both tracks. Scene masters, re-muxed masters and the joined full master now carry VO mono + SFX stereo (both pcm_s24le 48 kHz). Your editor shows the VO as one mono channel instead of a duplicated pair; masters rendered before 0.10.1 are unchanged until re-rendered or re-muxed.
