@@ -442,6 +442,25 @@ def test_gate_passes_a_painted_gray_background(tmp_path):
     assert 'achromatic' in r.stdout, r.stdout
 
 
+def test_flat_cb_with_a_cr_staircase_is_not_achromatic(tmp_path):
+    """Cross-family review: flat Cb alone is not 'achromatic' — a Cr-only staircase (neutral Cb,
+    luma ramp) must not pass through the grey-background branch. Lossless ffv1 keeps the planes exact."""
+    import numpy as np
+    w, h = 1920, 1080
+    yp = np.tile(np.linspace(64, 940, w).astype('<u2'), (h, 1))
+    cb = np.full((h, w // 2), 512, '<u2')
+    cr = np.tile((512 + 64 * ((np.arange(w // 2) // 40) % 2)).astype('<u2'), (h, 1))
+    raw = tmp_path / 'f.yuv'
+    raw.write_bytes(yp.tobytes() + cb.tobytes() + cr.tobytes())
+    v = str(tmp_path / 'cr.mkv')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv422p10le', '-s', f'{w}x{h}',
+                    '-i', str(raw), '-c:v', 'ffv1', '-pix_fmt', 'yuv422p10le', v], check=True)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'check_chroma_steps.py'), '--video', v,
+                        '--frame', '0', '--strip', '96,1824,21,64'], capture_output=True, text=True)
+    assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
+    assert 'achromatic' not in r.stdout, r.stdout
+
+
 def test_gray_scheme_renders_through_the_chroma_gate(tmp_path):
     """Delivery level: the same grey strip through render_scene.sh's real master encode + gate."""
     p = make_project(tmp_path / 'gray', duration=1.0, fps=60)

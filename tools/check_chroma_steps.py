@@ -9,9 +9,10 @@ takes the interquartile mean over the strip's rows y0..y1 (full-res coordinates;
 small objects in a few rows, e.g. background particles, are ignored — 0.8.15) and prints:
   - max |neighbour step| between adjacent averaged Cb columns, in 10-bit codes
   - the % of averaged samples that are multiples of 4 (the 8-bit-derived staircase signature)
-exit 0 when max step <= --max-step or the background is achromatic (flat Cb, varying luma: a grey
-scheme has no chroma to staircase), 1 when it exceeds it OR the strip is perfectly flat in Cb and
-luma (nothing painted, nothing to measure, 0.8.14), 2 on bad arguments, 3 on decode error.
+exit 0 when max step <= --max-step or the background is achromatic (Cb and Cr exactly neutral,
+varying luma: a grey scheme has no chroma to staircase), 1 when it exceeds it OR the Cb strip is
+perfectly flat otherwise (nothing painted or nothing Cb can measure, 0.8.14), 2 on bad arguments,
+3 on decode error.
 Strips per part live in tools/mac/chroma_strips.json {part: [{frame, strip}]} (part-local frames,
 background-only rectangles — each confirmed by viewing a still when it was picked).
 """
@@ -44,7 +45,8 @@ def ffprobe_dims(video):
     return w, h
 
 
-def decode_cb(video, frame, w, h):
+def decode_planes(video, frame, w, h):
+    """Frame N as yuv422p10le -> (Y, Cb as float64, Cr); Y is full width, Cb/Cr half width."""
     vf = f"trim=start_frame={frame}:end_frame={frame + 1},setpts=PTS-STARTPTS"
     r = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", video, "-vf", vf, "-f", "rawvideo",
@@ -56,7 +58,8 @@ def decode_cb(video, frame, w, h):
     ysz, csz = w * h, (w // 2) * h
     y = np.frombuffer(r.stdout, dtype="<u2", count=ysz).reshape(h, w)
     cb = np.frombuffer(r.stdout, dtype="<u2", count=csz, offset=ysz * 2).reshape(h, w // 2)
-    return y, cb.astype(np.float64)
+    cr = np.frombuffer(r.stdout, dtype="<u2", count=csz, offset=(ysz + csz) * 2).reshape(h, w // 2)
+    return y, cb.astype(np.float64), cr
 
 
 def main():
@@ -79,7 +82,7 @@ def main():
     w, h = ffprobe_dims(args.video)
     if x1 > w or y1 > h:
         die(f"strip {args.strip} outside frame {w}x{h}", 2)
-    y, cb = decode_cb(args.video, args.frame, w, h)
+    y, cb, cr = decode_planes(args.video, args.frame, w, h)
     cx0, cx1, cy0, cy1 = x0 // 2, x1 // 2, y0, y1
     if cx1 - cx0 < 2:
         die(f"strip {args.strip} narrower than 2 Cb columns", 2)
@@ -93,10 +96,13 @@ def main():
     prof = s[q:s.shape[0] - q].mean(axis=0)
     steps = np.abs(np.diff(prof))
     max_step = float(steps.max())
-    if np.ptp(cb[cy0:cy1, cx0:cx1]) == 0 and np.ptp(y[y0:y1, x0:x1]) > 0:
-        # mp-chroma-gate-bw: a painted grey background (R=G=B, e.g. a #000->#fff scheme) has
-        # exactly neutral Cb — no chroma, so no chroma staircase is possible. Luma shows it was painted.
-        print(f"strip x{x0}-{x1} y{y0}-{y1} at frame {args.frame}: flat Cb, varying luma — achromatic background")
+    neutral = 512  # 10-bit limited-range zero chroma
+    if ((cb[cy0:cy1, cx0:cx1] == neutral).all() and (cr[cy0:cy1, cx0:cx1] == neutral).all()
+            and np.ptp(y[y0:y1, x0:x1]) > 0):
+        # mp-chroma-gate-bw: a painted grey background (R=G=B, e.g. a #000->#fff scheme) has Cb AND
+        # Cr exactly neutral — no chroma, so no chroma staircase is possible (a flat Cb alone could
+        # still hide a Cr staircase). Varying luma shows it was painted.
+        print(f"strip x{x0}-{x1} y{y0}-{y1} at frame {args.frame}: neutral Cb and Cr, varying luma — achromatic background")
         print("PASS: achromatic background, no chroma to staircase")
         sys.exit(0)
     if np.ptp(cb[cy0:cy1, cx0:cx1]) == 0:
