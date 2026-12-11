@@ -3,7 +3,7 @@
 ## [0.10.3] — 2026-12-11 — grey colour schemes render past the chroma gate
 
 - **A black-to-white (or any pure grey) gradient no longer fails the render with exit 6.** The chroma gate read a grey background — where colour is exactly neutral — as an empty frame ("nothing to measure") and refused every master, including *Test frame (frame 120)*. It now recognises an achromatic background (neutral Cb and Cr, varying brightness): there is no colour in it to band, so it passes. An empty frame still fails as before, and a colour background is measured exactly as before.
-- The render toolchain moves to HyperFrames 0.10.33 (the newest; the release gate requires it).
+- The render toolchain moves to HyperFrames 0.10.35 (the newest; the release gate requires it).
 
 ## [0.10.2] — 2026-12-11 — jobs that outlive their screen no longer break it
 
