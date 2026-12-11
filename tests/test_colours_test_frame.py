@@ -139,6 +139,21 @@ def test_test_frame_real_render(tmp_path):
     assert not movs, movs
 
 
+def test_test_frame_real_render_gray_scheme(tmp_path):
+    """mp-chroma-gate-bw, real toolchain: a pure #000000->#ffffff scheme (accent #ff0000) used to
+    fail the chroma gate with exit 6 — a grey background has no chroma to staircase."""
+    from render_env import render_env_or_skip, require_disk_or_skip
+    env = render_env_or_skip()
+    require_disk_or_skip()
+    from projfix import make_project as pf_make_project
+    p = _with_scheme(pf_make_project(tmp_path / 'proj'))
+    r = subprocess.run([PY, '-m', 'motion_pipeline.render_cli', '--project', p,
+                        '--mode', 'test', '--still-frame', '120'],
+                       capture_output=True, text=True, cwd=ROOT, env=env)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert os.path.isfile(os.path.join(p, 'scratch', 'test-render', 'default', '_test_frame.png'))
+
+
 def test_still_frame_requires_test_mode(tmp_path):
     """M4 review (Important): --still-frame with --mode full must be refused — otherwise the
     export is VERIFIED with exit 0 but no masters."""
