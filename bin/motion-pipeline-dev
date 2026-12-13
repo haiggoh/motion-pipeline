@@ -51,10 +51,11 @@ esac
 ROOT=$(cd "$SELF_DIR/.." && pwd)
 # The kit must exist once ROOT is right; if it still does not, print ONE reason naming the
 # install route and exit 1 — never the raw source crash (floor classifier reads it as CRASH).
-if [ ! -f "$ROOT/lib/door/door.sh" ]; then
+if [ ! -f "$ROOT/lib/door/door.sh" ] || [ ! -f "$ROOT/lib/door/door-uv.sh" ]; then
   # message must match floor-sandbox's REASON regex (`needs <token>:`) so a broken install
-  # classifies REASON, never CRASH
-  printf 'motion-pipeline-dev: needs door-kit: %s/lib/door/door.sh is missing (broken checkout or install); reinstall motion-pipeline or run it from its repo checkout\n' "$ROOT" >&2
+  # classifies REASON, never CRASH — guard BOTH kit files, a partial install must not reach
+  # the raw source crash on door-uv.sh
+  printf 'motion-pipeline-dev: needs door-kit: %s/lib/door/{door.sh,door-uv.sh} incomplete (broken checkout or install); reinstall motion-pipeline or run it from its repo checkout\n' "$ROOT" >&2
   exit 1
 fi
 # shellcheck disable=SC1091  # sourced at runtime from the resolved repo root
@@ -68,7 +69,8 @@ DOOR_PROG=motion-pipeline-dev
 DOOR_INTERACTIVE="motion-pipeline-dev (run once on a terminal to bootstrap the checkout venv, no admin rights)"
 
 SHOWN=$ROOT
-case $ROOT in "$HOME"/*) SHOWN="~${ROOT#"$HOME"}" ;; esac
+# ${HOME:-} — under set -u an unset HOME would crash here before any reason (CRASH class)
+case $ROOT in "${HOME:-}"/*) SHOWN="~${ROOT#"${HOME:-}"}" ;; esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<EOF

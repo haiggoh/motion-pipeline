@@ -33,7 +33,7 @@ was extracted from: the old 8-bit-intermediate masters showed chroma staircases 
 ## Output options
 
 - Formats: **16:9, 9:16, 1:1, 4:5**; fps **25/30/50/60**; size from a per-aspect list, 720p up to 4K (e.g. 16:9: 1280×720, 1920×1080, 2560×1440, 3840×2160).
-  Resolution and fps are project settings, never constants. (hyperframes 0.8.31 renders at
+  Resolution and fps are project settings, never constants. (hyperframes 0.10.41 renders at
   preset resolutions matching the composition aspect, 4:5 native included.)
 - Colourway variants per project (one by default, checkbox adds more).
 - Masters: H.264 High 4:2:2, 10-bit `yuv422p10le`, per scene `.mov` in
@@ -122,7 +122,7 @@ cp -r samples/globe projects/my-globe
 # `motion-pipeline --set-zone` — or drive it headless via tools/render_scene.sh
 ```
 
-The render toolchain (pinned hyperframes 0.8.31 + chrome-headless-shell) installs into the
+The render toolchain (pinned hyperframes 0.10.41 + chrome-headless-shell) installs into the
 user cache — never into the package — with `motion-pipeline --setup-render` (or the menu's
 "Install render toolchain" row; `--dry-run` prints the commands first).
 

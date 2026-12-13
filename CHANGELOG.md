@@ -6,7 +6,7 @@
 - **On a terminal, the dev door offers to bootstrap the checkout venv itself** — once per session, sizes named (uv ~20 MB if missing + ~50 MB of wheels), remembered, decline = the same reason as before. A uv already on PATH runs the bootstrap without any download; otherwise a pinned, checksum-verified private uv is fetched (TTY-confirmed only). Non-interactive callers (hooks, agents) never download or install anything.
 - **Floors declared in `rtc-ship.json`** — `python_floor: 3.11` (pyproject requires-python; 3.9 would be a false claim) and `shell_floor: 3.2`, each gated by the door tests (`tests/test_doors.sh` probes every door at the base floor — WORKS/REASON, never CRASH/SILENT/skip; `tests/test_doors.py` pins the spawn-seam contracts: worst-PATH reason, TTY offer declined/accepted, broken install, never-a-download). Suite receipt on the declared tree: 1098 passed / 2 skipped / EXIT 0; gate: tests, door-kit check, python floor (3.11), shell floor (bash 3.2) all pass.
 - **Render progress no longer swallows errors** (check-code SILENT-STDERR): the frame-progress poll in `tools/render_scene.sh` keeps stderr, so an unreadable render log shows its reason instead of silently pinning progress at 0.
-- The render toolchain moves to HyperFrames 0.10.40 (the newest; the release gate requires it). README gains the `## Requirements and floor` table (feature | needs | on the floor | root-free route).
+- The render toolchain moves to HyperFrames 0.10.41 (the newest; the release gate requires it). README gains the `## Requirements and floor` table (feature | needs | on the floor | root-free route).
 
 ## [0.10.3] — 2026-12-11 — grey colour schemes render past the chroma gate
 
