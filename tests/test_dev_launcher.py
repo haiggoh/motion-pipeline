@@ -1,6 +1,7 @@
 """0.5.0 Task 7: bin/motion-pipeline-dev runs the menu from THIS checkout (not the brew copy
 on PATH), says which checkout + commit it runs, and fails loudly on a bad setup."""
 import os
+import shutil
 import subprocess
 
 from projfix import ROOT
@@ -41,12 +42,14 @@ def test_works_through_a_symlink(tmp_path):
 def test_bad_python_override_and_missing_venv(tmp_path):
     r = run('--version', env=dict(os.environ, MP_DEV_PYTHON=str(tmp_path / 'nope')))
     assert r.returncode == 2 and 'MP_DEV_PYTHON' in r.stderr
-    # a copy of the launcher in a checkout without .venv
+    # a copy of the launcher in a checkout without .venv (the vendored lib/door kit ships
+    # with the checkout, so the copy carries it too — the kit guard is a separate contract)
     fake = tmp_path / 'repo'
     (fake / 'bin').mkdir(parents=True)
     (fake / 'motion_pipeline').mkdir()
     (fake / 'bin' / 'motion-pipeline-dev').write_text(open(L).read())
     os.chmod(fake / 'bin' / 'motion-pipeline-dev', 0o755)
+    shutil.copytree(os.path.join(ROOT, 'lib', 'door'), fake / 'lib' / 'door')
     r = run('--version', exe=str(fake / 'bin' / 'motion-pipeline-dev'))
     assert r.returncode == 3 and '.venv' in r.stderr and 'uv' in r.stderr
 

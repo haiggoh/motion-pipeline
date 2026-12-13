@@ -335,7 +335,9 @@ for scene in "${GATE_SCENES[@]}"; do
   # print a progress line only when the value CHANGES (no 0/60, 0/60, ... runs)
   last=-1
   while kill -0 "$hfpid" 2>/dev/null; do
-    d=$(grep -o '"code":"capture","done":[0-9]*' "$work/render.log" 2>/dev/null | tail -1 | sed 's/.*://') || d=''
+    # stderr kept (check-code SILENT-STDERR): a no-match is the normal case (rc 1, no stderr,
+    # guarded by || for set -e+pipefail); a genuinely unreadable render.log now shows its reason
+    d=$(grep -o '"code":"capture","done":[0-9]*' "$work/render.log" | tail -1 | sed 's/.*://') || d=''
     d=${d:-0}
     [ "$d" -gt "$sf" ] && d=$sf
     if [ "$d" != "$last" ]; then

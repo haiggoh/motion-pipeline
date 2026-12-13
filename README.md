@@ -136,10 +136,24 @@ derivation rules, the transcript markup reference, and the timing-JSON reference
 ```bash
 bin/motion-pipeline-dev          # stderr banner names the checkout + commit it runs
 bin/motion-pipeline-dev --help   # options; MP_DEV_PYTHON overrides the interpreter
+bin/motion-pipeline              # same door under the package's own command name
 ```
 
 It resolves its own path through symlinks, sets `PYTHONPATH` to the repo, and runs
 `<repo>/.venv/bin/python` (or `$MP_DEV_PYTHON` if set). The Quickstart venv must exist.
+
+## Requirements and floor
+
+| feature | needs | on the floor (no CLT, bare macOS) | root-free route |
+|---|---|---|---|
+| `bin/motion-pipeline-dev` / `bin/motion-pipeline` doors | POSIX sh (`/bin/sh`, bash 3.2) | WORKS once `.venv` exists; otherwise ONE reason (`needs venv:`) and, on a TTY, a one-per-session bootstrap offer | `uv venv --python 3.11 .venv` + `uv pip install -e '.[dev]'` (the door offers to run it; uv fetches CPython itself, no admin) |
+| menu / CLI (`python -m motion_pipeline`) | Python ≥ 3.11 + runtime deps in a venv | REASON until the venv is bootstrapped (never a traceback, never silent) | the door bootstrap above; `MP_DEV_PYTHON` overrides |
+| render toolchain (hyperframes, node, ffmpeg, chrome-headless-shell) | node ≥ 22 (fnm pin `~/.local/share/fnm` or PATH), pinned npm + browser installs | `--check-render` names exactly what is missing (exit 3) | `motion-pipeline --setup-render` installs the pinned node tarball, ffmpeg and chrome into `~/.cache/motion-pipeline`; `npm install` for the hyperframes pin — all user-level |
+| test suite (`pytest`) | the `.venv` with `.[dev]` | REASON from the door until bootstrapped | the door bootstrap above |
+
+Full compatibility at the floor: **partial** — every door works or prints ONE reason naming
+its root-free route; the menu needs the one-time venv bootstrap and rendering additionally
+the toolchain install, both user-level, no admin rights.
 
 ## Licences
 

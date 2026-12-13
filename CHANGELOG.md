@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.4] — 2026-12-13 — every door meets the dependency floor (kit-routed doors, floor tests, floors declared)
+
+- **Both doors now work or give one honest reason on an untouched Mac** (no Command Line Tools, no Python on PATH): `bin/motion-pipeline-dev` and the new `bin/motion-pipeline` (the `pyproject.toml` console-script's from-checkout door) are routed through the vendored lib/door kit. At the base floor they print ONE reason naming the root-free route (`needs venv: … uv venv --python 3.11 …`, no admin rights) instead of crashing; a symlinked install no longer crashes on the missing-`readlink` PATH (the chase falls back to an `ls -l` parse, hop-capped); a broken install prints `needs door-kit:` / `needs install:` instead of a raw crash.
+- **On a terminal, the dev door offers to bootstrap the checkout venv itself** — once per session, sizes named (uv ~20 MB if missing + ~50 MB of wheels), remembered, decline = the same reason as before. A uv already on PATH runs the bootstrap without any download; otherwise a pinned, checksum-verified private uv is fetched (TTY-confirmed only). Non-interactive callers (hooks, agents) never download or install anything.
+- **Floors declared in `rtc-ship.json`** — `python_floor: 3.11` (pyproject requires-python; 3.9 would be a false claim) and `shell_floor: 3.2`, each gated by the door tests (`tests/test_doors.sh` probes every door at the base floor — WORKS/REASON, never CRASH/SILENT/skip; `tests/test_doors.py` pins the spawn-seam contracts: worst-PATH reason, TTY offer declined/accepted, broken install, never-a-download). Suite receipt on the declared tree: 1098 passed / 2 skipped / EXIT 0; gate: tests, door-kit check, python floor (3.11), shell floor (bash 3.2) all pass.
+- **Render progress no longer swallows errors** (check-code SILENT-STDERR): the frame-progress poll in `tools/render_scene.sh` keeps stderr, so an unreadable render log shows its reason instead of silently pinning progress at 0.
+- The render toolchain moves to HyperFrames 0.10.40 (the newest; the release gate requires it). README gains the `## Requirements and floor` table (feature | needs | on the floor | root-free route).
+
 ## [0.10.3] — 2026-12-11 — grey colour schemes render past the chroma gate
 
 - **A black-to-white (or any pure grey) gradient no longer fails the render with exit 6.** The chroma gate read a grey background — where colour is exactly neutral — as an empty frame ("nothing to measure") and refused every master, including *Test frame (frame 120)*. It now recognises an achromatic background (neutral Cb and Cr, varying brightness): there is no colour in it to band, so it passes. An empty frame still fails as before, and a colour background is measured exactly as before.

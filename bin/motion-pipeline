@@ -1,0 +1,43 @@
+#!/bin/sh
+# motion-pipeline — from-checkout door for the pyproject [project.scripts] entry of the same
+# name (lib/door kit; README "Requirements and floor" lists the doors). An installed copy's
+# console script comes from its own installer (brew/pipx/uv bring their interpreter); this
+# wrapper covers running the CHECKOUT's app by its proper command name. It is a thin forwarder:
+# the real door (chase, kit guard, venv check, TTY bootstrap offer, reason contract) is
+# bin/motion-pipeline-dev in the same directory, which owns the parser and the --help.
+# shellcheck shell=sh
+set -u
+# ROOT resolution, floor-safe: chase symlinks with readlink when it is on PATH, else with a
+# pure-builtin parse of `ls -l` (ls lives in /bin, so it is floor-available; readlink may
+# not be). Hop-capped against symlink cycles.
+SELF=$0
+_hops=0
+while [ -L "$SELF" ] && [ "$_hops" -lt 10 ]; do
+  _hops=$((_hops+1))
+  case $SELF in */*) _dir=${SELF%/*} ;; *) _dir=. ;; esac
+  if command -v readlink >/dev/null 2>&1; then
+    LINK=$(readlink "$SELF")
+  else
+    _lsout=$(ls -l "$SELF" 2>/dev/null) || break
+    case $_lsout in
+      *" -> "*) LINK=${_lsout##* -> } ;;
+      *) break ;;
+    esac
+  fi
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *)  SELF=$_dir/$LINK ;;   # bare or relative target: join the LINK's directory, never drop it
+  esac
+done
+case $SELF in
+  */*) SELF_DIR=${SELF%/*} ;;
+  *)   SELF_DIR=. ;;
+esac
+DOOR=$SELF_DIR/motion-pipeline-dev
+if [ ! -f "$DOOR" ]; then
+  # matches floor-sandbox's REASON regex (`needs <token>:`) so a broken install classifies
+  # REASON, never CRASH
+  printf 'motion-pipeline: needs install: %s is missing (broken checkout or install); reinstall motion-pipeline or run bin/motion-pipeline-dev from its repo checkout\n' "$DOOR" >&2
+  exit 1
+fi
+exec sh "$DOOR" "$@"

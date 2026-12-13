@@ -1,27 +1,74 @@
-#!/bin/bash
-# motion-pipeline-dev — run the motion-pipeline menu from THIS checkout (not the Homebrew
-# copy on PATH). Prints which checkout + commit it runs on stderr, then passes every
-# argument to `python -m motion_pipeline` (so --version / --check-render / --setup-render work).
+#!/bin/sh
+# motion-pipeline-dev — door wrapper for the motion_pipeline menu (lib/door kit; README
+# "Requirements and floor" lists the doors). Runs the menu from THIS checkout (not the
+# Homebrew copy on PATH): prints which checkout + commit it runs on stderr, then passes
+# every argument to `python -m motion_pipeline` (so --version / --check-render /
+# --setup-render work).
+#
+# Floor contract (dependency-floor rollout 2026-12): /bin/sh + bash 3.2 safe, no python3
+# without the Command Line Tools, and the checkout venv is the real interpreter. At the
+# base floor it either works (.venv present) or prints ONE reason naming the root-free
+# route; on a TTY it offers to bootstrap the venv ONCE per session (uv + wheels, sizes
+# named); a non-interactive caller never downloads or installs anything.
 #
 # usage: bin/motion-pipeline-dev [--help] [motion_pipeline args...]
 #
 # Environment:
 #   MP_DEV_PYTHON   python to run with (default: <checkout>/.venv/bin/python);
 #                   set but not executable -> exit 2, named
-# Exit: 2 bad override / bad flag (from motion_pipeline), 3 checkout not set up (.venv missing).
-# bash 3.2 compatible (macOS /bin/bash).
-set -euo pipefail
+# Exit: 2 bad override / bad flag (from motion_pipeline), 3 checkout not set up,
+#       1 door kit missing (broken install).
+# shellcheck shell=sh
+set -u
 
-# resolve this script through symlinks (no readlink -f on macOS bash 3.2)
-src="${BASH_SOURCE[0]}"
-while [ -h "$src" ]; do
-  dir="$(cd -P "$(dirname "$src")" && pwd)"
-  src="$(readlink "$src")"
-  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+# ROOT resolution, floor-safe: chase symlinks with readlink when it is on PATH, else with a
+# pure-builtin parse of `ls -l` (ls lives in /bin, so it is floor-available; readlink may
+# not be — the 0.5.2-era keyswitch door measured the crash when the chase silently skipped).
+# Hop-capped against symlink cycles.
+SELF=$0
+_hops=0
+while [ -L "$SELF" ] && [ "$_hops" -lt 10 ]; do
+  _hops=$((_hops+1))
+  case $SELF in */*) _dir=${SELF%/*} ;; *) _dir=. ;; esac
+  if command -v readlink >/dev/null 2>&1; then
+    LINK=$(readlink "$SELF")
+  else
+    _lsout=$(ls -l "$SELF" 2>/dev/null) || break
+    case $_lsout in
+      *" -> "*) LINK=${_lsout##* -> } ;;
+      *) break ;;
+    esac
+  fi
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *)  SELF=$_dir/$LINK ;;   # bare or relative target: join the LINK's directory, never drop it
+  esac
 done
-REPO="$(cd -P "$(dirname "$src")/.." && pwd)"
-SHOWN="$REPO"
-case "$REPO" in "$HOME"/*) SHOWN="~${REPO#"$HOME"}" ;; esac
+case $SELF in
+  */*) SELF_DIR=${SELF%/*} ;;
+  *)   SELF_DIR=. ;;
+esac
+ROOT=$(cd "$SELF_DIR/.." && pwd)
+# The kit must exist once ROOT is right; if it still does not, print ONE reason naming the
+# install route and exit 1 — never the raw source crash (floor classifier reads it as CRASH).
+if [ ! -f "$ROOT/lib/door/door.sh" ]; then
+  # message must match floor-sandbox's REASON regex (`needs <token>:`) so a broken install
+  # classifies REASON, never CRASH
+  printf 'motion-pipeline-dev: needs door-kit: %s/lib/door/door.sh is missing (broken checkout or install); reinstall motion-pipeline or run it from its repo checkout\n' "$ROOT" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091  # sourced at runtime from the resolved repo root
+. "$ROOT/lib/door/door.sh"
+# shellcheck disable=SC1091  # door_need_uv + DOOR_UV_VERSION for the private-uv route
+. "$ROOT/lib/door/door-uv.sh"
+
+# shellcheck disable=SC2034  # read by the sourced door.sh helpers, not by this file
+DOOR_PROG=motion-pipeline-dev
+# shellcheck disable=SC2034
+DOOR_INTERACTIVE="motion-pipeline-dev (run once on a terminal to bootstrap the checkout venv, no admin rights)"
+
+SHOWN=$ROOT
+case $ROOT in "$HOME"/*) SHOWN="~${ROOT#"$HOME"}" ;; esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<EOF
@@ -47,18 +94,69 @@ if [ -n "${MP_DEV_PYTHON:-}" ]; then
   fi
   PY="$MP_DEV_PYTHON"
 else
-  PY="$REPO/.venv/bin/python"
-  if [ ! -x "$PY" ]; then
-    echo "motion-pipeline-dev: no .venv in $SHOWN — set it up once:" >&2
-    echo "  cd $SHOWN && uv venv --python /opt/homebrew/bin/python3.11 .venv && uv pip install --python .venv/bin/python -e '.[dev]'" >&2
+  PY="$ROOT/.venv/bin/python"
+fi
+
+# Missing venv: on a TTY offer the root-free bootstrap ONCE per session (never for a
+# non-interactive caller — Do-not 9: hooks/agents never download or install); otherwise
+# ONE reason naming the dependency and the route. First stderr line carries `needs venv:`
+# so the floor classifier reads REASON, never CRASH.
+_mp_reason() {
+  if [ -e "$ROOT/.venv" ]; then
+    printf '%s\n' "motion-pipeline-dev: needs venv: $SHOWN/.venv exists but has no usable python — remove .venv and re-run on a terminal to bootstrap it (root-free, no admin rights): cd $SHOWN && uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -e '.[dev]'" >&2
+  else
+    printf '%s\n' "motion-pipeline-dev: needs venv: $SHOWN/.venv is missing — set it up once (root-free, no admin rights): cd $SHOWN && uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -e '.[dev]'" >&2
+  fi
+}
+
+if [ ! -x "$PY" ] && [ -z "${MP_DEV_PYTHON:-}" ]; then
+  if door_is_tty; then
+    MARK="${TMPDIR:-/tmp}/door-once-${DOOR_SESSION:-$PPID}/mp-venv-offer"
+    if [ ! -e "$MARK" ] && [ ! -e "$ROOT/.venv" ]; then
+      printf '%s\n' "motion-pipeline-dev: set up the checkout venv now (fetches uv ~20 MB if missing + ~50 MB of wheels, no admin rights)? [y/N]" >&2
+      read -r ans || ans=
+      mkdir -p "$(dirname "$MARK")" 2>/dev/null
+      : > "$MARK" 2>/dev/null
+      case $ans in
+        [yY]|[yY][eE][sS])
+          # A uv already on PATH runs the bootstrap without any download; otherwise
+          # door_need_uv reuses/fetches the private kit uv — only on a TTY (checked
+          # inside) and with DOOR_ALLOW_INSTALL=1 may it fetch one — and its failure
+          # reason is the ONE reason for this run.
+          if command -v uv >/dev/null 2>&1; then
+            uvbin=uv
+          elif uvbin=$(DOOR_ALLOW_INSTALL=1 door_need_uv); then
+            :
+          else
+            exit 3
+          fi
+          if "$uvbin" venv --python 3.11 "$ROOT/.venv" && \
+             "$uvbin" pip install --python "$ROOT/.venv/bin/python" -e "$ROOT"'[dev]'; then
+            PY="$ROOT/.venv/bin/python"
+          else
+            printf '%s\n' "motion-pipeline-dev: needs venv: the bootstrap failed — run it by hand (root-free, no admin rights): cd $SHOWN && uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -e '.[dev]'" >&2
+            exit 3
+          fi ;;
+      esac
+    fi
+  else
+    _mp_reason
     exit 3
   fi
 fi
 
-sha="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo '?')"
-if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then sha="$sha+dirty"; fi
+if [ ! -x "$PY" ]; then
+  _mp_reason
+  exit 3
+fi
+
+sha='?'
+if command -v git >/dev/null 2>&1; then
+  sha="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?')"
+  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then sha="$sha+dirty"; fi
+fi
 echo "motion-pipeline (DEV) — checkout $SHOWN @ $sha" >&2
 
 # no cd: relative paths typed in the menu resolve against YOUR shell dir, as with the brew copy;
 # PYTHONPATH puts this checkout ahead of any other installed copy
-PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -P -m motion_pipeline "$@"  # -P: a cwd package never shadows this checkout (E11)
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -P -m motion_pipeline "$@"  # -P: a cwd package never shadows this checkout (E11)
