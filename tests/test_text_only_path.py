@@ -101,6 +101,49 @@ async def test_text_only_render_from_inputs(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_text_only_row_reaches_the_job_argv(tmp_path, monkeypatch):
+    """2026-12-14 (0.11.3): the render screen's 'Text only' row reaches the job argv — the run
+    action appends --text-only (seam test on the real run action; two-sided: unchecked adds none).
+    A delivery-level render of a project WITH ai_graphics under the row is covered by
+    test_stage_only_with_text_only_strips_ai_graphics + this wiring's real-render sibling below."""
+    from projfix import make_project
+    argv = tmp_path / 'job-argv.txt'
+    monkeypatch.setenv('MP_JOB_ARGV', str(argv))
+    # note: bash -c script NAME args… — the dummy '_' is $0, so appended flags land in "$@"
+    cmd = ['bash', '-c', 'printf "%s\\n" "$@" > "$MP_JOB_ARGV"; exit 0', '_']
+    d = make_project(str(tmp_path / 'p'))
+    app = MenuApp(full_render_cmd=cmd)
+    app.project_dir = d
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.push_screen(app.SCREENS['render']())
+        await pilot.pause()
+        from motion_pipeline.tui.fonts_screen import CheckRow
+        row = app.screen.query_one('#text-only', CheckRow)
+        assert not row.value, 'text-only must default to off'
+        row.value = True
+        await choose(pilot, app.screen, 'run')
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if not getattr(app.screen, '_job_running', False):
+                break
+        status = str(app.screen.query_one('#status').render())
+        assert 'exit 0' in status, status
+    assert '--text-only' in argv.read_text(), argv.read_text()
+    argv.write_text('')
+    app2 = MenuApp(full_render_cmd=cmd)
+    app2.project_dir = d
+    async with app2.run_test(size=(100, 40)) as pilot:
+        app2.push_screen(app2.SCREENS['render']())
+        await pilot.pause()
+        await choose(pilot, app2.screen, 'run')
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if not getattr(app2.screen, '_job_running', False):
+                break
+    assert '--text-only' not in argv.read_text(), argv.read_text()
+
+
+@pytest.mark.asyncio
 async def test_text_only_render_from_design_all_skipped(tmp_path, monkeypatch):
     """Twin through the wizard: Skip every question, then the wizard's own 'Render now' row."""
     calls = _fake_toolchain_env(monkeypatch, tmp_path)

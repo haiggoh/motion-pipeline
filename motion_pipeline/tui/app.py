@@ -167,6 +167,8 @@ class _RenderScreenBase(SubmenuScreen):
         yield PathInput(id='outdir', placeholder=self.OUT_PLACEHOLDER, accepts_dirs=True)
         yield CheckRow('Also write one joined full-length master (doubles the disk space of the masters)',
                        value=False, id='full-master')  # D2: opt-in, persisted per project
+        yield CheckRow('Text only — skip AI graphics (renders fine even when the project has them)',
+                       value=False, id='text-only')  # 2026-12-14: per-render, not persisted
         from textual.widgets import Select
 
         from .. import render_cli
@@ -285,6 +287,8 @@ class _RenderScreenBase(SubmenuScreen):
             cmd = self.command()
             if self.outdir():
                 cmd += ['--out', self.outdir()]
+            if self.query_one('#text-only', CheckRow).value:
+                cmd += ['--text-only']   # 2026-12-14: text-only render (stage without ai_graphics)
             if not self._check_export_choice(cmd):
                 return
             self._start_job(cmd)
