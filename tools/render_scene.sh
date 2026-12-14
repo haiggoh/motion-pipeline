@@ -14,6 +14,7 @@
 #   --draft          capture with hyperframes --quality draft (quick previews; never for masters)
 #   --dry-run        print the plan, render nothing
 #   --stage-only     stage each scene's site dir (page, gsap, src/*.js, src/ai_graphics/), print 'site: DIR', render nothing
+#   --text-only      2026-12-14: stage WITHOUT ai_graphics/ and strip its <script> tags from the staged page (project untouched)
 #   --fresh          clear intermediates + render_info.json first (refuses while masters exist)
 #
 # Pipeline (10-bit, measured on the source explainer project 2026-11-08): hyperframes --format png-sequence
@@ -33,7 +34,7 @@ INTERMEDIATE="ffv1-bgr0"
 # helper scripts run under the caller's python (has numpy/PIL), not the system one
 PY="${MP_PYTHON:-python3}"
 
-PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; DRAFT=0; OUT=""; STAGE=0; SUFFIX=""
+PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; DRAFT=0; OUT=""; STAGE=0; SUFFIX=""; TEXT_ONLY=0
 while [ $# -gt 0 ]; do case "$1" in
   --project) PROJECT="${2:?}"; shift 2;; --project=*) PROJECT="${1#*=}"; shift;;
   --variant) VARIANT="${2:?}"; shift 2;; --variant=*) VARIANT="${1#*=}"; shift;;
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --draft) DRAFT=1; shift;;  # hyperframes --quality draft (--render-test --draft previews)
   --banded) BANDED=1; shift;;  # known-bad mode for the chroma gate's discriminant (tests only)
   --stage-only) STAGE=1; shift;;  # stage each scene's site dir, print 'site: DIR', render nothing
+  --text-only) TEXT_ONLY=1; shift;;  # 2026-12-14: stage without ai_graphics (staged page only)
   -h|--help) sed -n '2,25p' "$0"; exit 0;;
   *) echo "usage: $0 --project DIR --variant NAME --mode test|full [--frames S-E] [--out DIR] [--suffix S] [--dry-run] [--stage-only] [--fresh] [--draft] [--banded]  (unknown: $1)" >&2; exit 2;;
 esac; done
@@ -301,7 +303,13 @@ for scene in "${SCENES[@]}"; do
   done
   [ -d "$PROJECT/src/fonts" ] && cp -R "$PROJECT/src/fonts" "$site/fonts"  # Task 11: embedded faces
   # AI-owned graphics (ai_layer.py) the generator linked as ai_graphics/<file>
-  [ -d "$PROJECT/src/ai_graphics" ] && cp -R "$PROJECT/src/ai_graphics" "$site/ai_graphics"
+  if [ $TEXT_ONLY = 1 ]; then
+    # 2026-12-14: text-only render — strip the AI-graphic script tags from the STAGED copy only;
+    # the project's src/ai_graphics/ is never touched (generate.py treats it as read-only)
+    sed -i '' '/<script src="ai_graphics\//d' "$site/index.html"
+  else
+    [ -d "$PROJECT/src/ai_graphics" ] && cp -R "$PROJECT/src/ai_graphics" "$site/ai_graphics"
+  fi
   if [ $STAGE = 1 ]; then echo "  site: $site"; continue; fi
   # 0.8.16 measured frame gate (user: guard = plan + measure) BEFORE capture: every word, at rest
   # in the real browser, inside the safe area. Offenders -> exit 7; cannot measure -> exit 3.

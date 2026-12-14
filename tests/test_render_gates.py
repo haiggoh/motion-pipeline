@@ -3,6 +3,7 @@ disk guard scaling with total scene duration. A fake `hyperframes` on PATH recor
 writes real PNG frames (clean or banded), so ffmpeg/ffprobe run for real."""
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -362,6 +363,49 @@ def test_relative_out_dir_renders(tmp_path):
     assert r.returncode == 0, (r.returncode, r.stderr[-600:])
     assert os.path.isfile(os.path.join(str(tmp_path), 'relout', 'scene_00_s.mov'))
     assert open(calls).read().strip() != '', 'hyperframes was called'
+
+
+def _project_with_ai_graphics(tmp_path):
+    """A project whose src/ already contains AI graphics and whose scene references one."""
+    p = make_project(tmp_path / 'gfx')
+    gdir = os.path.join(p, 'src', 'ai_graphics')
+    os.makedirs(gdir)
+    with open(os.path.join(gdir, 'g-x.js'), 'w') as f:
+        f.write('window.__AI = true;\n')
+    scene = os.path.join(p, 'src', 'scene_00_s.html')
+    html = open(scene).read().replace(
+        '</body>', '<script src="ai_graphics/g-x.js" data-ai-id="x"></script></body>', 1)
+    open(scene, 'w').write(html)
+    return p
+
+
+def _staged_site(r):
+    m = re.search(r'site: (\S+)', r.stdout)
+    assert m, r.stdout[-400:]
+    return m.group(1)
+
+
+def test_stage_only_with_text_only_strips_ai_graphics(tmp_path):
+    """2026-12-14: --text-only must render text-only even when src/ai_graphics/ already exists:
+    the STAGED site gets no ai_graphics/ and no ai_graphics script tag (the project is untouched)."""
+    p = _project_with_ai_graphics(tmp_path)
+    r = _run(p, ['--stage-only', '--text-only', '--out', os.path.join(str(tmp_path), 'o')])
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    site = _staged_site(r)
+    assert not os.path.exists(os.path.join(site, 'ai_graphics')), 'ai_graphics/ was staged'
+    assert 'ai_graphics/' not in open(os.path.join(site, 'index.html')).read(), \
+        'script tag survived in the staged page'
+    assert os.path.isdir(os.path.join(p, 'src', 'ai_graphics')), 'the PROJECT was modified'
+
+
+def test_stage_only_without_flag_keeps_ai_graphics(tmp_path):
+    """Discriminant: without --text-only the graphics are staged as before (0.11.2 behavior)."""
+    p = _project_with_ai_graphics(tmp_path)
+    r = _run(p, ['--stage-only', '--out', os.path.join(str(tmp_path), 'o')])
+    assert r.returncode == 0, (r.returncode, r.stderr[-400:])
+    site = _staged_site(r)
+    assert os.path.isfile(os.path.join(site, 'ai_graphics', 'g-x.js'))
+    assert 'ai_graphics/g-x.js' in open(os.path.join(site, 'index.html')).read()
 
 
 def test_render_scene_accepts_a_quote_in_the_project_path(tmp_path):
