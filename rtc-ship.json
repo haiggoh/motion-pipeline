@@ -27,6 +27,11 @@
 
   "require_default_branch_checkout": true,
 
+  "_comment_policy": "Ship policy set 2026-12-14 to the verified user grant (transcript 4e07a35f line 2542: \"Full ship, all four\") — merge to main, tag, GitHub release, Homebrew tap bump; lint findings block the release umbrella.",
+  "release_mode": "full-ship",
+  "release_marks": "tags-and-releases",
+  "found_lint": "umbrella",
+
   "_comment_versions": "pyproject.toml and motion_pipeline/__init__.py are tool-bumped through kind regex (rtc-ship 1.10.0): toml-package reads only a [package] table and mp uses PEP 621 [project], and each pattern must match exactly once. tests/test_version_consistency.py stays the backstop: it pins VERSION == release-manifest.json == pyproject.toml == __init__.py == CHANGELOG top, so a drifted bump still fails the suite gate.",
   "extra_version_surfaces": [
     {"path": "pyproject.toml", "kind": "regex", "pattern": "^version = \"([^\"]+)\""},
