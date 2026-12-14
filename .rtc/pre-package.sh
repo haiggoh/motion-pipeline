@@ -16,6 +16,6 @@ esac
 top="$(git rev-parse --show-toplevel)"
 version="$(tr -d '[:space:]' < "$top/VERSION")"
 mkdir -p "$top/dist"
-rm -f "$top/dist/mp-$version.tar.gz"
+rm -f "$top/dist"/mp-*.tar.gz   # wipe ALL stale assets — the ship's asset gate rejects any mp-<other>.tar.gz left behind (seen 2026-12-14: v0.11.1 ship failed on the leftover v0.11.0 tarball)
 git -C "$top" archive --prefix="mp-$version/" -o "$top/dist/mp-$version.tar.gz" HEAD
 echo "pre-package: dist/mp-$version.tar.gz"
