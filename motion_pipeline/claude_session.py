@@ -186,7 +186,11 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
         argv = spawn_argv(surface, project_dir, 'motion-pipeline graphics', prompt_file,
                           inner, model=model)
         try:
-            r = run(argv, SPAWN_TIMEOUT_S)
+            # final review 2026-12-14: the kit process and its hc/pretrust children must not
+            # inherit the parent session's identity/credentials — always pass the scrubbed
+            # PROCESS env (the env param steers command discovery, not the child env)
+            kit_env = {k: v for k, v in os.environ.items() if k not in leaked_vars(os.environ)}
+            r = run(argv, SPAWN_TIMEOUT_S, env=kit_env)
         except subprocess.TimeoutExpired:
             # review 2026-12-14: the kit route opens any surface — "Terminal timed out"
             # was wrong whenever it routed via Herdr/Desktop

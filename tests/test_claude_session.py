@@ -321,6 +321,35 @@ def test_launch_direct_spawn_failure_status_is_route_neutral(tmp_path, mode):
         assert NEEDLE not in status.lower() and 'cd /p' not in status, status
 
 
+def test_spawn_kit_process_runs_with_a_scrubbed_env(tmp_path, monkeypatch):
+    """Final review 2026-12-14 (HIGH): route B handed the full parent env (identity markers
+    + ANTHROPIC_* credentials) to the spawn kit process and its hc/pretrust children — the
+    inner `env -u` only scrubs the claude child. The kit call must get the scrubbed env."""
+    both = tmp_path / 'both'
+    _exe(str(both / 'claude'))
+    for k, v in LEAKED.items():
+        monkeypatch.setenv(k, v)
+    seen = {}
+
+    class EnvRunner:
+        def __call__(self, argv, timeout, env=None):
+            seen['env'] = env
+
+            class R:
+                returncode = 0
+                stdout = 'SPAWNED terminal 1\n'
+            return R()
+
+    ok, _ = cs.launch('opus', 'max', '/p', 'P', runner=EnvRunner(), env={},
+                      home=str(tmp_path / 'h'), path=str(both))
+    assert ok
+    env = seen['env']
+    assert env is not None, "the kit call must receive an explicit env, not inherit os.environ"
+    dropped = set(cs.leaked_vars(LEAKED))
+    assert dropped and all(k not in env for k in dropped), \
+        f"leaked vars reached the kit process: {dropped & set(env)}"
+
+
 def test_launch_nothing_installed(tmp_path):
     r = Runner()
     assert cs.launch('opus', 'max', '/p', 'P', runner=r, env={}, home=str(tmp_path), path='') == (
