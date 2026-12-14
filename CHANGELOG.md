@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.3] — 2026-12-14 — feat: text-only render option + binary Code⇄Desktop launch toggle
+
+### Added — text-only renders stay possible after a project already has AI graphics
+
+- `tools/render_scene.sh --text-only`: the staged site gets no `ai_graphics/` and its
+  `ai_graphics/…` script tags are stripped — the project's `src/ai_graphics/` is never touched.
+  `render_cli --text-only` and a per-render "Text only — skip AI graphics" row on the render
+  screen (default off) drive it, so a project with graphics can still be rendered text-only.
+- The launch screen's `t` toggle is now binary: `auto` opens Claude Code in the current
+  terminal (exactly the 0.11.0 behavior — Terminal, Herdr or any tty), `desktop` forces the
+  3p Claude Desktop app. Wording still comes from the vendored `lib/spawn/labels.json`.
+
 ## [0.11.2] — 2026-12-14 — fix(render): absolutize a relative --out so the capture subshell finds its work dir
 
 ### Fixed — a relative `--out` (the TUI's Output field is passed verbatim) no longer fails every render
