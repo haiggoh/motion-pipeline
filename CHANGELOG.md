@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.11.4] — 2026-12-14 — chore: re-vendor spawn kit 1.17.7 (own-terminal spawning, binary-toggle wording)
+
+### Changed — launches now open in the terminal you are actually in
+
+- Vendored `lib/spawn/` from run-to-completion **1.17.7**: `open_terminal` maps `TERM_PROGRAM`
+  — `Apple_Terminal` → Terminal.app (unchanged), `iTerm.app` → iTerm2, `WezTerm`/`wezterm` →
+  `wezterm cli spawn`; any other terminal → `FELL_BACK` line + notice, then Terminal.app. The
+  launch screen's toggle wording reads "switch Claude Code (this terminal) ⇄ Claude Desktop".
+  `door-kit check --kit spawn` exits 0; surface-toggle + door tests green.
+
 ## [0.11.3] — 2026-12-14 — feat: text-only render option + binary Code⇄Desktop launch toggle
 
 ### Added — text-only renders stay possible after a project already has AI graphics
