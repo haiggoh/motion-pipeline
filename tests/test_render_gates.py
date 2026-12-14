@@ -333,12 +333,12 @@ def test_dry_run_writes_no_diagnostic(tmp_path):
 
 # ---- 0.8.4 hardening (waypoint motion-pipeline-0-8-4, observer items 2, verified at a185497) ----
 
-def _run(p, args, bin_dir=None):
+def _run(p, args, bin_dir=None, cwd=None):
     env = _gate_env(dict(os.environ))
     env['PATH'] = (bin_dir + ':' if bin_dir else '') + VENV_BIN + ':' + env['PATH']
     cmd = ['bash', os.path.join(ROOT, 'tools', 'render_scene.sh'),
            '--project', p, '--variant', 'default', '--mode', 'test'] + args
-    return subprocess.run(cmd, capture_output=True, text=True, env=env)
+    return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
 
 
 def test_dry_run_writes_nothing(tmp_path):
@@ -349,6 +349,19 @@ def test_dry_run_writes_nothing(tmp_path):
     assert r.returncode == 0, (r.returncode, r.stderr[-400:])
     assert 'would:' in r.stdout
     assert not out.exists(), 'dry-run created the output dir/work dirs'
+
+
+def test_relative_out_dir_renders(tmp_path):
+    """2026-12-14: the TUI passes its Output field verbatim, so --out can be RELATIVE. The capture
+    subshell cd's into $site and only then resolves $work/render.log and hyperframes --output, so
+    a relative --out made every render exit 1 with 'render.log: No such file or directory'.
+    OUT must be absolutized at parse time (tools/render_scene.sh)."""
+    p = make_project(tmp_path / 'rel')
+    b, calls = make_bin(tmp_path)
+    r = _run(p, ['--out', 'relout'], bin_dir=b, cwd=str(tmp_path))
+    assert r.returncode == 0, (r.returncode, r.stderr[-600:])
+    assert os.path.isfile(os.path.join(str(tmp_path), 'relout', 'scene_00_s.mov'))
+    assert open(calls).read().strip() != '', 'hyperframes was called'
 
 
 def test_render_scene_accepts_a_quote_in_the_project_path(tmp_path):

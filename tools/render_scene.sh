@@ -77,6 +77,11 @@ PY
 ) || exit 2
 
 OUT="${OUT:-$PROJECT/renders/$VARIANT}"   # --out DIR: custom render output directory
+# 2026-12-14: absolutize NOW — the capture subshell cd's into $site (line 331) and only then
+# resolves $work/render.log and hyperframes --output $work/frames; a RELATIVE --out (the TUI
+# passes its Output field verbatim) resolved those against the site dir, so every render
+# died with 'render.log: No such file or directory' (exit 1)
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT";; esac
 [ $DRY = 1 ] || mkdir -p "$OUT"   # 0.8.4: --dry-run prints the plan only — no filesystem changes
 
 # 0.8.4: --fresh runs FIRST (before the toolchain probe) — its cleanup removes a stale
