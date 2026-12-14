@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.11.1] — 2026-12-14 — final-review fix: scrubbed env for the spawn-kit process
+
+### Fixed — the paid route's spawn-kit process no longer inherits the parent session's env (final cross-repo review, 2026-12-14)
+
+- `claude_session.launch` route B called the vendored spawn kit with `env=None`, so the kit
+  process and its `hc`/pretrust children inherited the full parent env (identity markers +
+  `ANTHROPIC_*` credentials); only the inner claude command was scrubbed via `env -u`.
+  The kit call now receives `os.environ` minus `leaked_vars(os.environ)`. Red-first test
+  (runner captures the env): 43/43 green.
+
 ## [0.11.0] — 2026-12-14 — native-surface spawning via the vendored kits (K8)
 
 ### Added — both launchers open the new session on the parent's own surface
