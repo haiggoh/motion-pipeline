@@ -314,7 +314,7 @@ def test_launch_direct_spawn_failure_status_is_route_neutral(tmp_path, mode):
     for r, want in ((Runner(1, '', loud), 'could not open a Claude session (exit 1)'),
                     (Runner(1, 'FAILED no GUI session\n', loud),
                      'could not open a Claude session (no GUI session)'),
-                    (Runner(raise_timeout=True), 'could not open a Claude session (Terminal timed out)')):
+                    (Runner(raise_timeout=True), 'could not open a Claude session (launch timed out)')):
         ok, status = cs.launch('opus', 'max', '/p', 'P', runner=r, env={},
                                home=str(tmp_path / 'h'), path=str(bindir))
         assert (ok, status) == (False, want), status

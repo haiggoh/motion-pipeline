@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import threading
 
-from .util import SURFACES, kit_labels, load_json, spawn_argv
+from .util import SURFACES, kit_labels, leaked_vars, load_json, spawn_argv
 
 # The inventory runs inside GraphicsScreen.compose(), i.e. ON the TUI event loop: a stuck install
 # froze the menu with no bound (0.8.15 ship gate, 2 h 52 min). Measured healthy run: ~9 s.
@@ -273,7 +273,12 @@ def launch(fa, alias, effort, project_dir, playbook, runner=None, surface='auto'
             f.write(prompt)
         argv = spawn_argv(surface, project_dir, f'free AI session: {alias}', prompt_file,
                           inner_argv)
-        env = dict(os.environ, FA_PRE_TRUST='1')
+        # review 2026-12-14: the kit route must not hand the parent session's identity/
+        # credentials to the free wrapper — the old osascript route let Terminal.app own
+        # the child env, so these never reached it
+        scrub = leaked_vars(os.environ)
+        env = {k: v for k, v in os.environ.items() if k not in scrub}
+        env['FA_PRE_TRUST'] = '1'
         run = runner or (lambda a, e: subprocess.run(a, capture_output=True, text=True, env=e,
                                                     check=False))
         r = run(argv, env)
@@ -283,5 +288,8 @@ def launch(fa, alias, effort, project_dir, playbook, runner=None, surface='auto'
     final = lines[-1] if lines else ''
     if r.returncode != 0 or not final.startswith('SPAWNED'):
         inner, _argv, _p = build_launch(fa, alias, effort, project_dir, playbook)
-        raise RuntimeError(f'{(final or f"exit {r.returncode}")} — manual fallback: {inner}')
+        # review 2026-12-14: map the kit verdict like claude_session.parse_spawn instead of
+        # interpolating the raw line — the FAILED contract is a fixed reason vocabulary
+        reason = final[7:] if final.startswith('FAILED ') else f'exit {r.returncode}'
+        raise RuntimeError(f'could not open a free session ({reason}) — manual fallback: {inner}')
     return r

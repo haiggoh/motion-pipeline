@@ -13,6 +13,26 @@ KIT_LIB = os.path.join(REPO_ROOT, 'lib')
 
 SURFACES = ('auto', 'terminal', 'herdr', 'desktop')
 
+# Claude Code reads these from the shell: when set, plain `claude` already has a route
+_CREDENTIAL_VARS = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+                    'CLAUDE_CODE_OAUTH_TOKEN')
+# set only inside a RUNNING Claude Code session: an env that has them was inherited from one
+# (e.g. Terminal.app started by a session), so its credentials are that session's, not the user's
+_SESSION_MARKERS = ('CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID')
+_SESSION_VARS = _SESSION_MARKERS + (
+    'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR', 'CLAUDE_ENV_FILE',
+    'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
+    'CLAUDE_CODE_SESSION_ATTENDED')
+
+
+def leaked_vars(env):
+    """The parent-session vars (its markers + credentials) a new window must not inherit; ()
+    when the env is a real shell's. Lives here (not claude_session) because claude_session
+    imports free_agents — this is the acyclic home both openers share."""
+    if not any(env.get(m) for m in _SESSION_MARKERS):
+        return ()
+    return tuple(v for v in _SESSION_VARS + _CREDENTIAL_VARS if v in env)
+
 
 def read_text(path, errors='strict'):
     with open(path, encoding='utf-8', errors=errors) as f:

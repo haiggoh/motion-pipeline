@@ -387,6 +387,48 @@ def test_vendored_tls_inject_fails_open_when_truststore_is_missing():
     assert r.returncode == 0 and 'OK' in r.stdout, r.stderr
 
 
+def test_vendored_tls_inject_that_raises_never_crashes_import():
+    """Review 2026-12-14 (K8): the import-time inject() is fail-open — a raising
+    truststore.inject_into_ssl (platform skew, a bad shim) must not crash the importer;
+    the default context is used instead (verification never disabled)."""
+    import subprocess
+    import sys
+    code = (
+        'import sys, types\n'
+        'def boom():\n'
+        '    raise RuntimeError("boom")\n'
+        'fake = types.ModuleType("truststore")\n'
+        'fake.inject_into_ssl = boom\n'
+        'fake.SSLContext = object\n'
+        'sys.modules["truststore"] = fake\n'
+        'from motion_pipeline import align_whisper as aw\n'   # must not raise
+        'assert aw._tls is not None, "the kit still loads; only the inject was swallowed"\n'
+        'print("OK")\n'
+    )
+    r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+    assert r.returncode == 0 and 'OK' in r.stdout, r.stderr
+
+
+def test_corrupt_vendored_kit_file_never_crashes_import():
+    """Review 2026-12-14 (K8): a corrupt lib/tls/tls_trust.py must fail open like a
+    missing one — align_whisper is imported by entry points, not only downloads."""
+    import subprocess
+    import sys
+    code = (
+        'import sys\n'
+        'import motion_pipeline.util as u\n'
+        'def boom(name, rel):\n'
+        '    raise RuntimeError("corrupt kit file")\n'
+        'u.load_kit_module = boom\n'
+        'from motion_pipeline import align_whisper as aw\n'   # must not raise
+        'assert aw._tls is None\n'
+        'assert aw._ssl_context() is None\n'
+        'print("OK")\n'
+    )
+    r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+    assert r.returncode == 0 and 'OK' in r.stdout, r.stderr
+
+
 def test_ssl_context_delegates_to_the_vendored_tls_kit(monkeypatch):
     import types
     marker = object()

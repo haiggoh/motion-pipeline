@@ -16,8 +16,6 @@
 
   "_comment_kits": "K8 (2026-12-14): .rtc/pre-flight.sh gates the vendored lib/spawn + lib/tls kits with `door-kit check --kit spawn --against \"$RTC_ROOT\" .` and `--kit tls` — exit 1 (hand-edited/missing), 3 (stale vs rtc) or 4 (rtc source unavailable) all FAIL the release. The kits are vendored from run-to-completion and NEVER hand-edited; re-vendor with door-kit vendor --kit spawn|tls .",
 
-  "_comment_kits": "K8 (2026-12-14): .rtc/pre-flight.sh gates the vendored lib/spawn + lib/tls kits with `door-kit check --kit spawn --against \"$RTC_ROOT\" .` and `--kit tls` — exit 1 (hand-edited/missing), 3 (stale vs rtc) or 4 (rtc source unavailable) all FAIL the release. The kits are vendored from run-to-completion and NEVER hand-edited; re-vendor with door-kit vendor --kit spawn|tls .",
-
   "test_workers": 12,
   "stall_seconds": 900,
 

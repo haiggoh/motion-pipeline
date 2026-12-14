@@ -16,13 +16,6 @@ esac
 set -euo pipefail
 top="$(git rev-parse --show-toplevel)"
 cd "$top"
-# 0.8.13: the hyperframes pin must be at npm latest before anything ships
-# (tools/check_hf_latest.py; MP_HF_PIN_HOLD names the one version being skipped)
-.venv/bin/python tools/check_hf_latest.py || exit 1
-# 0.8.14 (user: the most recent ffmpeg too): the static ffmpeg fallback is the newest release and
-# its pinned downloads are alive (tools/check_ffmpeg_latest.py; MP_FFMPEG_PIN_HOLD skips one)
-.venv/bin/python tools/check_ffmpeg_latest.py || exit 1
-.venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rfEs   # serial: PTY/process tests are load-fragile
 
 # ---- K8: vendored kits — lib/spawn + lib/tls come from run-to-completion via door-kit and are
 # NEVER edited here. The gate re-checks the manifest checksums AND staleness against the rtc
@@ -30,27 +23,39 @@ cd "$top"
 # 4 rtc source unavailable. Inside a release the rtc source must exist — missing is a FAIL,
 # never a skip. RTC_ROOT comes from the env or is self-discovered as the run-to-completion
 # checkout next to this repo's canonical checkout (releases run from a git worktree on the dev
-# Mac only, so no hardcoded path is needed).
-if [ -f lib/spawn/door-kit.json ] || [ -f lib/tls/door-kit.json ]; then
-  RTC_ROOT="${RTC_ROOT:-}"
-  if [ -z "$RTC_ROOT" ]; then
-    _common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-    if [ -n "$_common" ] && [ "$(basename "$_common")" = ".git" ]; then
-      RTC_ROOT="$(dirname "$(dirname "$_common")")/run-to-completion"
-    fi
-  fi
-  if [ -z "$RTC_ROOT" ] || [ ! -x "$RTC_ROOT/bin/door-kit" ]; then
-    echo "✖ vendored kits present but the run-to-completion source is unavailable (RTC_ROOT=${RTC_ROOT:-<unresolved>}, no bin/door-kit) — FAIL (release gate; set RTC_ROOT to the run-to-completion checkout)" >&2
+# Mac only, so no hardcoded path is needed). Runs FIRST (usage says so): a broken kit must
+# fail fast, before the network checks and the load-fragile flaky shard.
+for _kit in spawn tls; do
+  if [ ! -f "lib/$_kit/door-kit.json" ]; then
+    echo "✖ lib/$_kit/door-kit.json is missing — the vendored kit must ship with the release; re-vendor with: \$RTC_ROOT/bin/door-kit vendor --kit $_kit ." >&2
     exit 1
   fi
-  _dk_rc=0
-  for _kit in spawn tls; do
-    [ -f "lib/$_kit/door-kit.json" ] || continue
-    "$RTC_ROOT/bin/door-kit" check --kit "$_kit" --against "$RTC_ROOT" . || _dk_rc=$?
-  done
-  if [ "$_dk_rc" != 0 ]; then
-    echo "✖ door-kit check FAILED (rc=$_dk_rc): a vendored lib/ kit was hand-edited, is stale vs $RTC_ROOT, or the rtc source is unavailable (exit 4) — re-vendor with: $RTC_ROOT/bin/door-kit vendor --kit spawn . && $RTC_ROOT/bin/door-kit vendor --kit tls ." >&2
-    exit "$_dk_rc"
+done
+RTC_ROOT="${RTC_ROOT:-}"
+if [ -z "$RTC_ROOT" ]; then
+  _common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -n "$_common" ] && [ "$(basename "$_common")" = ".git" ]; then
+    RTC_ROOT="$(dirname "$(dirname "$_common")")/run-to-completion"
   fi
-  echo "✓ door-kit check: lib/spawn + lib/tls clean and current vs $RTC_ROOT"
 fi
+if [ -z "$RTC_ROOT" ] || [ ! -x "$RTC_ROOT/bin/door-kit" ]; then
+  echo "✖ the run-to-completion source is unavailable (RTC_ROOT=${RTC_ROOT:-<unresolved>}, no bin/door-kit) — FAIL (release gate; set RTC_ROOT to the run-to-completion checkout)" >&2
+  exit 1
+fi
+_dk_rc=0
+for _kit in spawn tls; do
+  "$RTC_ROOT/bin/door-kit" check --kit "$_kit" --against "$RTC_ROOT" . || _dk_rc=$?
+done
+if [ "$_dk_rc" != 0 ]; then
+  echo "✖ door-kit check FAILED (rc=$_dk_rc): a vendored lib/ kit was hand-edited, is stale vs $RTC_ROOT, or the rtc source is unavailable (exit 4) — re-vendor with: $RTC_ROOT/bin/door-kit vendor --kit spawn . && $RTC_ROOT/bin/door-kit vendor --kit tls ." >&2
+  exit "$_dk_rc"
+fi
+echo "✓ door-kit check: lib/spawn + lib/tls clean and current vs $RTC_ROOT"
+
+# 0.8.13: the hyperframes pin must be at npm latest before anything ships
+# (tools/check_hf_latest.py; MP_HF_PIN_HOLD names the one version being skipped)
+.venv/bin/python tools/check_hf_latest.py || exit 1
+# 0.8.14 (user: the most recent ffmpeg too): the static ffmpeg fallback is the newest release and
+# its pinned downloads are alive (tools/check_ffmpeg_latest.py; MP_FFMPEG_PIN_HOLD skips one)
+.venv/bin/python tools/check_ffmpeg_latest.py || exit 1
+.venv/bin/python -m pytest tests -q -p no:cacheprovider -m 'flaky' -rfEs   # serial: PTY/process tests are load-fragile

@@ -167,9 +167,37 @@ def test_launch_pre_trusts_and_raises_on_spawn_failure(tmp_path):
             stderr = 'Automation permission denied'
         return R()
 
-    with pytest.raises(RuntimeError, match='FAILED no GUI session — manual fallback'):
+    with pytest.raises(RuntimeError, match='could not open a free session \\(no GUI session\\) — manual fallback'):
         free_agents.launch(fa, 'a', 'high', proj, pb, runner=bad_runner)
 
+
+def test_launch_env_is_scrubbed_of_the_parent_session(tmp_path, monkeypatch):
+    """Review 2026-12-14 (K8): the kit route must not hand the parent session's identity
+    and credentials to the free-agent wrapper — the old osascript route let Terminal.app
+    own the child env, so these never reached it."""
+    fa = _fa(tmp_path)
+    proj = str(tmp_path / 'p')
+    pb = os.path.join(proj, 'MOTION_GRAPHICS_PLAYBOOK.md')
+    monkeypatch.setenv('CLAUDECODE', '1')
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'cli')
+    monkeypatch.setenv('ANTHROPIC_AUTH_TOKEN', 'old-key')
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', 'https://gw.example')
+    seen = {}
+
+    def runner(argv, env):
+        seen['env'] = env
+
+        class R:
+            returncode = 0
+            stdout = 'SPAWNED terminal sink\n'
+            stderr = ''
+        return R()
+
+    free_agents.launch(fa, 'a', 'high', proj, pb, runner=runner)
+    env = seen['env']
+    for k in ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'):
+        assert k not in env, f'{k} leaked to the free session'
+    assert env.get('FA_PRE_TRUST') == '1', env.get('FA_PRE_TRUST')
 
 
 # ---- 0.8.16: ask free-agents only for the ladder (user 2026-12-03) ----

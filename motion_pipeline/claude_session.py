@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 
 from .free_agents import _version_key
-from .util import SURFACES, spawn_argv
+from .util import SURFACES, _CREDENTIAL_VARS, leaked_vars, spawn_argv
 
 MODELS = (('Opus', 'opus'), ('Sonnet', 'sonnet'))
 RTC_NAME = 'launch-claude-session'
@@ -57,26 +57,9 @@ def find_rtc_launcher(env=None, home=None, path=None):
     return shutil.which(RTC_NAME, path=path) if path else None
 
 
-# Claude Code reads these from the shell: when set, plain `claude` already has a route
-_CREDENTIAL_VARS = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
-                    'CLAUDE_CODE_OAUTH_TOKEN')
-
-
-# set only inside a RUNNING Claude Code session: an env that has them was inherited from one
-# (e.g. Terminal.app started by a session), so its credentials are that session's, not the user's
-_SESSION_MARKERS = ('CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_SESSION_ID')
-_SESSION_VARS = _SESSION_MARKERS + (
-    'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR', 'CLAUDE_ENV_FILE',
-    'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_CHILD_NOTES_DIR',
-    'CLAUDE_CODE_SESSION_ATTENDED')
-
-
-def leaked_vars(env):
-    """The parent-session vars (its markers + credentials) a new window must not inherit; ()
-    when the env is a real shell's."""
-    if not any(env.get(m) for m in _SESSION_MARKERS):
-        return ()
-    return tuple(v for v in _SESSION_VARS + _CREDENTIAL_VARS if v in env)
+# The parent-session env a new window must not inherit (markers + credentials) lives in
+# util.leaked_vars — shared with free_agents, which cannot import this module (this module
+# imports free_agents).
 
 
 def _shell_has_credentials(env):
@@ -205,7 +188,9 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
         try:
             r = run(argv, SPAWN_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            return False, 'could not open a Claude session (Terminal timed out)'
+            # review 2026-12-14: the kit route opens any surface — "Terminal timed out"
+            # was wrong whenever it routed via Herdr/Desktop
+            return False, 'could not open a Claude session (launch timed out)'
     finally:
         os.unlink(prompt_file)
     return parse_spawn(r.returncode, r.stdout)

@@ -14,8 +14,17 @@ from .util import load_json, load_kit_module
 # K8: the TLS shim is the vendored tls kit (lib/tls/tls_trust.py, door-kit managed — never
 # hand-edited). inject() runs once at import: it makes `ssl` use the OS trust store and returns
 # False (fail-open, never raises) when truststore is not importable.
-_tls = load_kit_module('motion_pipeline_vendored_tls', os.path.join('tls', 'tls_trust.py'))
-_tls.inject()
+# review 2026-12-14: a corrupt kit file or a raising inject() must never crash the
+# importer — fail open exactly like the base's try/except around inject_into_ssl.
+try:
+    _tls = load_kit_module('motion_pipeline_vendored_tls', os.path.join('tls', 'tls_trust.py'))
+except Exception:
+    _tls = None
+if _tls is not None:
+    try:
+        _tls.inject()
+    except Exception:
+        pass
 
 
 class Missing(Exception):
@@ -239,7 +248,7 @@ def _ssl_context():
     """The vendored tls kit's client context: the OS trust store via truststore when importable
     (works behind TLS-inspecting proxies whose root CA is installed system-wide), else Python's
     default — verification is never disabled (the kit only clears VERIFY_X509_STRICT)."""
-    return _tls.client_context()
+    return _tls.client_context() if _tls is not None else None
 
 
 # 0.9.1: urlopen tried getaddrinfo's addresses one at a time with NO timeout, so on a network with
