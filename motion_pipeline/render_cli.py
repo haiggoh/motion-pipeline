@@ -652,7 +652,7 @@ def prepare_test_project(project_dir):
 
 
 def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None,
-           on_existing=None, still_frame=None):
+           on_existing=None, still_frame=None, text_only=False):
     from . import audio_mux, exports, generate, project
     env = dict(os.environ)
     if full_master is not None:
@@ -709,6 +709,8 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
                     vout, suf = exports.keep_both(project_dir, v)
         cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', work,
                '--variant', v, '--mode', mode, '--out', vout, '--suffix', suf]
+        if text_only:
+            cmd.append('--text-only')   # 2026-12-14: stage without ai_graphics (render_scene.sh)
         if still_frame is not None:
             # 0.10.0 Task 5: the test frame is frame N ONLY — captured via --start/--end
             # (hyperframes 0.10.23), through the normal encoder; the shell copies the PNG out
@@ -809,6 +811,8 @@ def main(argv=None):
     ap.add_argument('--full-master', dest='full_master', action='store_true', default=None,
                    help='override the joined-master opt-in for this run')
     ap.add_argument('--no-full-master', dest='full_master', action='store_false')
+    ap.add_argument('--text-only', action='store_true',
+                    help='render text animations only: stage without ai_graphics (2026-12-14)')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--overwrite', dest='on_existing', action='store_const', const='overwrite',
                    help='a changed export dir is overwritten in place')
@@ -887,7 +891,7 @@ def main(argv=None):
             return remux(os.path.abspath(a.project), a.variant, a.out)
         return render(os.path.abspath(a.project), a.mode, a.variant, a.out, a.dry_run,
                       full_master=a.full_master, on_existing=a.on_existing,
-                      still_frame=a.still_frame)
+                      still_frame=a.still_frame, text_only=a.text_only)
     except (Missing, _ModelMissing) as e:   # 0.9.0: a required speech model is a missing dependency
         print(f'missing dependency: {e}', file=sys.stderr)
         return 3

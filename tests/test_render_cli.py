@@ -183,6 +183,18 @@ def test_full_mode_iterates_every_variant(tmp_path):
     assert str(tmp_path / 'o' / 'warm') in r.stdout
 
 
+def test_text_only_flag_reaches_render_scene_argv(tmp_path):
+    """2026-12-14 (0.11.3): --text-only on the CLI lands in the render_scene.sh argv; without it,
+    the flag is absent (two-sided)."""
+    pd = make_project(tmp_path / 'p')
+    r = _cli('--project', pd, '--mode', 'full', '--dry-run', '--text-only')
+    assert r.returncode == 0, r.stderr
+    assert '--text-only' in r.stdout, r.stdout[-400:]
+    r2 = _cli('--project', pd, '--mode', 'full', '--dry-run')
+    assert r2.returncode == 0, r2.stderr
+    assert '--text-only' not in r2.stdout, r2.stdout[-400:]
+
+
 def test_missing_transcript_is_named(tmp_path):
     # Task 8 (A4): a TEST render no longer needs the transcript (sample used — see the
     # test_test_render_* tests); the named error remains for FULL renders
