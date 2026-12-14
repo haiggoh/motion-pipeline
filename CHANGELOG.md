@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.2] — 2026-12-14 — fix(render): absolutize a relative --out so the capture subshell finds its work dir
+
+### Fixed — a relative `--out` (the TUI's Output field is passed verbatim) no longer fails every render
+
+- `tools/render_scene.sh` absolutized `OUT` at parse time. The capture subshell `cd`s into the
+  staged site and only then resolves `$work/render.log` and hyperframes' `--output $work/frames`;
+  with a relative `--out` those resolved against the site dir, so every render died with
+  `render.log: No such file or directory` (exit 1) after the frame gate had already passed.
+  Reproduced against the real `klosterfrau` project, fixed at the single choke point (covers the
+  background-only chroma render too), and covered by `test_relative_out_dir_renders`
+  (mutation-checked red/green; 157 render tests pass; dogfooded with the real toolchain).
+
 ## [0.11.1] — 2026-12-14 — final-review fix: scrubbed env for the spawn-kit process
 
 ### Fixed — the paid route's spawn-kit process no longer inherits the parent session's env (final cross-repo review, 2026-12-14)
