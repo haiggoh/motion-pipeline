@@ -3,10 +3,12 @@ highest numeric plugin cache -> PATH; a direct wrapper/claude command otherwise)
 launch commands, rtc's outcome parsed into route-neutral text, one launch attempt per click, and
 a repo-wide guard that the company wrapper is named in ONE module only."""
 import os
+import re
 import shlex
 import subprocess
 
 import pytest
+import spawnfence
 
 from motion_pipeline import claude_session as cs
 
@@ -278,44 +280,40 @@ def test_launch_rtc_timeout_is_named(tmp_path):
                      path='') == (False, 'Claude session launch timed out')
 
 
-def _unapplescript(s):
-    assert s.startswith('"') and s.endswith('"')
-    out, i, src = [], 0, s[1:-1]
-    while i < len(src):
-        if src[i] == '\\' and i + 1 < len(src):
-            out.append(src[i + 1])
-            i += 2
-        else:
-            out.append(src[i])
-            i += 1
-    return ''.join(out)
-
-
-def test_launch_direct_path_osascript_roundtrip(tmp_path):
+def test_launch_direct_path_hands_the_exact_command_to_the_spawn_kit(tmp_path):
+    """K8: route B opens through the vendored spawn kit; the kit receives the exact inner
+    command (direct_inner minus its `cd`, which the kit builds itself — realpath'd)."""
     both = tmp_path / 'both'
     _exe(str(both / WRAPPER[0]))
     project, prompt = str(tmp_path / 'a "b" c\'s'), 'say "hi" it\'s'
-    r = Runner(0)
+    r = Runner(0, 'SPAWNED terminal 1234\n')
     got = cs.launch('opus', 'max', project, prompt, runner=r, env={}, home=str(tmp_path / 'h'),
                     path=str(both))
     assert got == (True, 'Claude session opening in a new Terminal window')
-    (argv, _t), = r.calls
-    head = 'tell application "Terminal" to do script '
-    assert argv[:2] == ['osascript', '-e'] and argv[2].startswith(head)
-    assert _unapplescript(argv[2][len(head):]) == cs.direct_inner(WRAPPER, 'opus', 'max', project, prompt)
+    (argv, timeout), = r.calls
+    assert timeout == cs.SPAWN_TIMEOUT_S
+    assert argv[:3] == ['sh', os.path.join(ROOT, 'lib', 'spawn', 'spawn.sh'), 'open']
+    assert argv[argv.index('--surface') + 1] == 'auto'
+    assert argv[argv.index('--model') + 1] == 'opus'
+    assert argv[argv.index('--cwd') + 1] == os.path.realpath(project)
+    want = shlex.split(
+        cs.direct_inner(WRAPPER, 'opus', 'max', os.path.realpath(project), prompt))[3:-1]
+    assert argv[argv.index('--') + 1:] == want      # prompt rides --prompt-file, kit appends it
 
 
 @pytest.mark.parametrize('mode', ['claude', 'wrapper'])
-def test_launch_direct_osascript_failure_status_is_route_neutral(tmp_path, mode):
-    """M3 finding 1: a failed/timed-out osascript must not echo the command or stderr into the
-    status — the command can name the wrapper, and so can osascript's error text."""
+def test_launch_direct_spawn_failure_status_is_route_neutral(tmp_path, mode):
+    """M3 finding 1: a failed/timed-out spawn must not echo the command or stderr into the
+    status — the command can name the wrapper, and so can the kit's stderr noise."""
     bindir = tmp_path / mode
     if mode == 'claude':
         _exe(str(bindir / 'claude'))
     else:
         _exe(str(bindir / WRAPPER[0]))
     loud = f'{NEEDLE}: not allowed — cd /p && {NEEDLE} agent claude -- --model opus'
-    for r, want in ((Runner(1, '', loud), 'could not open a Claude session (Terminal exit 1)'),
+    for r, want in ((Runner(1, '', loud), 'could not open a Claude session (exit 1)'),
+                    (Runner(1, 'FAILED no GUI session\n', loud),
+                     'could not open a Claude session (no GUI session)'),
                     (Runner(raise_timeout=True), 'could not open a Claude session (Terminal timed out)')):
         ok, status = cs.launch('opus', 'max', '/p', 'P', runner=r, env={},
                                home=str(tmp_path / 'h'), path=str(bindir))
@@ -368,17 +366,17 @@ def test_direct_inner_drops_leaked_vars_before_the_command(tmp_path):
     assert 'env' not in shlex.split(cs.direct_inner(WRAPPER, 'opus', 'max', project, 'P'))
 
 
-def test_launch_direct_in_a_leaked_env_uses_the_wrapper_and_drops_the_old_key(tmp_path):
+def test_launch_direct_in_a_leaked_env_drops_the_old_key_before_the_command(tmp_path):
     both = tmp_path / 'both'
     _exe(str(both / WRAPPER[0]))
     _exe(str(both / 'claude'))
-    r = Runner(0)
+    r = Runner(0, 'SPAWNED terminal 1\n')
     ok, _ = cs.launch('opus', 'max', '/p', 'P', runner=r, env=LEAKED, home=str(tmp_path / 'h'),
                       path=str(both))
+    assert ok
     (argv, _t), = r.calls
-    inner = _unapplescript(argv[2][len('tell application "Terminal" to do script '):])
-    parts = shlex.split(inner)
-    assert ok and parts[3] == 'env'
+    parts = argv[argv.index('--') + 1:]       # the ARGV the kit runs in the new window
+    assert parts[0] == 'env'
     dropped = {parts[i + 1] for i, x in enumerate(parts) if x == '-u'}
     assert dropped == set(cs.leaked_vars(LEAKED)) and len(dropped) > 2       # every leak, not 2
     assert parts[parts.index(WRAPPER[0]):parts.index(WRAPPER[0]) + len(WRAPPER)] == list(WRAPPER)
@@ -400,3 +398,133 @@ def test_launch_rtc_runs_without_the_leaked_vars(tmp_path):
     real = {'ANTHROPIC_AUTH_TOKEN': 'k', 'PATH': '/usr/bin', 'MP_LAUNCH_CLAUDE_SESSION': lcs}
     cs.launch('opus', 'max', '/p', 'P', runner=r2, env=real, home=str(tmp_path), path='')
     assert r2.envs[0]['ANTHROPIC_AUTH_TOKEN'] == 'k'
+
+
+# ---- K8: route B opens through the vendored spawn kit, SPAWN_SINK-fenced (never a real window) ----
+
+
+def _direct_kw(tmp_path):
+    bindir = tmp_path / 'bin'
+    _exe(str(bindir / 'claude'))
+    return {'home': str(tmp_path / 'h'), 'path': str(bindir)}
+
+
+class RecRunner:
+    """Delegates to the real subprocess and keeps the result (seam tests need stdout)."""
+
+    def __init__(self):
+        self.calls = []
+        self.r = None
+
+    def __call__(self, argv, timeout, env=None):
+        self.calls.append((list(argv), timeout))
+        self.r = subprocess.run(argv, capture_output=True, text=True, env=env)
+        return self.r
+
+
+def test_launch_surface_desktop_writes_exactly_one_desktop_sink_line(tmp_path, monkeypatch):
+    """2a: surface='desktop' -> one sink line, surface desktop, a claude://code/new draft URL
+    carrying q= (the prompt) and folder= (the real-pathed cwd)."""
+    from urllib.parse import parse_qs, urlparse
+    sink = tmp_path / 'sink.jsonl'
+    dlog = spawnfence.fence(monkeypatch, tmp_path, sink)
+    proj = tmp_path / 'pro ject'          # spaces
+    proj.mkdir()
+    r = RecRunner()
+    ok, status = cs.launch('opus', 'max', str(proj), 'PROMPT "x"', runner=r, env={},
+                           surface='desktop', **_direct_kw(tmp_path))
+    assert ok is True and 'Desktop' in status, status
+    assert 'SPAWNED desktop draft sink pick=opus' in r.r.stdout, r.r.stdout
+    kit = spawnfence.kit_lines(sink)
+    assert len(kit) == 1, spawnfence.records(sink)
+    rec = kit[0]
+    assert rec['surface'] == 'desktop'
+    assert rec['command'].startswith('claude://code/new?')
+    q = parse_qs(urlparse(rec['command']).query)
+    assert q['q'] == ['PROMPT "x"']
+    assert q['folder'] == [os.path.realpath(str(proj))]      # real-pathed, spaces intact
+    assert not dlog.exists(), dlog.read_text()               # no real driver ran
+
+
+def test_launch_surface_auto_under_stub_herdr_spawns_herdr(tmp_path, monkeypatch):
+    """2b: surface='auto' with a stub-Herdr env (stub hc via SPAWN_HC_BIN + HC_TERMINAL_ID)
+    -> one herdr sink line naming the live space."""
+    sink = tmp_path / 'sink.jsonl'
+    dlog = spawnfence.fence(monkeypatch, tmp_path, sink)
+    spawnfence.make_hc(monkeypatch, tmp_path)
+    proj = tmp_path / 'p'
+    proj.mkdir()
+    ok, status = cs.launch('sonnet', 'high', str(proj), 'P', runner=None, env={},
+                           surface='auto', **_direct_kw(tmp_path))
+    assert ok is True and 'Herdr' in status, status
+    kit = spawnfence.kit_lines(sink)
+    assert len(kit) == 1 and kit[0]['surface'] == 'herdr', spawnfence.records(sink)
+    assert 'herdr.space=spTEST1' in shlex.split(kit[0]['command'])
+    assert kit[0]['cwd'] == os.path.realpath(str(proj))
+    assert not dlog.exists(), dlog.read_text()
+
+
+def test_launch_surface_auto_plain_env_spawns_terminal_and_roundtrips(tmp_path, monkeypatch):
+    """2b/2g: plain env -> terminal sink line; the AppleScript literal round-trips a cwd with
+    spaces + apostrophe and the exact inner argv (prompt appended last by the kit)."""
+    sink = tmp_path / 'sink.jsonl'
+    dlog = spawnfence.fence(monkeypatch, tmp_path, sink)
+    proj = tmp_path / "a 'b' c"
+    proj.mkdir()
+    ok, status = cs.launch('opus', 'max', str(proj), 'say "hi"', runner=None, env={},
+                           surface='auto', **_direct_kw(tmp_path))
+    assert ok is True and status == 'Claude session opening in a new Terminal window', status
+    kit = spawnfence.kit_lines(sink)
+    assert len(kit) == 1 and kit[0]['surface'] == 'terminal', spawnfence.records(sink)
+    rec = kit[0]
+    assert rec['cwd'] == os.path.realpath(str(proj))
+    m = re.search(r'do script "(.*)"', rec['command'], re.DOTALL)
+    assert m, rec['command']
+    src, out, i = m.group(1), [], 0
+    while i < len(src):                       # undo the kit's AppleScript escaping
+        if src[i] == '\\' and i + 1 < len(src):
+            out.append(src[i + 1])
+            i += 2
+        else:
+            out.append(src[i])
+            i += 1
+    parts = shlex.split(''.join(out))
+    assert parts[:3] == ['cd', os.path.realpath(str(proj)), '&&']
+    assert parts[3:] == ['claude', '--model', 'opus', '--effort', 'max', '--', 'say "hi"']
+    assert not dlog.exists(), dlog.read_text()
+
+
+def test_launch_realpaths_a_tmp_cwd_before_handing_it_to_the_opener(tmp_path, monkeypatch):
+    """2g: /tmp/x -> /private/tmp/x in OUR --cwd argv (the mutation target) and in the sink."""
+    sink = tmp_path / 'sink.jsonl'
+    spawnfence.fence(monkeypatch, tmp_path, sink)
+    d = '/tmp/ns-k8-cwd'
+    os.makedirs(d, exist_ok=True)
+    try:
+        r = RecRunner()
+        cs.launch('opus', 'max', d, 'P', runner=r, env={}, surface='terminal', **_direct_kw(tmp_path))
+        argv = r.calls[0][0]
+        assert argv[argv.index('--cwd') + 1] == '/private/tmp/ns-k8-cwd', argv
+        kit = spawnfence.kit_lines(sink)
+        assert len(kit) == 1 and kit[0]['cwd'] == '/private/tmp/ns-k8-cwd', spawnfence.records(sink)
+    finally:
+        os.rmdir(d)
+
+
+def test_launch_route_a_stays_first_and_unchanged_with_any_surface(tmp_path):
+    """2c: rtc's launch-claude-session (route A) stays first and unchanged — the surface
+    argument applies to route B (the kit) only, never to rtc's argv."""
+    env = _rtc_env(tmp_path)
+    r = Runner(0, STARTED + 'REPLIED transcript=/t\n')
+    got = cs.launch('opus', 'max', '/proj', 'P', runner=r, env=env, home=str(tmp_path),
+                    path='', surface='desktop')
+    assert got == (True, 'Claude session started and replied')
+    (argv, _t), = r.calls
+    assert argv == cs.rtc_argv(env['MP_LAUNCH_CLAUDE_SESSION'], 'opus', 'max', '/proj', 'P')
+    assert 'spawn.sh' not in ' '.join(argv) and '--surface' not in argv
+
+
+def test_launch_rejects_an_unknown_surface(tmp_path):
+    with pytest.raises(ValueError, match='surface'):
+        cs.launch('opus', 'max', '/p', 'P', runner=Runner(), env={}, home=str(tmp_path),
+                  path='', surface='bogus')

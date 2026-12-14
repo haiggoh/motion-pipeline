@@ -6,14 +6,14 @@ import subprocess
 import sys
 from typing import ClassVar
 
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import RichLog, Select, Static
 
 from .. import claude_session, free_agents, playbook
-from ..util import load_json
+from ..util import SURFACES, kit_labels, load_json
 from .base import ActionMenu, SubmenuScreen, show_path
 from .jobs import run_command
-
 
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 
@@ -33,11 +33,17 @@ class GraphicsScreen(SubmenuScreen):
     CSS = '#fa-slot { height: auto; }\n#fa-bar, #cl-bar { height: auto; }'
     # first focus as before the paid row existed: the free model picker when shown, else the actions
     AUTO_FOCUS = '#fa-model, #actions'
+    # K8: `t` cycles the launch surface (auto -> terminal -> herdr -> desktop -> auto); the
+    # line's wording comes from the vendored lib/spawn/labels.json (key surface_toggle).
+    BINDINGS: ClassVar[list] = [*SubmenuScreen.BINDINGS,
+                                Binding('t', 'surface_toggle', 'Switch launch surface',
+                                        show=False)]
 
     def compose(self):
         # 0.8.16: the inventory (3-8 s) loads off the UI thread — prefetched at startup, shared
         # here; a finished result fills the section at once, otherwise a loader shows until it lands
         self._fa, self._fa_models, self._fa_error = None, [], ''
+        self._surface = 'auto'
         self._fa_future = free_agents.load_async()
         self._fa_loaded = self._fa_future.done()
         if self._fa_loaded:
@@ -120,6 +126,7 @@ class GraphicsScreen(SubmenuScreen):
         # paid route: shown with or without free-agents; the route is picked by the launcher
         yield Static('Paid Claude session:', classes='route-head')
         yield from self._paid_widgets()
+        yield Static(self._surface_text(), id='surface-line', classes='muted')
         # Manual route: the fallback for an external model (Claude/GPT/…)
         yield Static('Manual route (any external model):', classes='route-head')
         if n_words is None:
@@ -190,6 +197,15 @@ class GraphicsScreen(SubmenuScreen):
     def hand_off_prompt(self):
         return free_agents.FIRST_PROMPT.format(playbook=self.playbook_path())
 
+    def _surface_text(self):
+        """The surface line: shared wording from the vendored labels.json, never re-typed."""
+        return kit_labels()['surface_toggle'].format(current=self._surface, key='t')
+
+    def action_surface_toggle(self):
+        i = SURFACES.index(self._surface)
+        self._surface = SURFACES[(i + 1) % len(SURFACES)]
+        self.query_one('#surface-line', Static).update(self._surface_text())
+
     def on_action(self, action_id):
         if action_id == 'reveal':
             subprocess.Popen(['open', '-R', self.require_project()])
@@ -238,7 +254,8 @@ class GraphicsScreen(SubmenuScreen):
     async def _run_paid(self, model, effort, project, prompt):
         import asyncio
         try:
-            ok, status = await asyncio.to_thread(claude_session.launch, model, effort, project, prompt)
+            ok, status = await asyncio.to_thread(claude_session.launch, model, effort, project,
+                                                 prompt, surface=self._surface)
         except Exception as e:   # the screen shows it instead of staying disabled forever
             ok, status = False, f'could not open a Claude session ({e})'
         from textual.widgets import Button
@@ -258,9 +275,10 @@ class GraphicsScreen(SubmenuScreen):
             return
         display = next((m['display'] for m in self._fa_models if m['alias'] == alias), alias)
         try:
-            free_agents.launch(fa, alias, effort, self.require_project(), self.playbook_path())
+            free_agents.launch(fa, alias, effort, self.require_project(), self.playbook_path(),
+                               surface=self._surface)
         except RuntimeError as e:
             self.query_one('#error', Static).update(str(e))
             return
         self.query_one('#status', Static).update(
-            f'free AI session opening in a new Terminal window ({display}) — answer its questions there')
+            f'free AI session opening ({self._surface}, {display}) — answer its questions there')

@@ -342,3 +342,54 @@ def test_snap_a_matched_word_whisper_reported_with_no_duration_gets_the_minimum(
     w = align_whisper.snap(rec, _tr(VERSE[:6]), _classical(6), str(model))['words']
     assert all(x['end'] - x['start'] >= align_whisper.MIN_WORD_S - 1e-6 for x in w), w
     align.validate_timing({'source': 'x', 'method': 'm', 'sections': {}, 'words': w})
+
+
+# ---- K8: TLS trust goes through the vendored tls kit (inject once, fail-open) ----
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_vendored_tls_inject_called_once_at_import_and_idempotent():
+    """2f: align_whisper loads lib/tls/tls_trust.py BY PATH and calls inject() once at import;
+    a second call is a no-op (the kit patches ssl exactly once)."""
+    import subprocess
+    import sys
+    code = (
+        'import os, sys, types\n'
+        'calls = []\n'
+        'fake = types.ModuleType("truststore")\n'
+        'fake.inject_into_ssl = lambda: calls.append(1)\n'
+        'fake.SSLContext = object\n'
+        'sys.modules["truststore"] = fake\n'
+        'from motion_pipeline import align_whisper as aw\n'
+        'assert aw._tls.__file__ == os.path.join(sys.argv[1], "lib", "tls", "tls_trust.py"), \\\n'
+        '    aw._tls.__file__\n'
+        'assert calls == [1], calls\n'
+        'assert aw._tls.inject() is True and calls == [1]\n'
+        'print("OK")\n'
+    )
+    r = subprocess.run([sys.executable, '-c', code, ROOT], capture_output=True, text=True)
+    assert r.returncode == 0 and 'OK' in r.stdout, r.stderr
+
+
+def test_vendored_tls_inject_fails_open_when_truststore_is_missing():
+    """2f: without truststore, inject() returns False and never raises."""
+    import subprocess
+    import sys
+    code = (
+        'import sys\n'
+        'sys.modules["truststore"] = None\n'   # import truststore -> ImportError
+        'from motion_pipeline import align_whisper as aw\n'
+        'assert aw._tls.inject() is False\n'
+        'print("OK")\n'
+    )
+    r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+    assert r.returncode == 0 and 'OK' in r.stdout, r.stderr
+
+
+def test_ssl_context_delegates_to_the_vendored_tls_kit(monkeypatch):
+    import types
+    marker = object()
+    monkeypatch.setattr(align_whisper, '_tls',
+                        types.SimpleNamespace(client_context=lambda cafile=None: marker))
+    assert align_whisper._ssl_context() is marker

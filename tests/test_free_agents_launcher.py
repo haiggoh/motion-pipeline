@@ -4,9 +4,11 @@ inventory fixtures, and the osascript launch command — the AppleScript string 
 through shlex.split to the exact argv, prompt in link form, effort explicit, FA_PRE_TRUST=1."""
 import json
 import os
+import re
 import shlex
 
 import pytest
+import spawnfence
 
 from motion_pipeline import free_agents
 
@@ -139,7 +141,7 @@ def test_launch_builds_quoted_osascript_roundtrip(tmp_path):
     assert parts[parts.index('--effort') + 1] == 'high'  # explicit effort, never a stored default
 
 
-def test_launch_pre_trusts_and_raises_on_osascript_failure(tmp_path):
+def test_launch_pre_trusts_and_raises_on_spawn_failure(tmp_path):
     fa = _fa(tmp_path)
     seen = {}
 
@@ -151,6 +153,7 @@ def test_launch_pre_trusts_and_raises_on_osascript_failure(tmp_path):
 
         class R:
             returncode = 0
+            stdout = 'SPAWNED terminal sink\n'
             stderr = ''
         return R()
 
@@ -160,10 +163,11 @@ def test_launch_pre_trusts_and_raises_on_osascript_failure(tmp_path):
     def bad_runner(argv, env):
         class R:
             returncode = 1
+            stdout = 'FAILED no GUI session\n'
             stderr = 'Automation permission denied'
         return R()
 
-    with pytest.raises(RuntimeError, match='Automation permission denied'):
+    with pytest.raises(RuntimeError, match='FAILED no GUI session — manual fallback'):
         free_agents.launch(fa, 'a', 'high', proj, pb, runner=bad_runner)
 
 
@@ -320,3 +324,43 @@ def test_cancelled_inventory_future_does_not_raise_in_its_thread(monkeypatch):
     nxt = free_agents.load_async()           # the next visit must get a live load, not the corpse
     assert nxt is not fut and not nxt.cancelled()
     assert nxt.result(timeout=5) == (None, [], '')
+
+
+# ---- K8: launch() gains surface; the vendored spawn kit does the opening (SPAWN_SINK-fenced) ----
+
+
+def test_launch_desktop_without_broker_raises_the_csl_needs_broker_text(tmp_path, monkeypatch):
+    """2d: Desktop with no broker returns the SAME text csl shows — read from the vendored
+    lib/spawn/labels.json (key needs_broker), never re-typed — and opens nothing."""
+    sink = tmp_path / 'sink.jsonl'
+    spawnfence.fence(monkeypatch, tmp_path, sink)
+    fa = _fa(tmp_path)
+    labels = json.load(open(spawnfence.LABELS, encoding='utf-8'))
+    with pytest.raises(RuntimeError, match=re.escape(labels['needs_broker'])):
+        free_agents.launch(fa, 'nvidia-glm53', 'high', str(tmp_path), '/pb.md', surface='desktop')
+    assert spawnfence.kit_lines(sink) == []        # nothing was opened
+
+
+def test_launch_free_auto_goes_through_the_kit_sink(tmp_path, monkeypatch):
+    sink = tmp_path / 'sink.jsonl'
+    dlog = spawnfence.fence(monkeypatch, tmp_path, sink)
+    fa = _fa(tmp_path)
+    proj = tmp_path / 'pro ject'                   # spaces
+    proj.mkdir()
+    pb = os.path.join(str(proj), 'MOTION_GRAPHICS_PLAYBOOK.md')
+    r = free_agents.launch(fa, 'nvidia-glm53', 'high', str(proj), pb, surface='auto')
+    assert r.returncode == 0
+    kit = spawnfence.kit_lines(sink)
+    assert len(kit) == 1 and kit[0]['surface'] == 'terminal', spawnfence.records(sink)
+    argv = kit[0]['argv']
+    assert argv[0] == fa.launcher and 'nvidia-glm53' in argv
+    # link form kept: ARGV ends with --prompt and the kit appends the prompt text last
+    assert argv[-2] == '--prompt' and argv[-1].startswith('Read ')
+    assert kit[0]['cwd'] == os.path.realpath(str(proj))
+    assert not dlog.exists(), dlog.read_text()
+
+
+def test_launch_rejects_an_unknown_surface(tmp_path):
+    fa = _fa(tmp_path)
+    with pytest.raises(ValueError, match='surface'):
+        free_agents.launch(fa, 'a', 'high', str(tmp_path), '/pb.md', surface='bogus')

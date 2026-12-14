@@ -14,8 +14,10 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 
-from .free_agents import _applescript_string, _version_key
+from .free_agents import _version_key
+from .util import SURFACES, spawn_argv
 
 MODELS = (('Opus', 'opus'), ('Sonnet', 'sonnet'))
 RTC_NAME = 'launch-claude-session'
@@ -113,18 +115,25 @@ def rtc_argv(rtc, model, effort, project_dir, prompt):
             '--label', 'motion-pipeline graphics', '--', '--model', model, '--effort', effort]
 
 
-def direct_inner(cmd, model, effort, project_dir, prompt, scrub=()):
-    """The shell line a new Terminal window runs. A wrapper takes Claude's flags after its own
-    `--`; the prompt is always a positional after `--` (interactive, never -p). `scrub` vars are
-    dropped first (`env -u`): the window inherits Terminal.app's env, leaks included."""
+def direct_argv(cmd, model, effort, scrub=()):
+    """The argv a new window runs — no cd and no prompt: the vendored spawn kit adds both
+    (`cd <realpath> && …`, the prompt as the last positional). A wrapper takes Claude's flags
+    after its own `--`; `scrub` vars are dropped first (`env -u`): the window inherits
+    Terminal.app's env, leaks included."""
     drop = ['env'] + [x for v in scrub for x in ('-u', v)] if scrub else []
     lead = drop + list(cmd) + (['--'] if tuple(cmd) != ('claude',) else [])
-    argv = lead + ['--model', model, '--effort', effort, '--', prompt]
+    return lead + ['--model', model, '--effort', effort, '--']
+
+
+def direct_inner(cmd, model, effort, project_dir, prompt, scrub=()):
+    """The shell line a new Terminal window runs (the manual fallback text and its tests)."""
+    argv = direct_argv(cmd, model, effort, scrub) + [prompt]
     return f'cd {shlex.quote(project_dir)} && ' + ' '.join(shlex.quote(a) for a in argv)
 
 
 RTC_TIMEOUT_S = 300      # rtc waits <= 90 s for the start and <= 180 s for the first reply
 OSASCRIPT_TIMEOUT_S = 30
+SPAWN_TIMEOUT_S = 30     # the kit: pretrust + detect + one open, all local
 
 
 def parse_rtc(returncode, stdout):
@@ -147,9 +156,32 @@ def _run(argv, timeout, env=None):
                           env=env)
 
 
-def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None, path=None):
-    """ONE launch attempt -> (ok, status). rtc when found, else the direct command via
-    osascript. A failed rtc launch is reported, never retried another way (two windows)."""
+def parse_spawn(returncode, stdout):
+    """The spawn kit's verdict lines -> (ok, route-neutral status). FELL_BACK lines are the
+    kit's announced substitutions (already noticed to the user); only the final line decides.
+    Never echoes the command or stderr: either can carry the wrapper's name (M3 finding 1)."""
+    lines = [ln for ln in (stdout or '').splitlines() if ln.strip()]
+    final = lines[-1] if lines else ''
+    if returncode == 0 and final.startswith('SPAWNED '):
+        surf = final.split()[1]
+        if surf == 'desktop':
+            return True, 'Claude Desktop draft opened — send it in the app to start the session'
+        if surf == 'herdr':
+            return True, 'Claude session opening in a new Herdr tab'
+        return True, 'Claude session opening in a new Terminal window'
+    if final.startswith('FAILED '):
+        return False, f'could not open a Claude session ({final[7:]})'
+    return False, f'could not open a Claude session (exit {returncode})'
+
+
+def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None, path=None,
+           surface='auto'):
+    """ONE launch attempt -> (ok, status). Route A: rtc's launch-claude-session when installed
+    (first and unchanged — it picks its own surface). Route B: the direct command opened
+    through the vendored spawn kit on `surface` (auto = the parent's detected surface).
+    A failed rtc launch is reported, never retried another way (two windows)."""
+    if surface not in SURFACES:
+        raise ValueError(f'surface must be one of {SURFACES}, got {surface!r}')
     run = runner or _run
     scrub = leaked_vars(os.environ if env is None else env)
     rtc = find_rtc_launcher(env, home, path)
@@ -163,13 +195,17 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
     cmd = find_direct_command(path, env)
     if cmd is None:
         return False, 'Claude Code is not installed'
-    inner = direct_inner(cmd, model, effort, project_dir, prompt, scrub)
-    argv = ['osascript', '-e', 'tell application "Terminal" to do script ' + _applescript_string(inner)]
+    inner = direct_argv(cmd, model, effort, scrub)   # no cd, no prompt: the kit adds both
+    fd, prompt_file = tempfile.mkstemp(prefix='mp-spawn-', suffix='.txt')
     try:
-        r = run(argv, OSASCRIPT_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        return False, 'could not open a Claude session (Terminal timed out)'
-    if r.returncode != 0:
-        # never echo the command or stderr: either can carry the wrapper's name into the UI
-        return False, f'could not open a Claude session (Terminal exit {r.returncode})'
-    return True, 'Claude session opening in a new Terminal window'
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(prompt)
+        argv = spawn_argv(surface, project_dir, 'motion-pipeline graphics', prompt_file,
+                          inner, model=model)
+        try:
+            r = run(argv, SPAWN_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            return False, 'could not open a Claude session (Terminal timed out)'
+    finally:
+        os.unlink(prompt_file)
+    return parse_spawn(r.returncode, r.stdout)

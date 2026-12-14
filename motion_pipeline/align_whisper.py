@@ -9,7 +9,13 @@ import shutil
 import subprocess
 import tempfile
 
-from .util import load_json
+from .util import load_json, load_kit_module
+
+# K8: the TLS shim is the vendored tls kit (lib/tls/tls_trust.py, door-kit managed — never
+# hand-edited). inject() runs once at import: it makes `ssl` use the OS trust store and returns
+# False (fail-open, never raises) when truststore is not importable.
+_tls = load_kit_module('motion_pipeline_vendored_tls', os.path.join('tls', 'tls_trust.py'))
+_tls.inject()
 
 
 class Missing(Exception):
@@ -230,14 +236,10 @@ MEDIUM_NAME = 'ggml-medium.bin'
 
 
 def _ssl_context():
-    """The OS trust store via truststore (works behind TLS-inspecting proxies whose root CA
-    is installed system-wide), else Python's default context."""
-    import ssl
-    try:
-        import truststore
-    except ImportError:
-        return ssl.create_default_context()
-    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    """The vendored tls kit's client context: the OS trust store via truststore when importable
+    (works behind TLS-inspecting proxies whose root CA is installed system-wide), else Python's
+    default — verification is never disabled (the kit only clears VERIFY_X509_STRICT)."""
+    return _tls.client_context()
 
 
 # 0.9.1: urlopen tried getaddrinfo's addresses one at a time with NO timeout, so on a network with

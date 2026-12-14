@@ -18,9 +18,10 @@ import contextlib
 import os
 import shlex
 import subprocess
+import tempfile
 import threading
 
-from .util import load_json
+from .util import SURFACES, kit_labels, load_json, spawn_argv
 
 # The inventory runs inside GraphicsScreen.compose(), i.e. ON the TUI event loop: a stuck install
 # froze the menu with no bound (0.8.15 ship gate, 2 h 52 min). Measured healthy run: ~9 s.
@@ -252,16 +253,35 @@ def build_launch(fa, alias, effort, project_dir, playbook):
     return inner, ['osascript', '-e', script], prompt
 
 
-def launch(fa, alias, effort, project_dir, playbook, runner=None):
-    """Open a NEW Terminal.app window running the launcher (always interactive, never headless).
-    The first prompt is always passed in LINK form (--prompt with the playbook path inside the
-    text — never --prompt-file) and --effort is always explicit. FA_PRE_TRUST=1 pre-trusts the
-    project folder. osascript failure -> RuntimeError quoting stderr + the manual fallback."""
-    inner, argv, _prompt = build_launch(fa, alias, effort, project_dir, playbook)
-    env = dict(os.environ, FA_PRE_TRUST='1')
-    run = runner or (lambda a, e: subprocess.run(a, capture_output=True, text=True, env=e, check=False))
-    r = run(argv, env)
-    if r.returncode != 0:
-        raise RuntimeError(f'osascript failed (exit {r.returncode}): '
-                           f'{(getattr(r, "stderr", "") or "").strip()} — manual fallback: {inner}')
+def launch(fa, alias, effort, project_dir, playbook, runner=None, surface='auto'):
+    """Open the free session on `surface` through the vendored spawn kit (always interactive,
+    never headless; pre-trust runs inside the kit). The first prompt stays in LINK form: ARGV
+    ends with --prompt and the kit appends the prompt text as the last positional. FA_PRE_TRUST=1
+    still reaches the new window's env. Claude Desktop without the broker (Phase K: it does not
+    exist yet) raises the shared needs_broker wording from the vendored labels.json — the same
+    text csl shows — and opens nothing. A failed spawn -> RuntimeError with the kit's verdict +
+    the manual fallback."""
+    if surface == 'desktop':
+        raise RuntimeError(kit_labels()['needs_broker'])
+    if surface not in SURFACES:
+        raise ValueError(f'surface must be one of {SURFACES}, got {surface!r}')
+    prompt = FIRST_PROMPT.format(playbook=playbook)
+    inner_argv = [fa.launcher, alias, '--effort', effort, '--prompt']
+    fd, prompt_file = tempfile.mkstemp(prefix='mp-spawn-', suffix='.txt')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(prompt)
+        argv = spawn_argv(surface, project_dir, f'free AI session: {alias}', prompt_file,
+                          inner_argv)
+        env = dict(os.environ, FA_PRE_TRUST='1')
+        run = runner or (lambda a, e: subprocess.run(a, capture_output=True, text=True, env=e,
+                                                    check=False))
+        r = run(argv, env)
+    finally:
+        os.unlink(prompt_file)
+    lines = [ln for ln in (getattr(r, 'stdout', '') or '').splitlines() if ln.strip()]
+    final = lines[-1] if lines else ''
+    if r.returncode != 0 or not final.startswith('SPAWNED'):
+        inner, _argv, _p = build_launch(fa, alias, effort, project_dir, playbook)
+        raise RuntimeError(f'{(final or f"exit {r.returncode}")} — manual fallback: {inner}')
     return r
