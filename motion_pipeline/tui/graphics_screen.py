@@ -11,7 +11,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import RichLog, Select, Static
 
 from .. import claude_session, free_agents, playbook
-from ..util import SURFACES, kit_labels, load_json
+from ..util import kit_labels, load_json
 from .base import ActionMenu, SubmenuScreen, show_path
 from .jobs import run_command
 
@@ -33,8 +33,11 @@ class GraphicsScreen(SubmenuScreen):
     CSS = '#fa-slot { height: auto; }\n#fa-bar, #cl-bar { height: auto; }'
     # first focus as before the paid row existed: the free model picker when shown, else the actions
     AUTO_FOCUS = '#fa-model, #actions'
-    # K8: `t` cycles the launch surface (auto -> terminal -> herdr -> desktop -> auto); the
-    # line's wording comes from the vendored lib/spawn/labels.json (key surface_toggle).
+    # K8: `t` cycles the launch surface; the line's wording comes from the vendored
+    # lib/spawn/labels.json (key surface_toggle).
+    # 2026-12-14: binary toggle — 'auto' opens Claude Code in the CURRENT terminal (Terminal/
+    # Herdr/any tty — exactly the 0.11.0 behavior), 'desktop' forces the 3p Claude Desktop app
+    LAUNCH_TOGGLE_SURFACES = ('auto', 'desktop')
     BINDINGS: ClassVar[list] = [*SubmenuScreen.BINDINGS,
                                 Binding('t', 'surface_toggle', 'Switch launch surface',
                                         show=False)]
@@ -202,8 +205,8 @@ class GraphicsScreen(SubmenuScreen):
         return kit_labels()['surface_toggle'].format(current=self._surface, key='t')
 
     def action_surface_toggle(self):
-        i = SURFACES.index(self._surface)
-        self._surface = SURFACES[(i + 1) % len(SURFACES)]
+        i = self.LAUNCH_TOGGLE_SURFACES.index(self._surface)
+        self._surface = self.LAUNCH_TOGGLE_SURFACES[(i + 1) % len(self.LAUNCH_TOGGLE_SURFACES)]
         self.query_one('#surface-line', Static).update(self._surface_text())
 
     def on_action(self, action_id):

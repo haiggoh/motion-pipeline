@@ -40,7 +40,9 @@ async def test_launch_screen_surface_toggle_uses_labels_wording(tmp_path, monkey
         await pilot.pause()
         line = app.screen.query_one('#surface-line')
         assert str(line.render()) == labels['surface_toggle'].format(current='auto', key='t')
-        for surf in ('terminal', 'herdr', 'desktop', 'auto'):   # t cycles all four surfaces
+        # 2026-12-14: binary toggle — 'auto' (Claude Code in the current terminal, 0.11.0
+        # behavior) ⇄ 'desktop' (forces the 3p Claude Desktop app)
+        for surf in ('desktop', 'auto'):
             await pilot.press('t')
             await pilot.pause()
             assert str(line.render()) == labels['surface_toggle'].format(current=surf, key='t'), \
