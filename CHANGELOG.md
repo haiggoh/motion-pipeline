@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.11.0] — 2026-12-14 — native-surface spawning via the vendored kits (K8)
+
+### Added — both launchers open the new session on the parent's own surface
+
+- `motion_pipeline/claude_session.launch` and `free_agents.launch` gain
+  `surface="auto"` and open through the vendored spawn kit
+  (`lib/spawn/spawn.sh open --surface auto`, vendored from run-to-completion via
+  door-kit, never hand-edited): Terminal window / Herdr tab / Desktop draft per
+  the parent surface. Route A (rtc's `launch-claude-session` when installed)
+  stays first and unchanged. `align_whisper` routes TLS trust through the
+  vendored tls kit (`tls_trust.inject()` once, fail-open). The launch screen
+  gains a `t` surface toggle with wording read from the vendored
+  `lib/spawn/labels.json`. Free + Desktop without the broker raises the shared
+  `needs_broker` wording from that same labels.json.
+- The release gate (`.rtc/pre-flight.sh`) now runs the door-kit check
+  (`--kit spawn|tls --against "$RTC_ROOT"`) FIRST — before the network checks
+  and the load-fragile flaky shard — with a hard FAIL when a kit manifest is
+  missing (never a skip); exit 1 hand-edited/missing, 3 stale, 4 rtc source
+  unavailable all fail the release. The release tarball carries `lib/`.
+
+### Fixed — six defects found by the independent review (2026-12-14)
+
+- **free_agents.launch leaked the parent session's env** (identity markers +
+  `ANTHROPIC_*` credentials) into the free-agent wrapper through the kit; the
+  old osascript route let Terminal.app own the child env. `leaked_vars` moved to
+  `motion_pipeline.util` (the acyclic home both openers share) and the launch
+  env is scrubbed (`FA_PRE_TRUST=1` kept).
+- Import-time TLS load/inject in `align_whisper` now fails open: a corrupt kit
+  file or a raising `inject()` no longer crashes the importer;
+  `_ssl_context()` falls back to the default context.
+- The spawn-timeout status said "Terminal timed out" on a route that can open
+  Herdr/Desktop — now route-neutral "(launch timed out)".
+- The free-launch failure error maps the kit's `FAILED <reason>` verdict like
+  `parse_spawn` instead of interpolating the raw line.
+- `rtc-ship.json` shipped the `_comment_kits` key twice (undefined by RFC 8259)
+  — deduplicated.
+- The kit gate no longer skips when both manifests are absent.
+
+### Verification
+
+- New tests red-first then green: `tests/test_pre_flight_gate.py` (gate order,
+  rc propagation, missing-manifest FAIL, duplicate-key, --help/--bogus),
+  env-scrub test in `test_free_agents_launcher.py`, two import-fail-open tests
+  in `test_align_whisper.py`, timeout wording in `test_claude_session.py`.
+  Full gate: 1122+ passed, failure set ⊆ the step-0 baseline (zero new);
+  `door-kit check` spawn/tls exit 0 vs rtc; `.rtc/pre-flight.sh` exits 0.
+
 ## [0.10.4] — 2026-12-13 — every door meets the dependency floor (kit-routed doors, floor tests, floors declared)
 
 - **Both doors now work or give one honest reason on an untouched Mac** (no Command Line Tools, no Python on PATH): `bin/motion-pipeline-dev` and the new `bin/motion-pipeline` (the `pyproject.toml` console-script's from-checkout door) are routed through the vendored lib/door kit. At the base floor they print ONE reason naming the root-free route (`needs venv: … uv venv --python 3.11 …`, no admin rights) instead of crashing; a symlinked install no longer crashes on the missing-`readlink` PATH (the chase falls back to an `ls -l` parse, hop-capped); a broken install prints `needs door-kit:` / `needs install:` instead of a raw crash.
