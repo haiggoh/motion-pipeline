@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.11.6] — 2026-12-15
+
+### Fixed — the release gate no longer fails a ship because npm published a patch mid-gate (user 2026-12-15)
+
+The 0.11.5 ship needed FOUR attempts. Two were killed by `tools/check_hf_latest.py`: npm
+published hyperframes 0.10.46 while the ~13-minute gate ran, so a pin that had been current
+when the gate started read as "behind". The gate now separates a *proved* staleness from an
+*unverifiable* one:
+
+- **A pin 1–2 patch versions behind npm latest passes**, inside the same `major.minor`, with a
+  loud line naming both versions and saying to bump next release — so the "bump the pin per
+  release" habit is still nudged. `MAX_PATCH_BEHIND = 2` is one constant, no env knob.
+- **npm unreachable is a loud `NOT VERIFIED` pass**, not a killed release. It was previously
+  exit 1 on the principle "cannot verify is NOT a pass", which lost a whole gate to a network
+  hiccup under load.
+- **Still exit 1, deliberately:** 3+ patches behind, ANY minor or major gap, a pin *ahead* of
+  npm latest (a typo or a local build), an unparseable version such as a prerelease tag, and a
+  stale `MP_HF_PIN_HOLD`. `tests/test_check_hf_latest.py` pins every one of these, and both new
+  rules are mutation-checked (widening the tolerance to 3, or restoring fail-closed, each turn
+  the suite red).
+
+"Patch versions behind" is a NUMERIC gap, not a release count — npm's `latest` returns one
+version, so 0.10.44 → 0.10.46 is two numbers whether or not a release was skipped between them.
+
+### Fixed — a launch window that opened and then died now says why (user 2026-12-15)
+
+Neither the Terminal nor the Claude Desktop launch worked in 0.11.5, and nothing anywhere said
+what the window had printed. `claude_session.parse_rtc` read only `launch-claude-session`'s
+verdict lines and dropped its stderr — which is exactly where the kit reports `EXITED_EARLY`
+plus the window's last lines. It now passes that report through, so a failed window's own
+output reaches the screen's status row instead of a generic "did not start".
+
+The pass-through is a WHITELIST **plus a mask**. Only the kit's two known-prefix lines
+(`EXITED_EARLY` and the `  | ` tail lines) pass through — every other stderr line is dropped
+(M3 finding 1: stderr can carry the wrapper's name). Each kept line is then masked HERE before
+display, because a window *tail* line can still name the launch route
+(`zsh: permission denied: /opt/bin/<wrapper>`) or echo a token short enough to slip past the
+kit's own mask, which is a heuristic. An independent free-lane review flagged the unmasked
+variant as UNSURE; the mask is what settles it. `tests/test_claude_session.py` pins both halves,
+and dropping the mask turns it red.
+
+`motion_pipeline/claude_session.py` · `tools/check_hf_latest.py`
+
 ## [0.11.5] — 2026-12-15
 ### Chore
 

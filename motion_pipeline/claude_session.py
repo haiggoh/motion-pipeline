@@ -11,13 +11,14 @@ Lookup order for A (portable, no hardcoded checkout or cache version):
   ~/.claude/plugins/cache/*/run-to-completion/ -> launch-claude-session on PATH.
 """
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import tempfile
 
 from .free_agents import _version_key
-from .util import SURFACES, _CREDENTIAL_VARS, leaked_vars, spawn_argv
+from .util import _CREDENTIAL_VARS, SURFACES, leaked_vars, spawn_argv
 
 MODELS = (('Opus', 'opus'), ('Sonnet', 'sonnet'))
 RTC_NAME = 'launch-claude-session'
@@ -119,9 +120,36 @@ OSASCRIPT_TIMEOUT_S = 30
 SPAWN_TIMEOUT_S = 30     # the kit: pretrust + detect + one open, all local
 
 
-def parse_rtc(returncode, stdout):
+_TOKENISH = re.compile(r'(sk-|ghp_|gho_|eyJ)[A-Za-z0-9._-]{6,}|[A-Za-z0-9+/_=-]{40,}')
+
+
+def _mask(line):
+    """Token-shaped runs and the known wrappers' names, on a line about to be displayed."""
+    out = _TOKENISH.sub('<masked>', line)
+    for w in _KNOWN_WRAPPERS:
+        out = re.sub(re.escape(w[0]), '<wrapper>', out)
+    return out
+
+
+def window_report(stderr):
+    """The kit's EXITED_EARLY report — the only line anywhere that says WHY a window opened
+    and then died. `launch-claude-session` already masks every token-shaped string in that
+    window tail, so only its two known-prefix lines pass through, and every one is masked HERE
+    before display: an arbitrary stderr line is dropped (M3 finding 1: stderr can carry the
+    wrapper's name), but a window TAIL line can still name the launch route — `zsh: permission
+    denied: /opt/bin/joyia` — or echo a token short enough to slip past the kit's own mask."""
+    keep = [ln.strip() for ln in (stderr or '').splitlines()
+            if ln.startswith(('EXITED_EARLY', '  | '))]
+    if not keep:
+        return ''
+    # shortcut: the tail is `tail -15`; 7 joined lines read fine in the TUI's status row
+    return ' '.join(_mask(x) for x in keep[:7])
+
+
+def parse_rtc(returncode, stdout, stderr=''):
     """rtc's verdict lines -> (ok, route-neutral status). Its lines carry the route, the lane
-    host and session ids, so they are read here and never shown."""
+    host and session ids, so they are read here and never shown. The one pass-through is
+    window_report(): a window that opened and then died, which is otherwise undiagnosable."""
     tokens = {line.split(' ', 1)[0].rstrip(':') for line in (stdout or '').splitlines()}
     if returncode == 0 and 'REPLIED' in tokens:
         return True, 'Claude session started and replied'
@@ -130,7 +158,8 @@ def parse_rtc(returncode, stdout):
     if returncode == 1 and 'NO_REPLY' in tokens:
         return False, 'Claude session started but has not replied yet — check its window'
     if returncode == 1 and 'NOT_STARTED' in tokens:
-        return False, 'Claude session did not start — check the new Terminal window'
+        return False, window_report(stderr) or \
+            'Claude session did not start — check the new Terminal window'
     return False, f'could not open a Claude session (launcher exit {returncode})'
 
 
@@ -174,7 +203,7 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
             r = run(rtc_argv(rtc, model, effort, project_dir, prompt), RTC_TIMEOUT_S, env=clean)
         except subprocess.TimeoutExpired:
             return False, 'Claude session launch timed out'
-        return parse_rtc(r.returncode, r.stdout)
+        return parse_rtc(r.returncode, r.stdout, r.stderr)
     cmd = find_direct_command(path, env)
     if cmd is None:
         return False, 'Claude Code is not installed'
