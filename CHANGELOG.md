@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.11.5] — 2026-12-15 — fix: TUI rows that read as inert + the wizard's layout, and a playbook that asks for a storyboard first
+
+### Fixed — labels that clipped instead of wrapping (user 2026-12-14)
+
+- A `CheckRow` is a full-width block row, but Textual's `Button` declares `width: auto` and sizes
+  to its longest line — so the render screen's two long rows ("Also write one joined full-length
+  master", "Text only — skip AI graphics") overflowed an 80-column terminal and their tails were
+  cut off. `CheckRow` now constrains itself and the label wraps (`DEFAULT_CSS`). The same audit
+  caught a second instance: the Inputs screen's transcript-path help `Label` was 139 columns
+  wide — also clipped. Both are pinned by `tests/test_checkrow_wrap.py` (which asserts NO `Label`
+  on any submenu screen is wider than the screen).
+- `motion_pipeline/tui/fonts_screen.py`, `motion_pipeline/tui/app.py`
+
+### Fixed — the wizard's controls jumped, and the surface switch was invisible (user 2026-12-14/15)
+
+- **Design decisions layout**: `‹ Previous question` / `Next question ›` moved ABOVE the
+  questions as a one-line nav row (`SubmenuScreen.ACTIONS_ABOVE` + `NavRow`), so they no longer
+  travel up and down as the answer block grows; the other action rows keep a one-row buffer below
+  the questions and a blank line after them. `motion_pipeline/tui/base.py`, `design_screen.py`
+- **The launch-surface switch is now a real row** (`ACTIONS_ABOVE_LIST` → `#actions-above-list`):
+  arrow keys + Enter, click, hover, never dim — it was a muted keyboard-only hint line, which
+  read as inert text and hid the Claude Desktop option entirely. The row sits at the very top of
+  the graphics step and the paid route now comes before the free-agents route. `t` remains as the
+  shortcut over the same row.
+- **`Text only` row logic** (`motion_pipeline/tui/app.py`): arriving via the design/inputs
+  "Render now — text animations only" route ticks it; with NO motion graphics in the project it is
+  forced ON, and unticking it is no longer a silent no-op — the tick comes back and a dialogue
+  offers the motion-graphics step. A text-only render now also drops the graphics' SFX cues
+  (`tools/render_scene.sh`), not just the graphics.
+- Tests: `tests/test_design_nav_layout.py`, `tests/test_graphics_surface_line.py`,
+  `tests/test_text_only_row.py`, plus `tui_probe.choose` learned the nav-button path.
+
+### Changed — the wizard asks four questions, not six (user 2026-12-14)
+
+- **Sound effect loudness** and **Colour use** are no longer asked: `balanced` and `full-palette`
+  are almost always right, and asking cost attention for an obvious answer. Section 0 of the
+  playbook now states both as DEFAULTS the AI may deviate from (projects that answered them keep
+  their answers — validation still accepts the ids). `motion_pipeline/decisions.py`,
+  `motion_pipeline/playbook.py`
+- **Balanced is quieter**: the playbook's SFX section now carries the actual mix ranges —
+  quiet -18..-12 dB, balanced -14..-8 dB, prominent -8..-4 dB — because "balanced" was still too
+  loud against the voiceover.
+
+### Changed — the playbook now demands a storyboard BEFORE any graphic is built (user 2026-12-14)
+
+- New **section 1 "Storyboard first"**: per scene/chapter, one line per beat (the words and their
+  word ids · what the moment says · the motif · appears-at anchor · frame position · motion ·
+  sfx), presented for approval before building. Every beat must answer "what does this text SAY?"
+  — a graphic that only decorates is wrong. The storyboard lives in the conversation (a file in
+  `ai_graphics/` would fail `--check-graphics` as unreferenced).
+- **Style conversation**: the `style` answer is a direction, not a spec — section 0 now carries
+  per-style suggestions and the follow-up questions to ask (e.g. "which objects carry the story —
+  literal ones or abstract ones?").
+- **Colour proportion — the 60-30-10 rule**: distribute the palette by AREA — 60% the client's
+  background gradient, 30% secondary structure (`secondary_text`/`label_tint`), 10% accent
+  (`accent`/`text`, the smallest share and the highest contrast); three or four colours on screen
+  at most, and the proportions may shift for a takeover but never by accident.
+- Sections renumbered to make room (skills now §12); internal cross-references updated.
+
+### Fixed — a heading-less project showed "default" as its on-screen title (user 2026-12-14/15)
+
+- The chapter heading card rendered the raw section name — "default 2" for a transcript with no
+  chapter markers. The card now shows a title only when the TRANSCRIPT carries real chapter
+  markers (the P&G-cube-style projects keep theirs exactly as before); a heading-less transcript
+  renders an empty card. The topic chapters remain what they are — a grouping device for the
+  graphics zones, not on-screen titles. `motion_pipeline/generate.py`
+
 ## [0.11.4] — 2026-12-14 — chore: re-vendor spawn kit 1.17.7 (own-terminal spawning, binary-toggle wording)
 
 ### Changed — launches now open in the terminal you are actually in

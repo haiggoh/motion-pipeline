@@ -59,6 +59,9 @@ ListView:focus { background-tint: ansi_default 0%; }
 ListView > ListItem.-hovered Label, ListView > ListItem.-highlight Label { color: ansi_bright_blue; }
 ListView:focus > ListItem.-highlight Label { color: ansi_bright_blue; text-style: bold; }
 /* OptionList (menus): same rules as csl session_picker.py:814-821 */
+/* a blank line between stacked blocks (nav row / body / actions): one empty row, so content
+   blocks keep their distance instead of touching */
+.action-gap { height: 1; min-height: 1; background: ansi_default; }
 OptionList { background: ansi_default; color: ansi_default; border: none; background-tint: ansi_default 0%; }
 OptionList:focus { background: ansi_default; color: ansi_default; border: none; }
 OptionList > .option-list--option-highlighted { background: ansi_default; color: ansi_bright_blue; text-style: none; }

@@ -11,14 +11,44 @@ Fonts per role: {fonts_table}
 ## 0 Decisions already made
 
 The user answered these in the app (step "Design decisions"). Do not ask them again; a quoted
-text is the user's own brief — follow it.
+text is the user's own brief — follow it. Two decisions are NOT asked in the app (sound effect
+loudness, colour use): their line below names the DEFAULT you apply — deviate from it when the
+piece genuinely calls for something else, and say that you did.
 {decisions_made}
 
 Ask only these (the user skipped them — ask with AskUserQuestion, multiple choice, recommended
 option first, plus "something else"):
 {ask_only}
 
-## 1 The three zones
+Style conversation — the `style` answer is a direction, not a spec. When the user skipped
+`style`, recommend ONE option with a reason tied to THIS text, then ask one follow-up that
+sharpens it before you build, e.g.:
+- bold shapes — "shall the key numbers punch in as big blocks?"
+- 3D wireframes / low-poly — "which objects carry the story — literal ones (a bottle, a heart)
+  or abstract ones (solids, grids, arrows)?"
+- data visuals — "which numbers matter, and where on screen do they live?"
+- kinetic typography — "which words move, and which stay perfectly still?"
+- line art / icons / illustrations — "one recurring motif per chapter, or a new mark per beat?"
+
+## 1 Storyboard first — before any graphic is built
+
+Do NOT start building until the user has approved a storyboard. It is the plan for the graphics,
+presented in the conversation (not a file — anything else in `ai_graphics/` fails
+`--check-graphics` as an unreferenced file).
+
+Per scene/chapter, one line per beat:
+
+| the words (word ids) | what the moment says | the motif | appears at | sits at | how it moves | sfx |
+
+Rules for the storyboard:
+- Every beat answers "what does this text SAY?" — a graphic that only decorates the frame is
+  wrong. If a moment has no visual answer, it gets no graphic.
+- Name the anchor (`w12` / `#Chapter`), the frame position (keep clear of the text block), the
+  motion, and the sound — never seconds.
+- One motif per chapter that recurs and develops beats the list of unrelated objects.
+- Present the storyboard WITH the plan summary and ask for a go. Build only after the yes.
+
+## 2 The three zones
 
 The project uses three zones (see AGENTS.md): the text zone (generated text lives here), the
 keep-out zones (graphics live here — the text avoids them), and the AI layer. Keep-out zones are
@@ -27,7 +57,7 @@ OPTIONAL: offer them only when the user wants frame areas kept clear, and set th
 `--clear-zones {project_dir} --section <name>`, all with `--clear-zones {project_dir}`) — never
 by editing `project.json`. Stay inside the active keep-out zones listed below per scene.
 
-## 2 Files and manifest
+## 3 Files and manifest
 
 Add files ONLY inside `ai_graphics/`:
 - `manifest.json` declares each graphic. Example entry (incl. SFX):
@@ -37,9 +67,9 @@ Add files ONLY inside `ai_graphics/`:
   ```
 - `file` must be a relative path inside `ai_graphics/` (.html fragment or .js script), and must
   exist. `anchor` is exactly one of `{"word": "<word id>"}` or `{"section": "<section name>"}` —
-  never seconds. `layer` is `above` (default) or `below`. `sfx` is a list of cues (see section 7).
+  never seconds. `layer` is `above` (default) or `below`. `sfx` is a list of cues (see section 8).
 
-## 3 The page API + mp_lib
+## 4 The page API + mp_lib
 
 Every scene page defines `window.MP` BEFORE any ai_graphics script runs:
 - `MP.tl` IS the scene's registered paused timeline — add your tweens to it, never create your own.
@@ -68,7 +98,7 @@ MP.drawOn(icon.querySelector('path'), '{example_word}', {d: 0.8});
 MP.exit(icon, '#{example_section}', {d: 0.3});
 ```
 
-## 4 Timing rules
+## 5 Timing rules
 
 Anchor to word ids or section names only (`MP.at`). A new voiceover take re-times everything
 anchored this way automatically. A graphic lives inside the scene it is anchored to.
@@ -94,7 +124,7 @@ chapters (scenes.json `chapter`/`root`).
 
 Word ids live in `timing.json` (`words[].id`) and `src/element_ids.json` (published element ids).
 
-## 5 Layout rules
+## 6 Layout rules
 
 Stay inside the active keep-out zones (listed per scene in the table above). Never cover generated
 text. Stay inside the frame. Use `MP.palette` / `MP.fonts` — never literal client colours.
@@ -105,25 +135,37 @@ set them only with `motion-pipeline --set-zone {project_dir} --section <name> --
 
 Active zones per scene: {zones_table}
 
-## 6 Determinism rules
+Colour proportion — the 60-30-10 rule (0.11.5; the `colour` default is full palette): distribute
+the palette by AREA, not by how many colours you managed to use. 60% the dominant field (the
+client's background gradient: `background_dark` / `background_light`), 30% secondary structure
+(`secondary_text` / `label_tint` for large shapes, lines and fills), 10% accent (`accent` /
+`text` — the smallest share and the highest contrast, reserved for the moment that matters). At
+most three or four colours on screen at once; the small accent share is what makes a frame read
+as designed rather than decorated. The proportions may shift when a beat calls for it — a
+takeover moment can run mostly accent — but the accent must never become the loudest thing by
+accident.
+
+## 7 Determinism rules
 
 Never use `requestAnimationFrame`, `setTimeout`, `Date`, unseeded `Math.random` (use
 `MP.random(seed)`), or the network — the renderer seeks frames, so anything time- or
 random-dependent renders differently per frame. All tweens go on `MP.tl`.
 
-## 7 Sound effects
+## 8 Sound effects
 
 One cue list per graphic (`sfx` in the manifest entry), timed to its visual beats (entrance /
-emphasis / exit). WAV 48 kHz preferred. Peaks <= -6 dBFS; use `gain_db` to balance against the
-voiceover. Only files the user supplied or with a licence that allows use (CC0 / licensed
-library); every file gets its `ai_graphics/sfx/LICENSES.md` line (`<file> — <source/author> —
-<licence>`). If the user has not supplied sound effects, find suitable ones on free sources via
-web search (CC0 / public-domain libraries such as freesound.org's CC0 collection, Pixabay,
-or Wikimedia Commons) rather than asking the user to provide them. Never generate or download
-audio without the user's approval. Keep SFX off VO-critical words unless asked. The menu never
-writes SFX.
+emphasis / exit). WAV 48 kHz preferred. Peaks <= -6 dBFS AFTER the gain; the `sfx_loudness`
+decision (default **balanced**) sets the mix range — quiet -18..-12 dB, balanced -14..-8 dB,
+prominent -8..-4 dB. When in doubt go one step quieter: an effect the viewer notices as an
+effect is too loud under a voiceover. Only files the user supplied or with a licence that allows
+use (CC0 / licensed library); every file gets its `ai_graphics/sfx/LICENSES.md` line
+(`<file> — <source/author> — <licence>`). If the user has not supplied sound effects, find
+suitable ones on free sources via web search (CC0 / public-domain libraries such as
+freesound.org's CC0 collection, Pixabay, or Wikimedia Commons) rather than asking the user to
+provide them. Never generate or download audio without the user's approval. Keep SFX off
+VO-critical words unless asked. The menu never writes SFX.
 
-## 8 Check your work
+## 9 Check your work
 
 Run `motion-pipeline --check-graphics {project_dir}` — must exit 0. Then
 `motion-pipeline --render-test {project_dir} --section <name> [--from S --to E]` renders that span
@@ -131,7 +173,7 @@ to `{project_dir}/scratch/ai-test/` — extract stills with
 `ffmpeg -ss <t> -i <file> -frames:v 1 still.png` and LOOK at them. Never claim done without a
 viewed still per graphic.
 
-## 9 Done criteria + hand back
+## 10 Done criteria + hand back
 
 Tell the user to open the menu's Render step. Never edit menu-owned files (this playbook,
 `AGENTS.md`, `project.json`), never render the masters yourself.
@@ -140,11 +182,11 @@ Before handing back, ask the user whether to delete the test renders in scratch/
 
 Current manifest entries: {manifest_entries}
 
-## 10 Text modes and keep-out zones
+## 11 Text modes and keep-out zones
 
 {text_mode_section}
 
-## 11 Skills
+## 12 Skills
 
 {skills_section}
 

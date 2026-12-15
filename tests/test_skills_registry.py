@@ -103,7 +103,7 @@ def test_no_projects_root_skips_rebuild(tmp_path, monkeypatch):
     assert config.projects_root() is None
     d = make_project(str(tmp_path / 'p'))
     text = open(playbook.write_playbook(d)).read()
-    assert '## 11 Skills' in text
+    assert '## 12 Skills' in text
     assert not (tmp_path / 'skills-used.json').exists()
 
 
@@ -113,7 +113,7 @@ def test_playbook_lists_known_skills(tmp_path):
     _skills(earlier, [{'name': 'gsap-flip', 'source': 'github 12k stars', 'used_for': 'card flips'}])
     skills_registry.rebuild(str(root))
     d = make_project(str(root / 'now'))
-    s11 = _section(open(playbook.write_playbook(d)).read(), '11 Skills')
+    s11 = _section(open(playbook.write_playbook(d)).read(), '12 Skills')
     assert '`gsap-flip`' in s11 and '`earlier`' in s11
     used = json.load(open(root / 'skills-used.json'))
     assert used['gsap-flip']['projects'][0]['project'] == 'earlier'
@@ -129,7 +129,7 @@ def test_skills_section_always_two_consents(tmp_path, dec):
     if dec is not None:
         p['decisions'] = {'skills': dec}
     project.save(d, p)
-    s11 = _section(open(playbook.write_playbook(d)).read(), '11 Skills')
+    s11 = _section(open(playbook.write_playbook(d)).read(), '12 Skills')
     assert 'May I look up skills' in s11 and 'Use it?' in s11, (dec, s11)
     assert 'built-ins only' not in s11, (dec, s11)
 

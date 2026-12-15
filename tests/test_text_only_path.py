@@ -119,7 +119,7 @@ async def test_text_only_row_reaches_the_job_argv(tmp_path, monkeypatch):
         await pilot.pause()
         from motion_pipeline.tui.fonts_screen import CheckRow
         row = app.screen.query_one('#text-only', CheckRow)
-        assert not row.value, 'text-only must default to off'
+        assert row.value, 'without graphics text-only must default to on (0.11.4)'
         row.value = True
         await choose(pilot, app.screen, 'run')
         for _ in range(40):
@@ -130,6 +130,12 @@ async def test_text_only_row_reaches_the_job_argv(tmp_path, monkeypatch):
         assert 'exit 0' in status, status
     assert '--text-only' in argv.read_text(), argv.read_text()
     argv.write_text('')
+    # 0.11.4: the untick half needs a project WITH graphics — without them the row is forced
+    # ON (and unticking opens the no-graphics dialogue), which is the row's job, not this test's
+    os.makedirs(os.path.join(d, 'ai_graphics'), exist_ok=True)
+    json.dump({'graphics': [{'id': 'g', 'file': 'g.js', 'anchor': {'section': 'default'}}]},
+              open(os.path.join(d, 'ai_graphics', 'manifest.json'), 'w'))
+    open(os.path.join(d, 'ai_graphics', 'g.js'), 'w').write('// noop\n')
     app2 = MenuApp(full_render_cmd=cmd)
     app2.project_dir = d
     async with app2.run_test(size=(100, 40)) as pilot:

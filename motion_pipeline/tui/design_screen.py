@@ -55,12 +55,18 @@ class PickRadioSet(RadioSet):
 
 class DesignScreen(SubmenuScreen):
     TITLE = 'Design decisions'
-    ACTIONS: ClassVar[list] = [('prev', '‹ Previous question'), ('next', 'Next question ›'),
-                               ('save', 'Save decisions'),
+    # nav above the questions (one line, side by side): the answer block grows and shrinks
+    # with the option count, and nav buttons must not travel with it
+    ACTIONS_ABOVE: ClassVar[list] = [('prev', '‹ Previous question'), ('next', 'Next question ›')]
+    ACTIONS: ClassVar[list] = [('save', 'Save decisions'),
                                ('render-text', 'Render now — text animations only'),
                                ('graphics', 'Add motion graphics')]
     BODY_FILL = False
+    # gap under the nav row; buffer between the questions and the action rows; blank line
+    # after the action rows (before status/error)
     CSS = '#other { height: 1; min-height: 1; border: none; }'   # Something-else: one line high, no frame
+    CSS += '#actions-above { margin-bottom: 1; }'
+    CSS += '#actions { margin-top: 1; margin-bottom: 1; }'
 
     def compose_body(self):
         yield Static('', id='page-title', classes='title')
@@ -256,7 +262,8 @@ class DesignScreen(SubmenuScreen):
             self.save()
         elif action_id == 'render-text':
             self.save()
-            self.app.goto_step('render')
+            # 0.11.5: this route IS the text-only render — the render screen arrives ticked
+            self.app.goto_step('render', text_only=True)
         elif action_id == 'graphics':
             self.save()
             self.app.goto_step('graphics')

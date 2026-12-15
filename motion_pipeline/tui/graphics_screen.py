@@ -27,20 +27,31 @@ class GraphicsScreen(SubmenuScreen):
     TITLE = 'Add motion graphics'
     ACTIONS: ClassVar[list] = [('reveal', 'Show the project folder in Finder'),
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
+    # 0.11.5 (user): the launch-surface switch is a REAL ROW above the body — arrow keys + Enter,
+    # click, hover, and never dim. A muted keyboard-only hint line read as inert text and the
+    # desktop option went unnoticed.
+    ACTIONS_ABOVE_LIST: ClassVar[list] = [('surface', '')]   # label built per instance (see below)
 
     # 0.9.1 Task 8: a Horizontal defaults to height 1fr, so inside #fa-slot (height:auto) the bar
     # stretched to fill the screen and pushed the paid route + instructions off-screen
+    # the surface row is one row and no blank line under it: this screen is tuned to fit
+    # 80x24 (test_menu_ux) and every row counts
     CSS = '#fa-slot { height: auto; }\n#fa-bar, #cl-bar { height: auto; }'
+    CSS += '#actions-above-list { height: 1; }\n.action-gap { display: none; }'
     # first focus as before the paid row existed: the free model picker when shown, else the actions
     AUTO_FOCUS = '#fa-model, #actions'
-    # K8: `t` cycles the launch surface; the line's wording comes from the vendored
-    # lib/spawn/labels.json (key surface_toggle).
+    # `t` stays as the power-user shortcut over the same row; the wording comes from the
+    # vendored lib/spawn/labels.json (key surface_toggle) — never re-typed.
     # 2026-12-14: binary toggle — 'auto' opens Claude Code in the CURRENT terminal (Terminal/
     # Herdr/any tty — exactly the 0.11.0 behavior), 'desktop' forces the 3p Claude Desktop app
     LAUNCH_TOGGLE_SURFACES = ('auto', 'desktop')
     BINDINGS: ClassVar[list] = [*SubmenuScreen.BINDINGS,
                                 Binding('t', 'surface_toggle', 'Switch launch surface',
                                         show=False)]
+
+    def actions_above_list(self):
+        # the row's label carries the CURRENT surface, so it must be built per instance
+        return [('surface', self._surface_prompt())]
 
     def compose(self):
         # 0.8.16: the inventory (3-8 s) loads off the UI thread — prefetched at startup, shared
@@ -121,17 +132,20 @@ class GraphicsScreen(SubmenuScreen):
         if pd and os.path.isfile(os.path.join(pd, 'transcript_model.json')):
             m = load_json(os.path.join(pd, 'transcript_model.json'))
             n_words, n_sections = len(m.get('words', [])), len(m.get('sections', []))
-        # Free-Agents route (recommended) first: dropdowns + launch directly beneath them
+        # 0.11.5 (user): the surface line sits at the TOP — it is the screen's mode switch and
+        # must be the first thing read, never buried between the route blocks (60/30/10: the
+        # line is the one control that changes where every launch below it lands)
+        yield from ()   # the surface switch is the row above (ACTIONS_ABOVE_LIST), not a body line
+        # paid route first (0.11.5 user request): the Claude models the project normally uses
+        yield Static('Paid Claude session:', classes='route-head')
+        yield from self._paid_widgets()
+        # Free-Agents route below it: free lanes, dropdowns + launch
         yield Static('Free-Agents Route:', classes='route-head')
         with Vertical(id='fa-slot'):
             if self._fa_loaded:
                 yield from self._fa_widgets()
-        # paid route: shown with or without free-agents; the route is picked by the launcher
-        yield Static('Paid Claude session:', classes='route-head')
-        yield from self._paid_widgets()
-        yield Static(self._surface_text(), id='surface-line', classes='muted')
-        # Manual route: the fallback for an external model (Claude/GPT/…)
-        yield Static('Manual route (any external model):', classes='route-head')
+        # 0.11.5: the manual-route head is gone — its text opens the instructions, so the
+        # whole screen still fits 80x24 WITH the surface row above (test_menu_ux fit gate)
         if n_words is None:
             text = '(no project open — pick one in step 0 first)'
         else:
@@ -140,20 +154,17 @@ class GraphicsScreen(SubmenuScreen):
             ch = ch if ch is not None else n_sections
             label = f'{ch} chapter' + ('s' if ch != 1 else '')
             if pg:
-                label += f' · {pg} pages (source {src})'
+                label += f' · {pg} pages'
             from .. import align
-            if align.timing_is_fresh(pd):
-                first = (f'1. Your timings are saved ({n_words} words, {label}). Graphics '
-                         f'attach to them, so a new VO take re-times them automatically.\n')
-            else:   # same test as Design decisions, so the two screens never disagree
-                first = (f'1. Your timings are out of date ({n_words} words, {label}) — '
-                         f're-run step 3 so graphics attach to the current timings.\n')
+            state = ('saved' if align.timing_is_fresh(pd) else
+                     'out of date — re-run step 3 so graphics attach to the current timings')
             text = (
-                first +
-                f'2. Give your AI this project folder ({show_path(str(pd))}).\n'
-                '3. Use "Copy the hand-off prompt" to copy the starting prompt to your AI.\n'
-                '4. The AI only adds files in ai_graphics/ — it never changes your settings. '
-                'When it is done, choose "Check AI graphics" here, then render in step 6.')
+                f'Manual route (any external model) — give your AI this project folder:\n'
+                f'{show_path(str(pd))}\n'
+                f'1. Your timings are {state} ({n_words} words, {label}).\n'
+                '2. A new VO take re-times the graphics automatically.\n'
+                '3. "Copy the hand-off prompt" copies the AI\'s starting prompt.\n'
+                '4. The AI adds files only in ai_graphics/; then "Check AI graphics", then render.')
         yield Static(text, id='instructions')
         yield Static('', id='status', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
@@ -201,16 +212,24 @@ class GraphicsScreen(SubmenuScreen):
         return free_agents.FIRST_PROMPT.format(playbook=self.playbook_path())
 
     def _surface_text(self):
-        """The surface line: shared wording from the vendored labels.json, never re-typed."""
+        """The row prompt: shared wording from the vendored labels.json, never re-typed.
+        The row carries the current surface, so a relabel IS the state display."""
         return kit_labels()['surface_toggle'].format(current=self._surface, key='t')
+
+    def _surface_prompt(self):
+        """The action row's label — same wording, prefixed so it reads as a control."""
+        return f'Launch surface — {self._surface_text()}'
 
     def action_surface_toggle(self):
         i = self.LAUNCH_TOGGLE_SURFACES.index(self._surface)
         self._surface = self.LAUNCH_TOGGLE_SURFACES[(i + 1) % len(self.LAUNCH_TOGGLE_SURFACES)]
-        self.query_one('#surface-line', Static).update(self._surface_text())
+        for menu in self.query('#actions-above-list'):
+            menu.replace_option_prompt('surface', self._surface_prompt())
 
     def on_action(self, action_id):
-        if action_id == 'reveal':
+        if action_id == 'surface':
+            self.action_surface_toggle()   # the row above the body: same switch as `t`
+        elif action_id == 'reveal':
             subprocess.Popen(['open', '-R', self.require_project()])
         elif action_id == 'copy':
             _pbcopy(self.hand_off_prompt())

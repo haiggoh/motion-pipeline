@@ -48,12 +48,13 @@ def test_playbook_sections_present(tmp_path):
     generate.generate(pd)
     text = open(playbook.write_playbook(pd)).read()
     # 0.9.0 Part C: section 0 is generated from the in-app decisions; sections 10 (text modes)
-    # and 11 (skills) were added by Tasks 7-8
-    for h in ('## 0 Decisions already made', '## 1 The three zones', '## 2 Files and manifest',
-              '## 3 The page API + mp_lib', '## 4 Timing rules', '## 5 Layout rules',
-              '## 6 Determinism rules', '## 7 Sound effects', '## 8 Check your work',
-              '## 9 Done criteria + hand back', '## 10 Text modes and keep-out zones',
-              '## 11 Skills'):
+    # and 11 (skills) were added by Tasks 7-8; 0.11.5 inserted the storyboard as section 1, so
+    # every later section number moved up by one (skills is now §12)
+    for h in ('## 0 Decisions already made', '## 1 Storyboard first', '## 2 The three zones',
+              '## 3 Files and manifest', '## 4 The page API + mp_lib', '## 5 Timing rules',
+              '## 6 Layout rules', '## 7 Determinism rules', '## 8 Sound effects',
+              '## 9 Check your work', '## 10 Done criteria + hand back',
+              '## 11 Text modes and keep-out zones', '## 12 Skills'):
         assert h in text, h
 
 
@@ -107,9 +108,9 @@ def test_style_hint_reaches_playbook(tmp_path):
 
 
 def test_skill_lookup_needs_two_consents(tmp_path):
-    """§11 carries both consent questions, and no install instruction precedes them."""
+    """§12 carries both consent questions, and no install instruction precedes them."""
     text = _pb7(tmp_path)
-    s11 = text.split('## 11 Skills', 1)[1]
+    s11 = text.split('## 12 Skills', 1)[1]
     may, per_find = 'May I look up skills', 'Use it?'
     assert may in s11 and per_find in s11, s11
     assert s11.index(may) < s11.index(per_find), 'consent (a) must precede consent (b)'
