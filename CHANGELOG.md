@@ -3,7 +3,7 @@
 ## [0.11.5] — 2026-12-15
 ### Chore
 
-- hyperframes pin 0.10.44 → **0.10.45** (npm latest; `check_hf_latest` release gate):
+- hyperframes pin 0.10.44 → **0.10.46** (npm latest; `check_hf_latest` release gate):
   `tools/versions.lock.json`, `package.json`, `package-lock.json`.
 
  — fix: TUI rows that read as inert + the wizard's layout, and a playbook that asks for a storyboard first
