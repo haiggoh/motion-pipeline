@@ -65,7 +65,7 @@ class DesignScreen(SubmenuScreen):
     # gap under the nav row; buffer between the questions and the action rows; blank line
     # after the action rows (before status/error)
     CSS = '#other { height: 1; min-height: 1; border: none; }'   # Something-else: one line high, no frame
-    CSS += '#actions-above { margin-bottom: 1; }'
+    CSS += '#actions-above { height: auto; }'   # D3: the row hugs its content; the shared .action-gap below it IS the one blank line (margin-bottom would double it)
     CSS += '#actions { margin-top: 1; margin-bottom: 1; }'
 
     def compose_body(self):
