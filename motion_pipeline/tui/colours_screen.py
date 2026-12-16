@@ -54,7 +54,9 @@ class ColoursScreen(SubmenuScreen):
     NEXT_STEP = ('fonts', 'Continue to Font')   # 0.10.0 Task 2: row below Back
     CSS = '#actions { margin: 0; }'   # the two contrast actions cost rows; keep 80x24 fitting
     CSS += '.title { padding: 0; }'   # reclaim a row so the menu keeps fitting at 80x24
-    CSS += '#grid-picker { display: none; height: 10; }'   # 0.10.0 Task 5: only for radial-offset
+    CSS += '#gradient-bar { height: 3; } #gradient-bar > .gradient-label { padding: 1 0 0 1; }'
+    CSS += '#gradient-shape { width: 34; margin: 0 0 0 1; }'
+    CSS += '#grid-picker { height: 10; }'   # 0.12 D7: always shown, below the swatches — a rough preview
     CSS += '#joblog { display: none; height: 3; }'          # hidden job log for the test-frame run
 
     def compose_body(self):
@@ -62,7 +64,7 @@ class ColoursScreen(SubmenuScreen):
             for key in COLOUR_KEYS:
                 with Horizontal(classes='colour-row'):
                     yield Static('', id=f'flag-{key}', classes='contrast-flag')
-                    yield Label(key.replace('_', ' '), classes='colour-label')
+                    yield Label(scheme_mod.BG_LABEL.get(key, key.replace('_', ' ')), classes='colour-label')
                     yield Static('░░', id=f'swatch-{key}', classes='swatch -empty')
                     yield Label('#', classes='hash-label')   # fixed, outside the field (B1)
                     yield PasteHexInput(id=key, placeholder='rrggbb', classes='hexfield',
@@ -81,19 +83,59 @@ class ColoursScreen(SubmenuScreen):
             yield Select([('default', 'default')], id='variant', value='default',
                          allow_blank=False, classes='variant-select')
             yield Input(id='variant-name', placeholder='new variant name', classes='variant-name')
+        # 0.12: its own row, right above the preview it drives — in the variant bar it truncated
+        # 'Solid — backg…' and, with the variant fields shown, sat off-screen at 80 columns
+        with Horizontal(id='gradient-bar'):
             yield Label('gradient', classes='gradient-label')
-            yield Select([('Horizontal', 'horizontal'), ('Vertical', 'vertical'),
-                         ('Diagonal (bottom left → top right)', 'diagonal'),
-                         ('Circular, centred', 'radial'),
-                         ('Circular, off-centre', 'radial-offset')],
-                        id='gradient-shape', allow_blank=False, value='horizontal',
-                        classes='variant-select')
+            yield Select(self._shape_options(), id='gradient-shape', allow_blank=False,
+                         value='horizontal')
         yield GridPointPicker(id='grid-picker')
 
     def compose_after_actions(self):
         yield Static('', id='preview', classes='feedback')
         yield Static('', id='error', classes='feedback-error')
         yield RichLog(id='joblog', wrap=True, markup=False, max_lines=100)
+
+    def _shape_options(self):
+        """The gradient choices; each Solid option carries a swatch of its background's CURRENT
+        colour (0.12 D6), rebuilt on every edit of that field."""
+        from rich.text import Text
+        opts = [('Horizontal', 'horizontal'), ('Vertical', 'vertical'),
+                ('Diagonal (bottom left → top right)', 'diagonal'),
+                ('Circular, centred', 'radial'), ('Circular, off-centre', 'radial-offset')]
+        for n, key in ((1, 'background_dark'), (2, 'background_light')):
+            label = Text(f'Solid — background {n}')
+            try:
+                label.append(' ').append('  ', style=f'on {scheme_mod.normalise_hex(self.query_one(f"#{key}", Input).value)}')
+            except Exception:  # noqa: S110 — mid-edit or not mounted yet: the option shows no swatch
+                pass
+            opts.append((label, f'solid-{n}'))
+        return opts
+
+    def _refresh_shape_options(self):
+        sel = self.query_one('#gradient-shape', Select)
+        keep = sel.value
+        sel.set_options(self._shape_options())
+        sel.value = keep
+
+    def _ui_gradient(self):
+        """The gradient the screen shows: None for horizontal (absent key), else a scheme dict."""
+        v = self.query_one('#gradient-shape', Select).value
+        if not isinstance(v, str) or v == 'horizontal':
+            return None
+        if v.startswith('solid-'):
+            return {'shape': 'solid', 'background': int(v[-1])}
+        if v == 'radial-offset':
+            pk = self.query_one('#grid-picker', GridPointPicker)
+            return {'shape': 'radial-offset', 'center': [pk.i, pk.j]}
+        return {'shape': v}
+
+    def _refresh_preview(self):
+        try:
+            scheme = self._current_scheme()
+        except ValueError:
+            return   # invalid hex mid-edit: the preview keeps its last good state
+        self.query_one('#grid-picker', GridPointPicker).set_scheme(scheme)
 
     # ---- state ------------------------------------------------------------------------
     def project_dir(self):
@@ -114,13 +156,22 @@ class ColoursScreen(SubmenuScreen):
         self.load_variant('default')
         self._refresh_contrast()
         gsel = self.query_one('#gradient-shape', Select)
+        self._refresh_shape_options()
         gsel.value = 'horizontal'
         if pd and os.path.isfile(scheme_path(pd)):
             try:
                 with open(scheme_path(pd)) as f:
-                    gsel.value = json.load(f).get('gradient', {}).get('shape', 'horizontal')
+                    g = json.load(f).get('gradient', {})
+                if g.get('shape') == 'solid':
+                    gsel.value = f"solid-{g.get('background', 1)}"
+                else:
+                    gsel.value = g.get('shape', 'horizontal')
+                if g.get('shape') == 'radial-offset' and g.get('center'):
+                    pk = self.query_one('#grid-picker', GridPointPicker)
+                    pk.i, pk.j = g['center']   # 0.12: reopening used to show (0, 0) and Save reset it
             except (ValueError, OSError):
                 pass
+        self._refresh_preview()
         self.query_one('#actions', ActionMenu).set_enabled(
             'test-frame', bool(pd and os.path.isfile(scheme_path(pd))))
 
@@ -156,7 +207,9 @@ class ColoursScreen(SubmenuScreen):
     def _current_scheme(self):
         colours = {k: scheme_mod.normalise_hex(v) for k, v in self.current_colours().items()}
         pd = self.project_dir()
-        return scheme_mod.validate_scheme({'name': os.path.basename(pd) if pd else 'x', **colours})
+        g = self._ui_gradient()
+        return scheme_mod.validate_scheme({'name': os.path.basename(pd) if pd else 'x', **colours,
+                                           **({'gradient': g} if g else {})})
 
     def _refresh_contrast(self):
         """Red '!' on exactly the rows in a failing pair; #error names each pair and shows
@@ -178,16 +231,16 @@ class ColoursScreen(SubmenuScreen):
             menu.set_enabled('fix', False)
             menu.set_enabled('force', False)
             return
-        lines = [f"{d['role']} on background dark: {d['ratio']:.2f}:1 — needs at least {d['floor']}:1"
-                 for d in failures]
+        lines = [f"{d['role']} on {scheme_mod.BG_LABEL[d['bg_key']]}: {d['ratio']:.2f}:1"
+                 f" — needs at least {d['floor']}:1" for d in failures]
         fix = scheme_mod.suggest_contrast_fix(scheme)
         applied = dict(scheme, **{e['key']: e['new'] for e in fix}) if fix else scheme
         for e in fix:
             keyname = e['key'].replace('_', ' ')
             verb = 'darken' if scheme_mod._oklab_L(e['new']) < scheme_mod._oklab_L(e['old']) \
                 else 'lighten'
-            r = min(scheme_mod.contrast(applied[k], applied['background_dark'])
-                    for k in ('text', 'accent'))
+            r = min(scheme_mod.contrast(applied[k], applied[bg])
+                    for bg in scheme_mod.text_backgrounds(applied) for k in ('text', 'accent'))
             lines.append(f'Fix: {verb} {keyname} → {e["new"]} (reaches {r:.1f}:1)')
         err.update('\n'.join(lines))
         self._contrast_shown = True
@@ -219,10 +272,9 @@ class ColoursScreen(SubmenuScreen):
             'test-frame', bool(pd and os.path.isfile(scheme_path(pd))))
 
     def on_select_changed(self, event):
-        if event.select.id == 'gradient-shape':   # 0.10.0 Task 5: picker only for off-centre
-            offset = event.value == 'radial-offset'
-            self.query_one('#grid-picker', GridPointPicker).display = offset
-            self.query_one('#colour-rows', Vertical).display = not offset
+        if event.select.id == 'gradient-shape':   # 0.12 D7: the preview follows; nothing is hidden
+            self._refresh_preview()
+            self._refresh_contrast()   # solid checks only its own background (D5)
             return
         if event.select.id != 'variant':
             return
@@ -262,6 +314,8 @@ class ColoursScreen(SubmenuScreen):
             self._set_field(f's-{wid}', str(ss))
             self._set_field(f'l-{wid}', str(ll))
             self._set_swatch(wid, canon)
+            if wid.startswith('background_'):
+                self._refresh_shape_options()   # the Solid options' swatches follow the edit
         elif wid and wid[0] in 'hsl' and wid[1:2] == '-':  # H/S/L edited by the user
             key = wid[2:]
             if key not in COLOUR_KEYS:
@@ -288,6 +342,7 @@ class ColoursScreen(SubmenuScreen):
             self._set_field(key, hexv.lstrip('#'))   # the '#' lives in the label now (B1)
             self._set_swatch(key, hexv)
         self._refresh_contrast()   # live contrast markers/messages (B1)
+        self._refresh_preview()
 
     def _set_swatch(self, key, hexv):
         """A field value must never be able to crash the app: only a canonical '#rrggbb'
@@ -313,6 +368,9 @@ class ColoursScreen(SubmenuScreen):
             # canonicalise on the way in: scheme.json always stores '#rrggbb', never bare hex
             colours = {k: scheme_mod.normalise_hex(v) for k, v in self.current_colours().items()}
             scheme = scheme_mod.validate_scheme({'name': os.path.basename(pd), **colours})
+            g = self._ui_gradient()
+            if g:
+                scheme['gradient'] = g   # derive/save see the shape on screen (solid: D5)
             if action_id == 'test-frame':
                 # 0.10.0 Task 5: render ONLY frame 120 through the normal path (--start/--end),
                 # then Quick Look the PNG (same viewer mechanism as the font preview)
@@ -361,16 +419,7 @@ class ColoursScreen(SubmenuScreen):
                 variant = self.current_variant() if self.query_one('#multi', CheckRow).value else 'default'
                 if variant == NEW_VARIANT:
                     variant = scheme_mod.check_variant_name(self.query_one('#variant-name', Input).value.strip())
-                if variant == 'default':
-                    gsel = self.query_one('#gradient-shape', Select)
-                    if gsel.value and gsel.value != 'horizontal':
-                        g = {'shape': gsel.value}
-                        if gsel.value == 'radial-offset':
-                            pk = self.query_one('#grid-picker', GridPointPicker)
-                            g['center'] = [pk.i, pk.j]
-                        scheme['gradient'] = g
-                    else:
-                        scheme.pop('gradient', None)   # absent key = horizontal
+                if variant == 'default':   # the gradient (absent key = horizontal) was set above
                     scheme_mod.save_scheme(scheme_path(pd), scheme)
                     self.query_one('#actions', ActionMenu).set_enabled('test-frame', True)
                     msg = f'saved {scheme_path(pd)}'

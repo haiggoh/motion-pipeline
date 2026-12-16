@@ -107,12 +107,12 @@ async def test_colour_rows_labelled_swatches_visible_hex_fully_shown(tmp_path):
     sm.save_scheme(str(tmp_path / 'scheme.json'), DARK)
     app = MenuApp()
     app.project_dir = str(tmp_path)
-    async with app.run_test(size=(80, 24)) as pilot:
+    async with app.run_test(size=(80, 40)) as pilot:   # 0.12 D2: the fit gate is 80x40 (80x24 scrolls)
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
         scr = app.screen
         from tui_probe import on_screen
         labels = [str(l.render()) for l in scr.query('.colour-label')]
-        assert labels == ['background dark', 'background light', 'accent', 'text']
+        assert labels == ['background 1', 'background 2', 'accent', 'text']   # 0.12 D4
         for k in COLOUR_KEYS:
             inp = scr.query_one(f'#{k}', Input)
             # B1: the '#' moved OUTSIDE the field (a .hash-label) — the field holds bare hex
@@ -130,7 +130,7 @@ async def test_colour_rows_labelled_swatches_visible_hex_fully_shown(tmp_path):
         from textual.widgets import Select
         scr.query_one('#variant', Select).value = '__new__'; await pilot.pause()
         for sel in ('#actions', '.hint', '#variant', '#variant-name'):
-            assert on_screen(app, scr.query_one(sel)), f'{sel} off-screen with variants on at 80x24'
+            assert on_screen(app, scr.query_one(sel)), f'{sel} off-screen with variants on at 80x40'
         # an empty swatch is still visible: framed + marker
         scr.query_one('#accent', Input).value = 'zz'; await pilot.pause()
         sw = scr.query_one('#swatch-accent', Static)
@@ -166,7 +166,7 @@ async def test_contrast_markers_actionable_message_and_fix_action(tmp_path):
         assert flags['accent'] == '!', flags      # accent 2.2:1 < 3.0 also fails on white
         assert flags['background_light'] == '', flags
         err = str(scr.query_one('#error', Static).render())
-        assert 'text on background dark: 1.07:1 — needs at least 4.5:1' in err, err
+        assert 'text on background 1: 1.07:1 — needs at least 4.5:1' in err, err   # 0.12 D4
         assert 'Fix: ' in err and '→ #' in err, err   # the suggested concrete change
         menu = scr.query_one('#actions')
         assert not menu.get_option('fix').disabled
