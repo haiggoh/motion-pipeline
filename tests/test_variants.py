@@ -16,14 +16,14 @@ from motion_pipeline.tui.app import MenuApp
 
 def test_overlay_changes_only_its_keys_and_follows_base_edits(tmp_path):
     pd = make_project(tmp_path / 'p')
-    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ff6a00'))
-    assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ff6a00'}
+    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ffd000'))
+    assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ffd000'}
     base, warm = scheme.resolve_variant(pd), scheme.resolve_variant(pd, 'warm')
     assert {k for k in scheme.COLOUR_KEYS if base[k] != warm[k]} == {'accent'}
     # editing the BASE text colour reaches the variant too (in sync, not a copy)
     scheme.save_scheme(scheme.base_scheme_path(pd), dict(DARK, text='#eef2ff'))
     assert scheme.resolve_variant(pd, 'warm')['text'] == '#eef2ff'
-    assert scheme.resolve_variant(pd, 'warm')['accent'] == '#ff6a00'
+    assert scheme.resolve_variant(pd, 'warm')['accent'] == '#ffd000'
 
 
 def test_bad_overlays_fail_loudly_naming_the_problem(tmp_path):
@@ -42,15 +42,15 @@ def test_bad_overlays_fail_loudly_naming_the_problem(tmp_path):
 
 def test_generate_per_variant_differs_exactly_in_overridden_colour(tmp_path):
     pd = make_project(tmp_path / 'p')
-    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ff6a00'))
+    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ffd000'))
     generate.generate(pd, 'default')
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))  # Task 12
     a = open(os.path.join(pd, 'src', scenes[0]['file'])).read()
     generate.generate(pd, 'warm')
     b = open(os.path.join(pd, 'src', scenes[0]['file'])).read()
-    assert '#ffb400' in a and '#ff6a00' not in a
-    assert '#ff6a00' in b and '#ffb400' not in b
-    assert a.replace('#ffb400', 'X').count('X') == b.replace('#ff6a00', 'X').count('X')
+    assert '#ffb400' in a and '#ffd000' not in a
+    assert '#ffd000' in b and '#ffb400' not in b
+    assert a.replace('#ffb400', 'X').count('X') == b.replace('#ffd000', 'X').count('X')
     assert DARK['text'] in a and DARK['text'] in b   # shared colours unchanged
 
 
@@ -66,10 +66,10 @@ async def test_menu_checkbox_off_by_default_variant_saved_as_overlay(tmp_path):
         scr.query_one('#multi', CheckRow).value = True; await pilot.pause()
         scr.query_one('#variant', Select).value = '__new__'; await pilot.pause()
         scr.query_one('#variant-name', Input).value = 'warm'
-        scr.query_one('#accent', Input).value = 'ff6a00'; await pilot.pause()
+        scr.query_one('#accent', Input).value = 'ffd000'; await pilot.pause()
         await choose(pilot, scr, 'save')
         assert 'warm' in str(scr.query_one('#preview').render()), str(scr.query_one('#error').render())
-        assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ff6a00'}
+        assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ffd000'}
         assert json.loads(open(os.path.join(pd, 'project.json')).read())['variants'] == ['default', 'warm']
         assert json.loads(open(scheme.base_scheme_path(pd)).read())['accent'] == DARK['accent']  # base untouched
         # switching back to default shows the base colours
@@ -77,7 +77,7 @@ async def test_menu_checkbox_off_by_default_variant_saved_as_overlay(tmp_path):
         assert scr.query_one('#accent', Input).value == DARK['accent'].lstrip('#')
         # an unsaved edit + Back leaves variants/ untouched
         scr.query_one('#variant', Select).value = 'warm'; await pilot.pause()
-        assert scr.query_one('#accent', Input).value == 'ff6a00'
+        assert scr.query_one('#accent', Input).value == 'ffd000'
         scr.query_one('#accent', Input).value = '00ff00'; await pilot.pause()
         await choose(pilot, scr, 'back')
-    assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ff6a00'}
+    assert json.loads(open(scheme.variant_path(pd, 'warm')).read()) == {'accent': '#ffd000'}

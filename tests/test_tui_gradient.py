@@ -26,7 +26,7 @@ def _project(tmp_path, with_scheme=True):
 
 
 def _base_scheme():
-    return {'name': 't', 'background_dark': '#000000', 'background_light': '#ffffff',
+    return {'name': 't', 'background_dark': '#000000', 'background_light': '#202020',   # 0.12: text is checked on both
             'accent': '#ff0000', 'text': '#ffffff', 'gradient_stops': ['#000000', '#ffffff']}
 
 
@@ -70,13 +70,16 @@ async def test_picker_visible_only_for_offset(tmp_path):
         scr = await _open_colours(pilot, app, p)
         sel = scr.query_one('#gradient-shape', Select)
         pk = scr.query_one('#grid-picker', GridPointPicker)
+        # 0.12 D7: the picker is an always-visible preview; its grid points show only off-centre
         for shape in ('horizontal', 'vertical', 'diagonal', 'radial'):
             sel.value = shape
             await pilot.pause()
-            assert not pk.display, shape
+            assert pk.display and '○' not in str(pk.render()), shape
         sel.value = 'radial-offset'
         await pilot.pause()
-        assert pk.display and on_screen(app, pk), 'picker shown and on screen at 80x24'
+        assert '○' in str(pk.render())
+        from tui_probe import reachable
+        assert await reachable(app, pilot, pk), 'picker unreachable at 80x24'
 
 
 @pytest.mark.asyncio
@@ -90,13 +93,13 @@ async def test_picker_draws_16_points_one_filled(tmp_path):
         await pilot.pause()
         pk = scr.query_one('#grid-picker', GridPointPicker)
         pk.focus()
-        text = pk.render()
+        text = str(pk.render())
         assert text.count('○') + text.count('●') == 16, text
         assert text.count('●') == 1, text
         await pilot.press('right', 'down')
         await pilot.pause()
         assert (pk.i, pk.j) == (1, 1)
-        assert pk.render().count('●') == 1
+        assert str(pk.render()).count('●') == 1
         for _ in range(10):   # over-press clamps at the edge
             await pilot.press('right', 'down')
         await pilot.pause()

@@ -76,8 +76,9 @@ async def test_project_created_under_root_and_screens_write_inside_it(_isolated_
         # colours save lands at <project>/scheme.json — not nested
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
         scr = app.screen
-        for k, v in {'background_dark': '#0b1020', 'background_light': '#f4f6fb',
-                     'accent': '#ff6a00', 'text': '#ffffff'}.items():
+        for k, v in {'background_dark': '#0b1020', 'background_light': '#1a2340',   # 0.12: white text is checked on bg 2 too
+                    
+                     'accent': '#ffd000', 'text': '#ffffff'}.items():
             scr.query_one(f'#{k}', Input).value = v
         await pilot.pause()
         await choose(pilot, scr, 'save')

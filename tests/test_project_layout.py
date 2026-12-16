@@ -77,7 +77,7 @@ async def test_ai_graphics_wired_in_and_untouched_by_menu_edits(tmp_path):
     app.project_dir = pd
     async with app.run_test(size=(100, 30)) as pilot:
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
-        app.screen.query_one('#accent', Input).value = '#ff6a00'; await pilot.pause()
+        app.screen.query_one('#accent', Input).value = '#ffd000'; await pilot.pause()
         await choose(pilot, app.screen, 'save')
         assert 'saved' in str(app.screen.query_one('#preview').render())
     generate.generate(pd)

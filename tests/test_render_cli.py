@@ -174,7 +174,7 @@ def test_full_mode_iterates_every_variant(tmp_path):
 
     from motion_pipeline import scheme
     pd = make_project(tmp_path / 'p')
-    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ff6a00'))
+    scheme.save_variant(pd, 'warm', dict(DARK, accent='#ffd000'))
     p = json.load(open(os.path.join(pd, 'project.json'))); p['variants'] = ['default', 'warm']
     json.dump(p, open(os.path.join(pd, 'project.json'), 'w'))
     r = _cli('--project', pd, '--mode', 'full', '--dry-run', '--out', str(tmp_path / 'o'))

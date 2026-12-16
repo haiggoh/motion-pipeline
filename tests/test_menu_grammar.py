@@ -80,7 +80,7 @@ async def test_digit_does_nothing_in_submenu(tmp_path):
 async def test_disabled_row_renders_dim(tmp_path):
     app = MenuApp()
     app.project_dir = str(tmp_path)
-    async with app.run_test(size=(100, 30)) as pilot:
+    async with app.run_test(size=(100, 40)) as pilot:   # 0.12 D2: fit gate height 40 (the colours screen grew)
         await pilot.pause()
         app.push_screen(app.SCREENS['colours']()); await pilot.pause()
         menu = app.screen.query_one('#actions', ActionMenu)
