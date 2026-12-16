@@ -59,13 +59,13 @@ def test_golden_light_scheme():
 
 def test_contrast_floor_violation_names_the_pair():
     bad = dict(DARK, text='#0b1a4c')  # dark text on dark background
-    with pytest.raises(ValueError, match=r'contrast text on background_dark.*#0b1a4c'):
+    with pytest.raises(ValueError, match=r'contrast text on background 1.*#0b1a4c'):
         derive_palette(bad)
 
 
 def test_accent_contrast_floor_is_enforced():
     bad = dict(DARK, accent='#1a2a6c')  # low-contrast accent on the dark background
-    with pytest.raises(ValueError, match=r'contrast accent on background_dark.*3\.0'):
+    with pytest.raises(ValueError, match=r'contrast accent on background 1.*3\.0'):
         derive_palette(bad)
 
 
@@ -129,8 +129,8 @@ def test_suggest_fix_user_case_passes_both_floors():
 
 def test_suggest_fix_prefers_smallest_change():
     # only text fails; a text move and a background move both exist — take the smaller |dL|
-    s = {'name': 'x', 'background_dark': '#202020', 'background_light': '#1251a6',
-         'accent': '#ffb400', 'text': '#303030'}      # dark text on dark bg
+    s = {'name': 'x', 'background_dark': '#202020', 'background_light': '#202020',
+         'accent': '#ffb400', 'text': '#303030'}      # dark text on dark bg (0.12: both bgs are checked)
     fix = suggest_contrast_fix(s)
     assert fix and contrast_failures({**s, **{e['key']: e['new'] for e in fix}}) == []
     # the suggested move is small (not a jump to pure black/white)
@@ -143,8 +143,8 @@ def test_suggest_fix_prefers_smallest_change():
 def test_suggest_fix_does_not_break_the_other_pair():
     """The cheapest move for one pair must be discarded when it breaks the other."""
     # accent barely passes; a big background move would push accent under 3:1
-    s = {'name': 'x', 'background_dark': '#5a5a5a', 'background_light': '#1251a6',
-         'accent': '#7a7a7a', 'text': '#606060'}
+    s = {'name': 'x', 'background_dark': '#5a5a5a', 'background_light': '#5a5a5a',
+         'accent': '#7a7a7a', 'text': '#606060'}   # 0.12: both bgs are checked
     fix = suggest_contrast_fix(s)
     assert fix
     applied = {**s, **{e['key']: e['new'] for e in fix}}

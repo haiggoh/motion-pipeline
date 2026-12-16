@@ -26,7 +26,9 @@ PALETTE_KEYS = ('background_dark', 'background_light', 'accent', 'text',
 CONTRAST_TEXT = 4.5
 CONTRAST_ACCENT = 3.0
 
-GRADIENT_SHAPES = ('horizontal', 'vertical', 'diagonal', 'radial', 'radial-offset')
+GRADIENT_SHAPES = ('horizontal', 'vertical', 'diagonal', 'radial', 'radial-offset', 'solid')
+# 0.12 D4: the UI names the two stored background keys by number — nothing enforces which is darker
+BG_LABEL = {'background_dark': 'background 1', 'background_light': 'background 2'}
 
 
 def _hex_to_srgb(h):
@@ -137,6 +139,12 @@ def validate_scheme(scheme):
         g = scheme['gradient']
         if not isinstance(g, dict) or g.get('shape') not in GRADIENT_SHAPES:
             raise ValueError(f'gradient.shape must be one of {GRADIENT_SHAPES}, got {g!r}')
+        if g['shape'] == 'solid':   # 0.12 D6: one background colour everywhere
+            b = g.get('background')
+            if set(g) != {'shape', 'background'} or isinstance(b, bool) or b not in (1, 2):
+                raise ValueError(f'gradient "solid" needs background 1 or 2 and nothing else, got {g!r}')
+        elif 'background' in g:
+            raise ValueError(f'gradient.background is only valid for solid, got {g!r}')
         if g['shape'] == 'radial-offset':
             c = g.get('center')
             if not (isinstance(c, list) and len(c) == 2
@@ -147,21 +155,46 @@ def validate_scheme(scheme):
     return scheme
 
 
-def contrast_failures(scheme):
-    """The two contrast pairs (spec B1): [] when both pass, else one dict per failing pair
-    {'role', 'fg_key', 'bg_key', 'ratio', 'floor'}."""
+_PAIRS = (('text', 'text', CONTRAST_TEXT), ('accent', 'accent', CONTRAST_ACCENT))
+
+
+def text_backgrounds(scheme):
+    """The background keys the text actually sits on (0.12 D5): the solid shape's one colour,
+    else BOTH — text can land anywhere on the gradient."""
+    g = scheme.get('gradient') or {}
+    if g.get('shape') == 'solid':
+        return ['background_dark' if g.get('background') == 1 else 'background_light']
+    return ['background_dark', 'background_light']
+
+
+def contrast_failures(scheme, backgrounds=None):
+    """The contrast pairs (spec B1, 0.12 D5): [] when all pass, else one dict per failing pair
+    {'role', 'fg_key', 'bg_key', 'ratio', 'floor'}; backgrounds defaults to text_backgrounds()."""
     out = []
-    dark = scheme.get('background_dark')
-    for role, fg_key, floor in (('text', 'text', CONTRAST_TEXT),
-                                ('accent', 'accent', CONTRAST_ACCENT)):
-        fg = scheme.get(fg_key)
-        if not fg or not dark:
-            continue
-        c = contrast(fg, dark)
-        if c < floor:
-            out.append({'role': role, 'fg_key': fg_key, 'bg_key': 'background_dark',
-                        'ratio': c, 'floor': floor})
+    for bg_key in backgrounds or text_backgrounds(scheme):
+        bg = scheme.get(bg_key)
+        for role, fg_key, floor in _PAIRS:
+            fg = scheme.get(fg_key)
+            if not fg or not bg:
+                continue
+            c = contrast(fg, bg)
+            if c < floor:
+                out.append({'role': role, 'fg_key': fg_key, 'bg_key': bg_key,
+                            'ratio': c, 'floor': floor})
     return out
+
+
+def describe_failure(scheme, d):
+    return (f"contrast {d['role']} on {BG_LABEL[d['bg_key']]} is {d['ratio']:.2f}:1 "
+            f"< {d['floor']}:1 ({scheme[d['fg_key']]} on {scheme[d['bg_key']]})")
+
+
+def refuse_unsafe_save(scheme):
+    """Save is strict (0.12): ANY failing pair refuses unless contrast_override is true."""
+    failures = contrast_failures(scheme)
+    if failures and scheme.get('contrast_override') is not True:
+        raise ValueError(describe_failure(scheme, failures[0]) + ' — raise contrast or change '
+                         'that background (or Save anyway)')
 
 
 def _oklab_L(hexv):
@@ -200,66 +233,67 @@ def suggest_contrast_fix(scheme):
     if not failures:
         return []
     margin = 0.05
-    FLOORS = (('text', CONTRAST_TEXT), ('accent', CONTRAST_ACCENT))
 
     def all_pass(target):
-        """EVERY pair over ITS OWN floor (+margin) — one fix must not break the other pair."""
-        return all(contrast(target[role], target['background_dark']) >= floor + margin
-                   for role, floor in FLOORS)
+        """EVERY pair over ITS OWN floor (+margin) — one fix must not break another pair."""
+        return all(contrast(target[fg_key], target[bg_key]) >= floor + margin
+                   for bg_key in text_backgrounds(target) for _r, fg_key, floor in _PAIRS)
 
-    def best_move(target, key, direction):
-        """Smallest |dL| moving target[key] in the given direction so all pairs pass."""
-        hexv = target[key]
+    def passing(target):
+        return {(bg_key, fg_key) for bg_key in text_backgrounds(target)
+                for _r, fg_key, floor in _PAIRS
+                if contrast(target[fg_key], target[bg_key]) >= floor + margin}
 
-        def reaches(new_hex):
-            s = dict(target)
-            s[key] = new_hex
-            return all_pass(s)
+    def best_move(target, key, direction, pair):
+        """Smallest |dL| moving target[key] in the given direction so `pair` passes and no
+        pair that passes now breaks (with one failure that is: every pair passes)."""
+        keep = passing(target) | {pair}
+        return _search_dL(target[key], direction,
+                          lambda new_hex: keep <= passing(dict(target, **{key: new_hex})))
 
-        return _search_dL(hexv, direction, reaches)
-
-    def pair_candidates(target, fg_key):
-        """(key, direction, dL) options for one failing pair: move the fg or the bg, in the
+    def pair_candidates(target, fg_key, bg_key):
+        """(key, direction, dL) options for one failing pair: move the fg or ITS bg, in the
         direction that increases contrast (bg tried both ways)."""
         out = []
-        fg, dark = target[fg_key], target['background_dark']
-        lighter_fg = _oklab_L(fg) > _oklab_L(dark)
+        fg, bg = target[fg_key], target[bg_key]
+        lighter_fg = _oklab_L(fg) > _oklab_L(bg)
         for d in ((1, -1) if lighter_fg else (-1, 1)):
-            mv = best_move(target, 'background_dark', d)
+            mv = best_move(target, bg_key, d, (bg_key, fg_key))
             if mv is not None:
-                out.append(('background_dark', d, mv))
-            mv = best_move(target, fg_key, d)
+                out.append((bg_key, d, mv))
+            mv = best_move(target, fg_key, d, (bg_key, fg_key))
             if mv is not None:
                 out.append((fg_key, d, mv))
         return out
 
     if len(failures) == 1:
         d = failures[0]
-        cands = pair_candidates(scheme, d['fg_key'])
+        cands = pair_candidates(scheme, d['fg_key'], d['bg_key'])
         if not cands:
             return []
         key, direction, dL = min(cands, key=lambda c: c[2])
         return [{'key': key, 'old': scheme[key], 'new': _shift_L(scheme[key], direction * dL)}]
 
-    # both pairs fail: prefer ONE background_dark move that fixes both
-    dark = scheme['background_dark']
-    lighter_text = _oklab_L(scheme['text']) > _oklab_L(dark)
-    for d in ((-1, 1) if lighter_text else (1, -1)):
-        def both_pass(new_dark):
-            return all_pass(dict(scheme, background_dark=new_dark))
-        dL = _search_dL(dark, d, both_pass)
-        if dL is not None:
-            return [{'key': 'background_dark', 'old': dark, 'new': _shift_L(dark, d * dL)}]
+    # several pairs fail: prefer ONE move of a failing background that fixes them all
+    for bg_key in dict.fromkeys(d['bg_key'] for d in failures):
+        bg = scheme[bg_key]
+        lighter_text = _oklab_L(scheme['text']) > _oklab_L(bg)
+        for d in ((-1, 1) if lighter_text else (1, -1)):
+            def all_pass_with(new_bg, bg_key=bg_key):
+                return all_pass(dict(scheme, **{bg_key: new_bg}))
+            dL = _search_dL(bg, d, all_pass_with)
+            if dL is not None:
+                return [{'key': bg_key, 'old': bg, 'new': _shift_L(bg, d * dL)}]
     # sequential: fix the worst pair first against the WORKING scheme, then the rest
     working = dict(scheme)
     changes = []
-    for _ in range(2):
+    for _ in range(len(failures)):
         remaining = contrast_failures(working)
         if not remaining:
             return changes
         remaining.sort(key=lambda d: d['ratio'])
         d = remaining[0]
-        cands = pair_candidates(working, d['fg_key'])
+        cands = pair_candidates(working, d['fg_key'], d['bg_key'])
         if not cands:
             return []
         key, direction, dL = min(cands, key=lambda c: c[2])
@@ -269,35 +303,33 @@ def suggest_contrast_fix(scheme):
 
 
 def derive_palette(scheme, warn=None):
-    """scheme (validated) -> Palette dict with exactly PALETTE_KEYS. A failing pair raises
-    unless contrast_override is true, in which case each failure is passed to warn
-    (default: printed to stderr) and the palette is built anyway."""
+    """scheme (validated) -> Palette dict with exactly PALETTE_KEYS. Render is lenient (0.12):
+    a failing pair on background 1 raises unless contrast_override is true (the 0.11 rule);
+    every other failure is passed to warn (default: stderr) and the palette is built anyway,
+    so a 0.11.x scheme whose text fails on background 2 keeps rendering. Save is strict:
+    refuse_unsafe_save()."""
     validate_scheme(scheme)
     dark, light, accent, text = (scheme[k] for k in INPUT_KEYS[1:])
-    failures = contrast_failures(scheme)
-    if failures:
-        if scheme.get('contrast_override') is True:
-            for d in failures:
-                msg = (f"warning: contrast {d['role']} on background dark is {d['ratio']:.2f}:1"
-                       f" < {d['floor']}:1 ({scheme[d['fg_key']]} on {dark})"
-                       ' (override set in scheme.json)')
-                if warn is not None:
-                    warn(msg)
-                else:
-                    import sys
-                    print(msg, file=sys.stderr)
+    override = scheme.get('contrast_override') is True
+    for d in contrast_failures(scheme):
+        if d['bg_key'] == 'background_dark' and not override:
+            raise ValueError(describe_failure(scheme, d) + ' — raise contrast or change background 1')
+        msg = 'warning: ' + describe_failure(scheme, d) + (
+            ' (override set in scheme.json)' if override else ' (rendered anyway — saving needs a fix)')
+        if warn is not None:
+            warn(msg)
         else:
-            d = failures[0]
-            raise ValueError(f'contrast {d["role"]} on background_dark is {d["ratio"]:.2f}:1 '
-                             f'< {d["floor"]}:1 ({scheme[d["fg_key"]]} on {dark}) — raise '
-                             f'contrast or darken the background')
+            import sys
+            print(msg, file=sys.stderr)
+    solid = (scheme.get('gradient') or {}).get('shape') == 'solid'
+    base = scheme[text_backgrounds(scheme)[0]] if solid else dark   # what the derived roles mix toward
     return {
         'background_dark': dark, 'background_light': light, 'accent': accent, 'text': text,
-        'secondary_text': mix(text, dark, 0.30),
-        'label_tint': mix(accent, dark, 0.35),
-        'particle_colour': mix(accent, dark, 0.60),
+        'secondary_text': mix(text, base, 0.30),
+        'label_tint': mix(accent, base, 0.35),
+        'particle_colour': mix(accent, base, 0.60),
         'highlight_bar': accent,
-        'gradient_stops': [dark, light],
+        'gradient_stops': [base, base] if solid else [dark, light],
     } | ({'gradient': scheme['gradient']} if 'gradient' in scheme else {})
 
 
@@ -313,7 +345,8 @@ def load_scheme(path):
 
 def save_scheme(path, scheme):
     validate_scheme(scheme)
-    derive_palette(scheme)  # enforces the contrast floors (or warns under contrast_override)
+    refuse_unsafe_save(scheme)   # strict: any failing pair, either background
+    derive_palette(scheme)  # warns under contrast_override
     scheme = dict(scheme)
     if not contrast_failures(scheme):
         scheme.pop('contrast_override', None)   # a passing scheme is written WITHOUT the flag
@@ -391,7 +424,7 @@ def save_variant(project_dir, name, full_colours):
     resolved = validate_scheme(dict(base, **overlay, name=name))
     if contrast_failures(resolved):
         if full_colours.get('contrast_override') is not True:
-            derive_palette(resolved)          # raises, naming the failing pair
+            refuse_unsafe_save(resolved)      # raises, naming the failing pair
         overlay['contrast_override'] = True   # Save anyway: the flag lives in the overlay
     else:
         derive_palette(resolved)

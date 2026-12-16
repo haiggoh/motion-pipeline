@@ -63,12 +63,13 @@ async def test_save_stores_canonical_hash_hex_on_disk(_isolated_config, tmp_path
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         scr = await _open_colours(pilot, app, tmp_path)
-        scr.query_one('#accent', Input).value = 'ff6a00'   # bare hex
+        # bare hex; passes on BOTH backgrounds (0.12 D5: '#ff6a00' fails 3:1 on #1251a6 → Save refuses)
+        scr.query_one('#accent', Input).value = 'ffd000'
         await pilot.pause()
         from tui_probe import choose
         await choose(pilot, scr, 'save')
         on_disk = json.loads((tmp_path / 'acme' / 'scheme.json').read_text())
-        assert on_disk['accent'] == '#ff6a00', on_disk['accent']
+        assert on_disk['accent'] == '#ffd000', on_disk['accent']
         assert scheme_mod.validate_scheme(on_disk)  # loads clean next time
 
 

@@ -55,7 +55,9 @@ def gradient_fn_js(gradient, width, height):
     if not gradient:
         return ''
     shape = gradient['shape']
-    if shape == 'horizontal':
+    if shape == 'solid':   # 0.12 D6: both stops are the one colour, so t is irrelevant
+        body = 'return 0;'
+    elif shape == 'horizontal':
         body = 'return Math.min(Math.max(X,0),1);'
     elif shape == 'vertical':
         body = 'return Math.min(Math.max(1-Y,0),1);'
