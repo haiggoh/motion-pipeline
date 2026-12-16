@@ -150,6 +150,44 @@ def test_rtc_argv_exact():
         '--label', 'motion-pipeline graphics', '--', '--model', 'opus', '--effort', 'max']
 
 
+@pytest.mark.parametrize('surface', ['terminal', 'herdr', 'desktop'])
+def test_rtc_argv_carries_a_non_auto_surface(surface):
+    """K10 dogfood 2026-12-15: rtc is route A whenever installed, so the TUI toggle must reach
+    it. auto stays byte-identical (also safe for an rtc that predates --surface)."""
+    argv = cs.rtc_argv('/x/lcs', 'opus', 'max', '/p', 'PROMPT', surface=surface)
+    assert argv[argv.index('--surface') + 1] == surface
+    assert argv.index('--surface') < argv.index('--')      # rtc's own flag, not claude's
+    assert cs.rtc_argv('/x/lcs', 'opus', 'max', '/p', 'PROMPT', surface='auto') == \
+        cs.rtc_argv('/x/lcs', 'opus', 'max', '/p', 'PROMPT')
+
+
+def test_launch_rtc_path_passes_the_toggle_surface(tmp_path):
+    env, r = _rtc_env(tmp_path), Runner(0, 'SPAWNED desktop draft\n')
+    cs.launch('sonnet', 'high', '/proj', 'P', runner=r, env=env, home=str(tmp_path), path='',
+              surface='desktop')
+    (argv, _), = r.calls
+    assert argv[0] == env['MP_LAUNCH_CLAUDE_SESSION']
+    assert argv[argv.index('--surface') + 1] == 'desktop'
+
+
+def test_real_rtc_parses_the_desktop_argv_into_a_desktop_open(tmp_path):
+    """Seam: the INSTALLED rtc launch-claude-session receives the exact argv mp builds and opens
+    the desktop surface. SPAWN_SINK records instead of opening; CLAUDE_CONFIG_DIR keeps its
+    pre-trust write in tmp."""
+    rtc = cs.find_rtc_launcher()
+    if not rtc:
+        pytest.skip('run-to-completion launch-claude-session not installed')
+    proj = tmp_path / 'proj'
+    proj.mkdir()
+    sink = tmp_path / 'sink.jsonl'
+    env = {k: v for k, v in os.environ.items() if k not in cs.leaked_vars(os.environ)}
+    env.update(SPAWN_SINK=str(sink), CLAUDE_CONFIG_DIR=str(tmp_path / 'cfg'), HOME=str(tmp_path))
+    argv = cs.rtc_argv(rtc, 'sonnet', 'high', str(proj), 'P', surface='desktop')
+    r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
+    assert 'SPAWNED desktop' in r.stdout, (r.returncode, r.stdout, r.stderr)
+    assert '"surface": "desktop"' in sink.read_text()
+
+
 def test_models_are_aliases_never_version_ids():
     assert cs.MODELS == (('Opus', 'opus'), ('Sonnet', 'sonnet'))
 
