@@ -16,6 +16,11 @@ from textual.content import Content
 from textual.theme import Theme
 from textual.widgets import RadioButton
 
+# Cycle-row glyphs + hover colour, copied from free-agents bin/emoji_constants.py (csl 0.55.4–6)
+CYCLE_LEFT = '❮'
+CYCLE_RIGHT = '❯'
+CYCLE_HOVER = 'bright_blue'
+
 MP_THEME = Theme(
     name='motion-pipeline',
     primary='ansi_bright_blue',

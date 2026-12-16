@@ -52,11 +52,14 @@ async def test_every_submenu_back_is_last_row_and_pops_without_saving(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_every_submenu_action_reachable_at_80x24(tmp_path):
+@pytest.mark.parametrize('with_project', [False, True])
+async def test_every_submenu_action_reachable_at_80x24(tmp_path, with_project):
     """0.12 D2: Terminal.app's factory 80x24 window may scroll a screen, but every action row,
-    Back included, must be reachable — scrolled into view and painted there, all rows shown."""
+    Back included, must be reachable — scrolled into view and painted there, all rows shown.
+    With an open project the graphics step is 35 rows tall: 0.11.x clipped its Back row."""
+    from projfix import make_project
     app = MenuApp()
-    app.project_dir = str(tmp_path / 'proj')
+    app.project_dir = make_project(tmp_path / 'proj') if with_project else str(tmp_path / 'proj')
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         for key, _ in STEPS:

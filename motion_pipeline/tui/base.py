@@ -20,6 +20,7 @@ from textual.widgets.option_list import Option
 
 from .terminal_driver import get_driver_class
 
+from . import theme
 from .theme import CSL_CSS, MP_THEME  # noqa: F401 — the look lives in theme.py; CSL_CSS re-exported
 
 
@@ -236,6 +237,62 @@ class ActionMenu(OptionList):
 
 
 
+def cycle_prompt(head: str, value: str, width: int):
+    """A csl cycle row's prompt: `head  ❮ value ❯`, the value centred in a cell `width` wide
+    (the row's widest value, so the glyphs never jump); odd padding goes in front (csl rule)."""
+    from rich.cells import cell_len
+    from rich.text import Text
+    pad = max(0, width - cell_len(value))
+    left, right = pad - pad // 2, pad // 2
+    return Text(f'{head}  {theme.CYCLE_LEFT} {" " * left}{value}{" " * right} {theme.CYCLE_RIGHT}')
+
+
+class CycleMenu(ActionMenu):
+    """ActionMenu whose cycle rows (ids in `cycle_ids`) step with Left/Right and with a click on
+    a ❮/❯ glyph; Enter or a click elsewhere on the row selects it as usual (the screen steps +1)."""
+
+    BINDINGS: ClassVar[list] = [Binding('left', 'cycle(-1)', show=False),
+                                Binding('right', 'cycle(1)', show=False)]
+
+    class Cycled(Message):
+        def __init__(self, row_id: str, step: int):
+            super().__init__()
+            self.row_id, self.step = row_id, step
+
+    def __init__(self, actions, cycle_ids=(), **kwargs):
+        self.cycle_ids = set(cycle_ids)
+        super().__init__(actions, **kwargs)
+
+    def action_cycle(self, step: int) -> None:
+        opt = self.highlighted_option
+        if opt is not None and opt.id in self.cycle_ids:
+            self.post_message(self.Cycled(opt.id, step))
+
+    def _glyph_step(self, x: int, y: int):
+        """-1 / +1 when (x, y) is on a drawn ❮ / ❯, else None — read from the rendered line, so
+        padding and centring can never drift from the hit test."""
+        from rich.cells import cell_len
+        col = 0
+        for seg in self.render_line(y):
+            for ch in seg.text:
+                w = cell_len(ch)
+                if col <= x < col + max(w, 1):
+                    return {theme.CYCLE_LEFT: -1, theme.CYCLE_RIGHT: 1}.get(ch)
+                col += w
+        return None
+
+    async def _on_click(self, event) -> None:
+        # Textual runs _on_click for EVERY class in the MRO: off a glyph, return and OptionList's
+        # own handler selects the row; on a glyph, prevent_default() keeps it from also selecting
+        idx = event.style.meta.get('option')
+        step = self._glyph_step(event.x, event.y)
+        if idx is None or step is None or self._options[idx].id not in self.cycle_ids:
+            return
+        event.prevent_default()
+        event.stop()
+        self.highlighted = idx
+        self.post_message(self.Cycled(self._options[idx].id, step))
+
 
 def route_drop(screen, text: str):
     """Route a dropped/pasted path by WHAT it is (spec A2): the single visible, enabled
@@ -287,8 +344,10 @@ class SubmenuScreen(LoadingMixin, Screen):
     ACTIONS_ABOVE: ClassVar[list] = []   # one-line nav row of buttons rendered ABOVE the body
     # (wizard screens: nav buttons stay put while the answer block grows, instead of jumping with it)
     ACTIONS_ABOVE_LIST: ClassVar[list] = []   # OptionList action rows rendered ABOVE the body, when
-    # a top control needs the app's row grammar (arrow keys + Enter + click + hover), e.g. the
-    # graphics step's launch-surface switch
+    # a top control needs the app's row grammar (arrow keys + Enter + click + hover)
+    # csl cycle rows, rendered in the list above the body: row_id -> (head, ((value_id, label), …)).
+    # Left/Right or a glyph click step ±1, Enter +1; each step calls on_cycle(row_id, value_id).
+    CYCLE_ROWS: ClassVar[dict[str, tuple[str, tuple[tuple[str, str], ...]]]] = {}
     NEXT_STEP: ClassVar[tuple[str, str] | None] = None   # (step id, label) for the row below Back
     BODY_FILL = False
     HINT = '↑↓ move · Enter/click select · b/esc back (no save) · q quit'
@@ -304,8 +363,9 @@ class SubmenuScreen(LoadingMixin, Screen):
             if self.ACTIONS_ABOVE:
                 yield NavRow(self.ACTIONS_ABOVE, id='actions-above')
                 yield Static('', classes='action-gap')   # blank line under the nav row
-            if self.ACTIONS_ABOVE_LIST:
-                yield ActionMenu(self.actions_above_list(), numbered=False, id='actions-above-list')
+            if self.ACTIONS_ABOVE_LIST or self.CYCLE_ROWS:
+                yield CycleMenu(self.actions_above_list(), cycle_ids=self.CYCLE_ROWS,
+                                numbered=False, id='actions-above-list')
                 yield Static('', classes='action-gap')   # blank line under the row
             with Vertical(id='body', classes='body-fill' if self.BODY_FILL else ''):
                 yield from self.compose_body()
@@ -339,7 +399,34 @@ class SubmenuScreen(LoadingMixin, Screen):
         """The rows rendered above the body. A screen overrides this when a row's label must
         carry per-instance state (e.g. the launch-surface switch showing the current surface);
         the class-level ACTIONS_ABOVE_LIST is the default."""
-        return list(self.ACTIONS_ABOVE_LIST)
+        return list(self.ACTIONS_ABOVE_LIST) + [(rid, self._cycle_prompt(rid)) for rid in self.CYCLE_ROWS]
+
+    def cycle_value(self, row_id: str) -> str:
+        """The current value id of a cycle row (the first value until stepped)."""
+        values = self.CYCLE_ROWS[row_id][1]
+        return values[getattr(self, '_cycle_pos', {}).get(row_id, 0)][0]
+
+    def _cycle_prompt(self, row_id: str):
+        from rich.cells import cell_len
+        head, values = self.CYCLE_ROWS[row_id]
+        label = dict(values)[self.cycle_value(row_id)]
+        return cycle_prompt(head, label, max(cell_len(lab) for _v, lab in values))
+
+    def cycle_step(self, row_id: str, step: int) -> None:
+        values = self.CYCLE_ROWS[row_id][1]
+        pos = getattr(self, '_cycle_pos', {})
+        pos[row_id] = (pos.get(row_id, 0) + step) % len(values)
+        self._cycle_pos = pos
+        for menu in self.query('#actions-above-list'):
+            menu.replace_option_prompt(row_id, self._cycle_prompt(row_id))
+        self.on_cycle(row_id, self.cycle_value(row_id))
+
+    def on_cycle(self, row_id: str, value_id: str) -> None:
+        pass
+
+    def on_cycle_menu_cycled(self, event):
+        event.stop()
+        self.cycle_step(event.row_id, event.step)
 
     def compose_after_actions(self) -> ComposeResult:
         return iter(())
@@ -359,6 +446,8 @@ class SubmenuScreen(LoadingMixin, Screen):
             self.action_back()
         elif action_id == 'next-step' and self.NEXT_STEP:
             self.app.goto_step(self.NEXT_STEP[0])
+        elif action_id in self.CYCLE_ROWS:
+            self.cycle_step(action_id, 1)   # Enter / a click off the glyphs steps forward
         else:
             self.on_action(action_id)
 

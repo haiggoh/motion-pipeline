@@ -6,7 +6,6 @@ import subprocess
 import sys
 from typing import ClassVar
 
-from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import RichLog, Select, Static
 
@@ -27,10 +26,13 @@ class GraphicsScreen(SubmenuScreen):
     TITLE = 'Add motion graphics'
     ACTIONS: ClassVar[list] = [('reveal', 'Show the project folder in Finder'),
                ('copy', 'Copy the hand-off prompt'), ('check', 'Check AI graphics')]
-    # 0.11.5 (user): the launch-surface switch is a REAL ROW above the body — arrow keys + Enter,
-    # click, hover, and never dim. A muted keyboard-only hint line read as inert text and the
-    # desktop option went unnoticed.
-    ACTIONS_ABOVE_LIST: ClassVar[list] = [('surface', '')]   # label built per instance (see below)
+    # 0.12 D1: the launch surface is a csl cycle row above the body (`Opens in  ❮ value ❯`):
+    # Left/Right, Enter, a glyph click, hover — and no shortcut named in it. The head is the
+    # vendored labels.json wording (never re-typed); 'auto' = Claude Code in the CURRENT
+    # terminal (the 0.11.0 behaviour), 'desktop' forces the 3p Claude Desktop app.
+    CYCLE_ROWS: ClassVar[dict] = {
+        'surface': (kit_labels()['surface_line'].replace('{current}', '').rstrip(': '),
+                    (('auto', 'Claude Code (this terminal)'), ('desktop', 'Claude Desktop')))}
 
     # 0.9.1 Task 8: a Horizontal defaults to height 1fr, so inside #fa-slot (height:auto) the bar
     # stretched to fill the screen and pushed the paid route + instructions off-screen
@@ -40,18 +42,6 @@ class GraphicsScreen(SubmenuScreen):
     CSS += '#actions-above-list { height: 1; }\n.action-gap { display: none; }'
     # first focus as before the paid row existed: the free model picker when shown, else the actions
     AUTO_FOCUS = '#fa-model, #actions'
-    # `t` stays as the power-user shortcut over the same row; the wording comes from the
-    # vendored lib/spawn/labels.json (key surface_toggle) — never re-typed.
-    # 2026-12-14: binary toggle — 'auto' opens Claude Code in the CURRENT terminal (Terminal/
-    # Herdr/any tty — exactly the 0.11.0 behavior), 'desktop' forces the 3p Claude Desktop app
-    LAUNCH_TOGGLE_SURFACES = ('auto', 'desktop')
-    BINDINGS: ClassVar[list] = [*SubmenuScreen.BINDINGS,
-                                Binding('t', 'surface_toggle', 'Switch launch surface',
-                                        show=False)]
-
-    def actions_above_list(self):
-        # the row's label carries the CURRENT surface, so it must be built per instance
-        return [('surface', self._surface_prompt())]
 
     def compose(self):
         # 0.8.16: the inventory (3-8 s) loads off the UI thread — prefetched at startup, shared
@@ -211,25 +201,12 @@ class GraphicsScreen(SubmenuScreen):
     def hand_off_prompt(self):
         return free_agents.FIRST_PROMPT.format(playbook=self.playbook_path())
 
-    def _surface_text(self):
-        """The row prompt: shared wording from the vendored labels.json, never re-typed.
-        The row carries the current surface, so a relabel IS the state display."""
-        return kit_labels()['surface_toggle'].format(current=self._surface, key='t')
-
-    def _surface_prompt(self):
-        """The action row's label — same wording, prefixed so it reads as a control."""
-        return f'Launch surface — {self._surface_text()}'
-
-    def action_surface_toggle(self):
-        i = self.LAUNCH_TOGGLE_SURFACES.index(self._surface)
-        self._surface = self.LAUNCH_TOGGLE_SURFACES[(i + 1) % len(self.LAUNCH_TOGGLE_SURFACES)]
-        for menu in self.query('#actions-above-list'):
-            menu.replace_option_prompt('surface', self._surface_prompt())
+    def on_cycle(self, row_id, value_id):
+        if row_id == 'surface':
+            self._surface = value_id   # what every launch below the row receives
 
     def on_action(self, action_id):
-        if action_id == 'surface':
-            self.action_surface_toggle()   # the row above the body: same switch as `t`
-        elif action_id == 'reveal':
+        if action_id == 'reveal':
             subprocess.Popen(['open', '-R', self.require_project()])
         elif action_id == 'copy':
             _pbcopy(self.hand_off_prompt())

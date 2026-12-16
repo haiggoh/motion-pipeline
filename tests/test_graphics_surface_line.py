@@ -28,6 +28,10 @@ def no_fa(monkeypatch):
     monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)   # no free-agents
 
 
+def _flat(prompt):
+    return ' '.join(str(prompt).split())   # 0.12: the value is centred in a fixed cell
+
+
 async def _settled(app, pilot):
     import asyncio
     await pilot.pause()
@@ -36,7 +40,7 @@ async def _settled(app, pilot):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('size', [(80, 24), (100, 30)])
+@pytest.mark.parametrize('size', [(80, 40), (100, 30)])   # 0.12 D2: the fit gate is 80x40
 async def test_surface_row_is_first_and_paid_above_free(tmp_path, size, no_fa):
     pd = make_project(tmp_path / 'p')
     app = MenuApp()
@@ -56,7 +60,7 @@ async def test_surface_row_is_first_and_paid_above_free(tmp_path, size, no_fa):
             'the surface row must sit above the route blocks'
         assert not scr.query('#surface-line'), 'the old dim hint line is gone'
         assert 0 <= row_menu.region.y and row_menu.region.y + row_menu.region.height <= scr.region.height
-        assert 'Opens in: auto' in str(surface.prompt), str(surface.prompt)
+        assert '❮ Claude Code (this terminal) ❯' in _flat(surface.prompt), str(surface.prompt)
 
 
 @pytest.mark.asyncio
@@ -75,9 +79,9 @@ async def test_surface_row_toggles_on_enter(tmp_path, no_fa):
         await pilot.press('enter')
         await pilot.pause()
         assert scr._surface == 'desktop', 'Enter on the row did not switch the surface'
-        assert 'Opens in: desktop' in str(menu.get_option('surface').prompt), \
+        assert '❮ Claude Desktop ❯' in _flat(menu.get_option('surface').prompt), \
             str(menu.get_option('surface').prompt)
-        await pilot.press('t')          # the shortcut still works over the same row
+        await pilot.press('enter')      # 0.12: Enter steps forward; the `t` shortcut is gone
         await pilot.pause()
         assert scr._surface == 'auto'
 
@@ -96,8 +100,8 @@ async def test_surface_row_toggles_on_click(tmp_path, no_fa):
         await pilot.click('#actions-above-list', offset=(8, 0))
         await pilot.pause()
         assert scr._surface == 'desktop', 'clicking the row did not switch the surface'
-        assert 'Opens in: desktop' in str(menu.get_option('surface').prompt)
+        assert '❮ Claude Desktop ❯' in _flat(menu.get_option('surface').prompt)
         await pilot.click('#actions-above-list', offset=(8, 0))
         await pilot.pause()
         assert scr._surface == 'auto'
-        assert 'Opens in: auto' in str(menu.get_option('surface').prompt)
+        assert '❮ Claude Code (this terminal) ❯' in _flat(menu.get_option('surface').prompt)

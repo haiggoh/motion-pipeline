@@ -30,8 +30,8 @@ WANT_KIT_FILES = ('lib/spawn/spawn.sh', 'lib/spawn/pretrust.py', 'lib/spawn/labe
 
 @pytest.mark.asyncio
 async def test_launch_screen_surface_toggle_uses_labels_wording(tmp_path, monkeypatch):
-    """The switch is an ACTION ROW above the body (0.11.5): its prompt carries the shared
-    labels.json wording, and choosing it (or `t`) cycles the surface."""
+    """The switch is a cycle row above the body (0.12 D1): its head is the shared labels.json
+    `surface_line` wording, and Right steps the surface."""
     pd = make_project(tmp_path / 'p')
     monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
     labels = json.load(open(LABELS, encoding='utf-8'))
@@ -43,16 +43,18 @@ async def test_launch_screen_surface_toggle_uses_labels_wording(tmp_path, monkey
         await pilot.pause()
         await asyncio.sleep(0.8)
         menu = app.screen.query_one('#actions-above-list')
-        prompt = str(menu.get_option('surface').prompt)
-        assert labels['surface_toggle'].format(current='auto', key='t') in prompt, prompt
+        head = labels['surface_line'].replace('{current}', '').rstrip(': ')
+        assert str(menu.get_option('surface').prompt).startswith(head + '  ❮ '), \
+            str(menu.get_option('surface').prompt)
         # 2026-12-14: binary toggle — 'auto' (Claude Code in the current terminal, 0.11.0
         # behavior) ⇄ 'desktop' (forces the 3p Claude Desktop app)
+        menu.focus()
+        menu.highlighted = menu.get_option_index('surface')
         for surf in ('desktop', 'auto'):
-            await pilot.press('t')
+            await pilot.press('right')
             await pilot.pause()
-            assert labels['surface_toggle'].format(current=surf, key='t') in \
-                str(menu.get_option('surface').prompt), (surf, str(menu.get_option('surface').prompt))
-        assert app.screen._surface == 'auto'
+            assert app.screen._surface == surf, str(menu.get_option('surface').prompt)
+            assert str(menu.get_option('surface').prompt).startswith(head + '  ❮ ')
 
 
 def test_labels_json_carries_the_shared_wording():
