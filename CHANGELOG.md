@@ -112,13 +112,11 @@ and dropping the mask turns it red.
 
 `motion_pipeline/claude_session.py` · `tools/check_hf_latest.py`
 
-## [0.11.5] — 2026-12-15
+## [0.11.5] — 2026-12-15 — fix: TUI rows that read as inert + the wizard's layout, and a playbook that asks for a storyboard first
 ### Chore
 
 - hyperframes pin 0.10.44 → **0.10.46** (npm latest; `check_hf_latest` release gate):
   `tools/versions.lock.json`, `package.json`, `package-lock.json`.
-
- — fix: TUI rows that read as inert + the wizard's layout, and a playbook that asks for a storyboard first
 
 ### Fixed — labels that clipped instead of wrapping (user 2026-12-14)
 

@@ -62,7 +62,7 @@ def main(argv):
     with open(lock) as f:
         pin = json.load(f)['hyperframes']
     r = None
-    for _attempt in range(2):   # 0.8.15: one transient npm failure failed a ship — retry once
+    for _ in range(2):   # 0.8.15: one transient npm failure failed a ship — retry once
         try:
             r = subprocess.run(['npm', 'view', 'hyperframes', 'version'], capture_output=True,
                                text=True, timeout=30, check=False)
