@@ -183,24 +183,31 @@ async def test_page_header_tracks_page_number_and_title(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sfx_none_drops_loudness_on_disk(tmp_path):
+    """0.11.5: loudness and colour are no longer asked — they are defaults the AI may deviate
+    from. With sfx = none there is no loudness to record: the saved decisions hold only the
+    ASKED ids (the wizard cannot answer a question it does not ask)."""
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
+        from motion_pipeline import decisions
         scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
-        await pilot.click('#opt-subtle')          # pick-to-advance lands on sfx_loudness
-        await _wait_page(scr, pilot, 'sfx_loudness')
-        await pilot.click('#opt-prominent')       # lands on colour
-        await _wait_page(scr, pilot, 'colour')
-        await choose(pilot, scr, 'save'); await _wait_saved(scr, pilot)
-        assert _saved(d)['decisions']['sfx_loudness'] == 'prominent'
-        scr.goto_page('sfx'); await _wait_page(scr, pilot, 'sfx')
-        await pilot.click('#opt-none')            # change sfx to none AFTER loudness was saved
-        await _wait_page(scr, pilot, 'sfx_loudness')
+        i = [q.id for q in decisions.questions()].index('sfx')
+        assert str(scr.query_one('#page-title').render()) == \
+            f'Design decisions — {i + 1} of {len(decisions.questions())}: Sound effects'
+        await pilot.click('#opt-none')
+        await _wait_title(scr, pilot, 'Design decisions — summary')
         await choose(pilot, scr, 'save'); await _wait_saved(scr, pilot)
         dec = _saved(d)['decisions']
-        assert dec['sfx'] == 'none' and 'sfx_loudness' not in dec, dec
+        assert dec['sfx'] == 'none', dec
+        assert 'sfx_loudness' not in dec and 'colour' not in dec, dec
+        # a project that DID answer them keeps them (validation still accepts the ids)
+        from motion_pipeline import project as project_mod
+        pp = project_mod.load(d)
+        pp['decisions']['sfx_loudness'] = 'quiet'
+        pp['decisions']['colour'] = 'accent'
+        project_mod.save(d, pp)                            # must not raise
 
 
 @pytest.mark.asyncio
@@ -316,16 +323,21 @@ async def test_decisions_page_layout_and_theme(tmp_path, size):
         assert on_rb and on_rb[0].get_visual_style('toggle--button').foreground.ansi == 12, 'on toggle is not blue'
         last = list(rs.query(RadioButton))[-1]
         actions = scr.query_one('#actions')
-        assert actions.region.y - last.region.bottom <= 1, (last.region, actions.region)
+        # the action rows keep at least one blank row under the questions — the user-requested
+        # buffer, so they neither touch the options nor sit flush against the block
+        assert actions.region.y - last.region.bottom >= 1, (last.region, actions.region)
         other = scr.query_one('#other')
         assert other.styles.display == 'none', f'#other visible before picked: {other.styles.display}'
         assert other.region.height == 0, other.region
-        y_before = actions.region.y
         await pilot.click('#opt-other')
         await pilot.pause(0.4)
         assert scr.query_one('#other').styles.display != 'none'
         assert scr.query_one('#other').region.height > 0
-        assert scr.query_one('#actions').region.y > y_before, 'action rows must move down when Other shows'
+        # the buffer survives the Something-else field opening: still separated, never overlapping
+        other = scr.query_one('#other')
+        assert scr.query_one('#actions').region.y >= other.region.y + other.region.height + 1, (
+            other.region, scr.query_one('#actions').region)
+        assert scr.query_one('#actions-above').region.y <= scr.query_one('#body').region.y, 'nav must stay above'
 
 
 @pytest.mark.asyncio
@@ -498,12 +510,12 @@ async def test_skip_is_first_option_and_advances(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         radios = list(scr.query('#options RadioButton'))
         assert str(radios[0].label).startswith('Skip'), str(radios[0].label)
         assert decisions.SKIP_LABEL in str(radios[0].label)
         await pilot.click(radios[0])
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
         assert 'text_mode' not in scr._answers
 
 
@@ -515,7 +527,7 @@ async def test_no_id_in_any_label(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         radios = list(scr.query('#options RadioButton'))
         assert radios, 'no options rendered'
         for r in radios:
@@ -535,12 +547,12 @@ async def test_pick_advances_and_locks_cyan_bold(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
         assert scr._answers.get('text_mode') == 'full'
         await choose(pilot, scr, 'prev')
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         row = scr.query_one('#opt-full', RadioButton)
         assert row.value
         st = row.get_visual_style('toggle--label').rich_style   # computed style of the picked row's text
@@ -557,13 +569,13 @@ async def test_reclick_selected_answer_advances(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
         await choose(pilot, scr, 'prev')
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
 
 
 @pytest.mark.asyncio
@@ -574,7 +586,7 @@ async def test_other_field_grows_and_collapses(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-other', RadioButton))
         await pilot.pause()
         ta = scr.query_one('#other', TextArea)
@@ -599,31 +611,33 @@ async def test_save_from_any_page(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await choose(pilot, scr, 'next')
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 6: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
         await choose(pilot, scr, 'next')
-        await _wait_title(scr, pilot, 'Design decisions — 3 of 6: How many graphics')
+        await _wait_title(scr, pilot, 'Design decisions — 3 of 4: How many graphics')
         await pilot.click(scr.query_one('#opt-key-moments', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 4 of 6: Sound effects')
+        await _wait_title(scr, pilot, 'Design decisions — 4 of 4: Sound effects')
         await choose(pilot, scr, 'save')
         await _wait_saved(scr, pilot)
         assert _saved(d)['decisions'].get('density') == 'key-moments'
 
 
 @pytest.mark.asyncio
-async def test_action_rows_follow_page_not_pinned(tmp_path):
+async def test_action_rows_below_questions_with_buffer(tmp_path):
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         menu = scr.query_one('#actions')
         body = scr.query_one('#body')
         assert menu.region.y == body.region.y + body.region.height + 1, (menu.region, body.region)
+        # prev/next live in the nav row ABOVE the questions (0.11.4), not in this menu
+        assert [a for a, _l in scr.ACTIONS_ABOVE] == ['prev', 'next']
         ids = [a for a, _l in scr.ACTIONS] + ['back']
-        assert ids == ['prev', 'next', 'save', 'render-text', 'graphics', 'back'], ids
+        assert ids == ['save', 'render-text', 'graphics', 'back'], ids
         labels = [str(menu.get_option(a).prompt) for a in ids]
         assert labels[-1] == 'Back to main menu', labels
 
@@ -648,7 +662,7 @@ async def test_render_text_and_graphics_rows_gated(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         menu = scr.query_one('#actions')
         assert not menu.get_option('render-text').disabled
         assert not menu.get_option('graphics').disabled
@@ -670,7 +684,7 @@ async def test_legacy_decision_ids_load_and_are_ignored(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        await _wait_title(scr, pilot, 'Design decisions — 1 of 6: Text on screen')
+        await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         for legacy in ('text_animation', 'chapters', 'skills'):
             assert legacy not in scr._answers, legacy
         assert scr._answers.get('style') == 'bold-shapes'

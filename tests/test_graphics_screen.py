@@ -60,8 +60,12 @@ async def test_instructions_show_live_counts_and_path_and_playbook_regenerated(t
         assert not app.screen.query('#fa-model') and not app.screen.query('#fa-effort')
         assert not app.screen.query('#fa-launch')
         assert 'github.com/haiggoh/free-agents' in str(app.screen.query_one('#fa-install-hint').render())
+        # 0.11.5: the manual route's head is folded into the instructions' first line (the
+        # screen must still fit 80x24 with the surface row added above)
+        assert 'Manual route' in str(app.screen.query_one('#instructions').render()), \
+            str(app.screen.query_one('#instructions').render())
         heads = [str(r.render()) for r in app.screen.query('.route-head')]
-        assert any('Manual route' in h for h in heads), heads
+        assert heads == ['Paid Claude session:', 'Free-Agents Route:'], heads
 
 
 def _freshen(pd):

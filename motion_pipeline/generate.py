@@ -373,7 +373,8 @@ def generate(project_path, variant='default', max_seconds=None):
         all_pages.extend(paginate.plan_pages(sec['name'], ws, style, W, H, font_px, zs_c,
                                              aspect, taken))
     # 6d (D7): topic chapters only for the single heading-less 'default' chapter with >= 3 pages
-    if len(tr['sections']) == 1 and tr['sections'][0]['name'] == 'default':
+    heading_less = len(tr['sections']) == 1 and tr['sections'][0]['name'] == 'default'
+    if heading_less:
         def_pages = [pg for pg in all_pages if pg['paginated']]
         if len(def_pages) >= 3:
             for pg, topic in zip(def_pages, paginate.topic_chapters('default', def_pages)):
@@ -565,6 +566,12 @@ def generate(project_path, variant='default', max_seconds=None):
             "tl.to(card, {duration: 0.4, opacity: 0, ease: 'power2.in'}, 1.2);\n"
             "tl.set(lines, {opacity: 0}, 0);\n"
             "tl.to(lines, {opacity: 1, duration: 0.2}, 1.6);\n")
+        # 0.11.5 (user): the heading card shows a title only when the TRANSCRIPT carries real
+        # chapter markers. A heading-less transcript (one 'default' section — the topic chapters
+        # are a graphics-zone grouping device, not titles) renders an empty card: 'default' or
+        # 'default 2' on screen was the wrong call. Projects WITH markers (e.g. the P&G cube
+        # project) keep their cards exactly as before.
+        card_name = '' if heading_less else sec_name
         page = f"""<!doctype html><html><head><meta charset="utf-8"><style>
 {font_css}
 body{{margin:0;width:{W}px;height:{H}px;overflow:hidden;
@@ -582,7 +589,7 @@ background:transparent;opacity:0}}
 </style></head><body>
 <div id="root" data-composition-id="{slug}" data-width="{W}" data-height="{H}" data-fps="{pj['fps']}" data-duration="{duration:.3f}">
 <canvas id="bg" width="{W}" height="{H}"></canvas>
-<div id="{card_id}" class="card">{'' if first_scene else html.escape(sec_name)}</div>
+<div id="{card_id}" class="card">{'' if first_scene else html.escape(card_name)}</div>
 {ai_html}
 <div id="lines">
 {chr(10).join(line_html)}

@@ -37,6 +37,16 @@ class CheckRow(Button):
     (a str '[x]' would be eaten as markup — use rich Text). `.value` mirrors Checkbox,
     including posting a change message when set directly."""
 
+    # Button's own DEFAULT_CSS is `width: auto` + content width = longest line, so a long
+    # label overflows the row and its tail is cut off at the terminal edge. A CheckRow is a
+    # full-width block row: constrain it and the label wraps (Textual wraps Content by default).
+    DEFAULT_CSS = """
+    CheckRow {
+        width: 1fr;
+        height: auto;
+    }
+    """
+
     class Toggled(Message):
         def __init__(self, row):
             super().__init__()

@@ -1,5 +1,141 @@
 # Changelog
 
+## [0.11.7] — 2026-12-16
+
+### Fixed — whisper word timings: half a voiceover could be guessed instead of heard (user 2026-12-16)
+
+On the klosterfrau project (German, whisper medium) the first 118 of 230 words had NO measured
+timing: they were spread evenly between the first and the 119th word, so text and graphics
+anchored to them drifted from the voice. Cause: whisper.cpp was prompted with the transcript's
+first 120 words, and on this speech it hallucinated the opening window instead of transcribing it
+(it treats a prompt as text it has *already heard*). Measured, same model and audio: prompted
+112/230 words matched, unprompted 230/230.
+
+The prompt is not simply dropped: on lyrics it helps (the song test project, medium: 290/342
+prompted vs 255 unprompted). Now a prompted run that leaves more than 5% of the words unmatched
+is re-run once without the prompt, and the better-matched result is kept — klosterfrau 230/230,
+the song unchanged at 290/342. `timing.json`'s `method` says when the unprompted run won.
+
+`ALIGN_VERSION` is now 5, so every existing project re-aligns once on its next render — no
+manual step. `tests/test_whisper_prompt_fallback.py` pins the
+fallback (both planted mutations of it turn the suite red).
+
+## [0.11.6] — 2026-12-15
+
+### Fixed — the release gate no longer fails a ship because npm published a patch mid-gate (user 2026-12-15)
+
+The 0.11.5 ship needed FOUR attempts. Two were killed by `tools/check_hf_latest.py`: npm
+published hyperframes 0.10.46 while the ~13-minute gate ran, so a pin that had been current
+when the gate started read as "behind". The gate now separates a *proved* staleness from an
+*unverifiable* one:
+
+- **A pin 1–2 patch versions behind npm latest passes**, inside the same `major.minor`, with a
+  loud line naming both versions and saying to bump next release — so the "bump the pin per
+  release" habit is still nudged. `MAX_PATCH_BEHIND = 2` is one constant, no env knob.
+- **npm unreachable is a loud `NOT VERIFIED` pass**, not a killed release. It was previously
+  exit 1 on the principle "cannot verify is NOT a pass", which lost a whole gate to a network
+  hiccup under load.
+- **Still exit 1, deliberately:** 3+ patches behind, ANY minor or major gap, a pin *ahead* of
+  npm latest (a typo or a local build), an unparseable version such as a prerelease tag, and a
+  stale `MP_HF_PIN_HOLD`. `tests/test_check_hf_latest.py` pins every one of these, and both new
+  rules are mutation-checked (widening the tolerance to 3, or restoring fail-closed, each turn
+  the suite red).
+
+"Patch versions behind" is a NUMERIC gap, not a release count — npm's `latest` returns one
+version, so 0.10.44 → 0.10.46 is two numbers whether or not a release was skipped between them.
+
+### Fixed — a launch window that opened and then died now says why (user 2026-12-15)
+
+Neither the Terminal nor the Claude Desktop launch worked in 0.11.5, and nothing anywhere said
+what the window had printed. `claude_session.parse_rtc` read only `launch-claude-session`'s
+verdict lines and dropped its stderr — which is exactly where the kit reports `EXITED_EARLY`
+plus the window's last lines. It now passes that report through, so a failed window's own
+output reaches the screen's status row instead of a generic "did not start".
+
+The pass-through is a WHITELIST **plus a mask**. Only the kit's two known-prefix lines
+(`EXITED_EARLY` and the `  | ` tail lines) pass through — every other stderr line is dropped
+(M3 finding 1: stderr can carry the wrapper's name). Each kept line is then masked HERE before
+display, because a window *tail* line can still name the launch route
+(`zsh: permission denied: /opt/bin/<wrapper>`) or echo a token short enough to slip past the
+kit's own mask, which is a heuristic. An independent free-lane review flagged the unmasked
+variant as UNSURE; the mask is what settles it. `tests/test_claude_session.py` pins both halves,
+and dropping the mask turns it red.
+
+`motion_pipeline/claude_session.py` · `tools/check_hf_latest.py`
+
+## [0.11.5] — 2026-12-15
+### Chore
+
+- hyperframes pin 0.10.44 → **0.10.46** (npm latest; `check_hf_latest` release gate):
+  `tools/versions.lock.json`, `package.json`, `package-lock.json`.
+
+ — fix: TUI rows that read as inert + the wizard's layout, and a playbook that asks for a storyboard first
+
+### Fixed — labels that clipped instead of wrapping (user 2026-12-14)
+
+- A `CheckRow` is a full-width block row, but Textual's `Button` declares `width: auto` and sizes
+  to its longest line — so the render screen's two long rows ("Also write one joined full-length
+  master", "Text only — skip AI graphics") overflowed an 80-column terminal and their tails were
+  cut off. `CheckRow` now constrains itself and the label wraps (`DEFAULT_CSS`). The same audit
+  caught a second instance: the Inputs screen's transcript-path help `Label` was 139 columns
+  wide — also clipped. Both are pinned by `tests/test_checkrow_wrap.py` (which asserts NO `Label`
+  on any submenu screen is wider than the screen).
+- `motion_pipeline/tui/fonts_screen.py`, `motion_pipeline/tui/app.py`
+
+### Fixed — the wizard's controls jumped, and the surface switch was invisible (user 2026-12-14/15)
+
+- **Design decisions layout**: `‹ Previous question` / `Next question ›` moved ABOVE the
+  questions as a one-line nav row (`SubmenuScreen.ACTIONS_ABOVE` + `NavRow`), so they no longer
+  travel up and down as the answer block grows; the other action rows keep a one-row buffer below
+  the questions and a blank line after them. `motion_pipeline/tui/base.py`, `design_screen.py`
+- **The launch-surface switch is now a real row** (`ACTIONS_ABOVE_LIST` → `#actions-above-list`):
+  arrow keys + Enter, click, hover, never dim — it was a muted keyboard-only hint line, which
+  read as inert text and hid the Claude Desktop option entirely. The row sits at the very top of
+  the graphics step and the paid route now comes before the free-agents route. `t` remains as the
+  shortcut over the same row.
+- **`Text only` row logic** (`motion_pipeline/tui/app.py`): arriving via the design/inputs
+  "Render now — text animations only" route ticks it; with NO motion graphics in the project it is
+  forced ON, and unticking it is no longer a silent no-op — the tick comes back and a dialogue
+  offers the motion-graphics step. A text-only render now also drops the graphics' SFX cues
+  (`tools/render_scene.sh`), not just the graphics.
+- Tests: `tests/test_design_nav_layout.py`, `tests/test_graphics_surface_line.py`,
+  `tests/test_text_only_row.py`, plus `tui_probe.choose` learned the nav-button path.
+
+### Changed — the wizard asks four questions, not six (user 2026-12-14)
+
+- **Sound effect loudness** and **Colour use** are no longer asked: `balanced` and `full-palette`
+  are almost always right, and asking cost attention for an obvious answer. Section 0 of the
+  playbook now states both as DEFAULTS the AI may deviate from (projects that answered them keep
+  their answers — validation still accepts the ids). `motion_pipeline/decisions.py`,
+  `motion_pipeline/playbook.py`
+- **Balanced is quieter**: the playbook's SFX section now carries the actual mix ranges —
+  quiet -18..-12 dB, balanced -14..-8 dB, prominent -8..-4 dB — because "balanced" was still too
+  loud against the voiceover.
+
+### Changed — the playbook now demands a storyboard BEFORE any graphic is built (user 2026-12-14)
+
+- New **section 1 "Storyboard first"**: per scene/chapter, one line per beat (the words and their
+  word ids · what the moment says · the motif · appears-at anchor · frame position · motion ·
+  sfx), presented for approval before building. Every beat must answer "what does this text SAY?"
+  — a graphic that only decorates is wrong. The storyboard lives in the conversation (a file in
+  `ai_graphics/` would fail `--check-graphics` as unreferenced).
+- **Style conversation**: the `style` answer is a direction, not a spec — section 0 now carries
+  per-style suggestions and the follow-up questions to ask (e.g. "which objects carry the story —
+  literal ones or abstract ones?").
+- **Colour proportion — the 60-30-10 rule**: distribute the palette by AREA — 60% the client's
+  background gradient, 30% secondary structure (`secondary_text`/`label_tint`), 10% accent
+  (`accent`/`text`, the smallest share and the highest contrast); three or four colours on screen
+  at most, and the proportions may shift for a takeover but never by accident.
+- Sections renumbered to make room (skills now §12); internal cross-references updated.
+
+### Fixed — a heading-less project showed "default" as its on-screen title (user 2026-12-14/15)
+
+- The chapter heading card rendered the raw section name — "default 2" for a transcript with no
+  chapter markers. The card now shows a title only when the TRANSCRIPT carries real chapter
+  markers (the P&G-cube-style projects keep theirs exactly as before); a heading-less transcript
+  renders an empty card. The topic chapters remain what they are — a grouping device for the
+  graphics zones, not on-screen titles. `motion_pipeline/generate.py`
+
 ## [0.11.4] — 2026-12-14 — chore: re-vendor spawn kit 1.17.7 (own-terminal spawning, binary-toggle wording)
 
 ### Changed — launches now open in the terminal you are actually in

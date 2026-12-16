@@ -35,6 +35,7 @@ INTERMEDIATE="ffv1-bgr0"
 PY="${MP_PYTHON:-python3}"
 
 PROJECT=""; VARIANT=""; MODE=""; FRAMES=""; DRY=0; FRESH=0; BANDED=0; DRAFT=0; OUT=""; STAGE=0; SUFFIX=""; TEXT_ONLY=0
+export TEXT_ONLY
 while [ $# -gt 0 ]; do case "$1" in
   --project) PROJECT="${2:?}"; shift 2;; --project=*) PROJECT="${1#*=}"; shift;;
   --variant) VARIANT="${2:?}"; shift 2;; --variant=*) VARIANT="${1#*=}"; shift;;
@@ -411,7 +412,8 @@ scene = next(s for s in scenes if s['file'] == base + '.html')
 vo = p.get('vo')
 if vo and not os.path.isabs(vo):
     vo = os.path.join(proj_dir, vo)
-cues = audio_mux.sfx_cues(proj_dir, timing, model)
+# 0.11.4: a text-only render has no graphics, so it gets none of their SFX either
+cues = [] if os.environ.get("TEXT_ONLY") else audio_mux.sfx_cues(proj_dir, timing, model)
 # 0.10.0 Task 5b: a range render muxes only the range's audio span, not the whole scene
 mux_start = scene['start'] + off_s
 mux_end = scene['end'] if off_e is None else scene['start'] + off_e
@@ -527,7 +529,8 @@ model = json.load(open(os.path.join(proj_dir, 'transcript_model.json')))
 vo = p.get('vo')
 if vo and not os.path.isabs(vo):
     vo = os.path.join(proj_dir, vo)
-cues = audio_mux.sfx_cues(proj_dir, timing, model)
+# 0.11.4: a text-only render has no graphics, so it gets none of their SFX either
+cues = [] if os.environ.get("TEXT_ONLY") else audio_mux.sfx_cues(proj_dir, timing, model)
 full = os.environ.get('FULL_MASTER') or ('1' if p.get('full_master') else '0')
 if full == '1':
     ok, frames = audio_mux.join([dict(s, file=m) for s, m in zip(scenes, movs)],

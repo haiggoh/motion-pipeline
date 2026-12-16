@@ -168,7 +168,8 @@ class _RenderScreenBase(SubmenuScreen):
         yield CheckRow('Also write one joined full-length master (doubles the disk space of the masters)',
                        value=False, id='full-master')  # D2: opt-in, persisted per project
         yield CheckRow('Text only — skip AI graphics (renders fine even when the project has them)',
-                       value=False, id='text-only')  # 2026-12-14: per-render, not persisted
+                       value=False, id='text-only')  # 2026-12-14: per-render, not persisted; 0.11.5:
+        # forced ON (and explain-and-offer on untick) while the project has no motion graphics
         from textual.widgets import Select
 
         from .. import render_cli
@@ -198,6 +199,43 @@ class _RenderScreenBase(SubmenuScreen):
         self.worker = None
         self._job_running = False
         self.set_interval(0.5, self._update_setup_row)  # Task 14: watch the streaming log
+        self._sync_text_only()
+
+    def _graphics_exist(self):
+        """Does this project have motion graphics? (ai_graphics/manifest.json with a
+        non-empty graphics list.) No ai_graphics/ -> a render can only be text-only."""
+        from ..util import load_json
+        pd = getattr(self.app, 'project_dir', None)
+        if not pd:
+            return False
+        mf = os.path.join(pd, 'ai_graphics', 'manifest.json')
+        if not os.path.isfile(mf):
+            return False
+        try:
+            m = load_json(mf)
+        except (OSError, ValueError):
+            return False
+        return bool(isinstance(m, dict) and m.get('graphics'))
+
+    def _sync_text_only(self):
+        """0.11.5: 'Text only' is ticked when the route that opened this screen was the
+        text-only render action, and it is FORCED ON while the project has no motion
+        graphics (there is nothing to skip otherwise)."""
+        from .fonts_screen import CheckRow
+        row = self.query_one('#text-only', CheckRow)
+        want = bool(getattr(self.app, '_pending_text_only', False))
+        if not self._graphics_exist():
+            want = True                      # no graphics: text-only is the only honest render
+        if row.value != want:
+            row.value = want
+        self.app._pending_text_only = False   # consumed — a later visit starts from the row's state
+
+    def on_check_row_toggled(self, event):
+        if event.row.id != 'text-only' or event.row.value:
+            return                           # ticking (or another row) is always the user's call
+        if not self._graphics_exist():
+            event.row.value = True           # back on — and explain instead of a silent no-op
+            self.app.push_screen(NoGraphicsScreen())
         # Task 15: prefill the joined-master opt-in from the project
         pd = getattr(self.app, 'project_dir', None)
         if pd:
@@ -478,6 +516,31 @@ class _ChoiceModal(ModalScreen):
                                 Binding('right', 'app.focus_next', show=False)]
 
 
+class NoGraphicsScreen(_ChoiceModal):
+    """0.11.5: 'Text only' was unticked while the project has no motion graphics yet — text-only
+    is the only honest render then, so say so and offer the way out (the graphics step)."""
+    BINDINGS: ClassVar[list] = [Binding('escape', 'cancel', 'Cancel', show=False)]
+
+    def compose(self):
+        with Vertical(id='overlay-box'):
+            yield Static('No motion graphics exist yet', id='overlay-title')
+            yield Static('This project has no ai_graphics/ — a render can only show the text.\n'
+                         'Add motion graphics first, or keep the text-only render.', id='overlay-text')
+            with Horizontal(id='overlay-buttons'):
+                yield Button('Add motion graphics', id='btn-graphics')
+                yield Button('Keep text-only render', id='btn-keep')
+
+    def on_button_pressed(self, event):
+        if event.button.id == 'btn-graphics':
+            self.dismiss(None)
+            self.app.goto_step('graphics')
+        else:
+            self.dismiss('kept')
+
+    def action_cancel(self):
+        self.dismiss('kept')
+
+
 class ExportChoiceScreen(_ChoiceModal):
     """0.8.13: the export dir holds masters made differently — Overwrite / Keep both / Cancel.
     Dismisses with 'overwrite' | 'keep-both' | None (escape = Cancel)."""
@@ -641,6 +704,9 @@ class InputsScreen(SubmenuScreen):
                ('render-text', 'Render now — text animations only'),   # 0.10.0 Task 4.2: gated on fresh timings
                ('retry-model', 'Retry speech model download')]   # Task 18 (B4): model installs itself; hidden until failed:
     CSS = '#actions { margin: 0; }'  # fit 80x24 with the engine-status line (Task 17)
+    # the transcript hint is a long block line: constrain it so it wraps instead of
+    # overflowing an 80-column terminal (Label's own default is width: auto)
+    CSS += '#transcript-hint { width: 1fr; }'
     CSS += '#timing-log { display: none; height: 3; min-height: 1; }'  # shown when a timings job starts; 80x24 layout test decides
     CSS += '#timing-spinner, #timing-progress, #timing-stage { display: none; }'  # shown only while the job runs
 
@@ -649,8 +715,9 @@ class InputsScreen(SubmenuScreen):
         from textual.widgets import Input, Select
 
         from .. import text_styles
-        yield Label('Transcript path — .txt/.md/.rtf/.doc/.docx/.pdf (drag a file from Finder; '
-                    'docx maps real headings, rtf/doc load as plain text via textutil)')
+        # one line at 80 cols: the wrapped version pushed the action rows off-screen (Task 17 fit)
+        yield Label('Transcript — .txt/.md/.rtf/.doc/.docx/.pdf (drag from Finder)',
+                    id='transcript-hint')
         yield PathInput(id='transcript', value='transcript.txt', accepts=TRANSCRIPT_EXTS)
         yield Label('voiceover — ' + ' '.join(VO_EXTS))
         yield PathInput(id='vo', placeholder='audio/vo.wav', accepts=VO_EXTS)
@@ -949,7 +1016,8 @@ class InputsScreen(SubmenuScreen):
             except (ValueError, json.JSONDecodeError) as e:
                 self.query_one('#error', Static).update(f'error: {e}')
                 return
-            self.app.goto_step('render')
+            # 0.11.5: this route IS the text-only render — the render screen arrives ticked
+            self.app.goto_step('render', text_only=True)
             return
         if action_id != 'save':
             return
@@ -1201,10 +1269,13 @@ class MenuApp(MenuAppBase):
         except Exception:
             return False
 
-    def goto_step(self, step_id: str) -> None:
+    def goto_step(self, step_id: str, text_only: bool = False) -> None:
         """'Continue to …' row (0.10.0 Task 2): leave the current submenu so Back from the
         target lands on the main menu — pop down to the MenuScreen when one is on the stack,
-        else push one (the root-entry project screen has none yet)."""
+        else push one (the root-entry project screen has none yet). text_only=True asks the
+        render screen to arrive with 'Text only' already ticked (0.11.5: the text-only render
+        action on the design/inputs steps)."""
+        self._pending_text_only = bool(text_only)
         menu = next((s for s in reversed(self.screen_stack) if isinstance(s, MenuScreen)), None)
         if menu is None:
             self.push_screen(MenuScreen())

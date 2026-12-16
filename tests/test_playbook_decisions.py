@@ -36,7 +36,8 @@ def test_section0_lists_answers_and_other_verbatim(tmp_path):
 def test_section0_ask_only_lists_skipped(tmp_path):
     text = _pb(tmp_path, {'style': 'line-art'})
     s0 = _section(text, '0 Decisions already made')
-    ask = s0.split('Ask only these', 1)[1]
+    # the ASK block only — the style-conversation guidance below it names `style` on purpose
+    ask = s0.split('Ask only these', 1)[1].split('Style conversation', 1)[0]
     assert '`density`' in ask and 'Key moments' in ask, ask
     assert '`style`' not in ask
     assert '`chapters`' not in ask and '`skills`' not in ask   # legacy ids are never asked
@@ -53,12 +54,18 @@ def test_sfx_none_does_not_ask_loudness(tmp_path):
     assert '`sfx_loudness`' not in ask and '`sfx`' not in ask
 
 
-def test_no_decisions_asks_all_six(tmp_path):
+def test_no_decisions_asks_the_open_ones_and_states_the_defaults(tmp_path):
+    """0.11.5: with nothing answered, the four ASKED questions are listed, and the two
+    defaulted decisions (loudness, colour) are stated as defaults the AI may deviate from —
+    so section 0 is never empty any more."""
     s0 = _section(_pb(tmp_path), '0 Decisions already made')
     ask = s0.split('Ask only these', 1)[1]
     for q in decisions.questions():
         assert f'`{q.id}`' in ask, (q.id, ask)
-    assert '(none yet' in s0.split('Ask only these', 1)[0]
+    made = s0.split('Ask only these', 1)[0]
+    for qid in decisions.DEFAULTED_IDS:
+        assert f'`{qid}`' not in ask, (qid, 'a defaulted decision must not be asked')
+        assert decisions.DEFAULTED_DEFAULTS[qid] and 'default — deviate' in made, made
 
 
 def test_prompt_and_section0_agree(tmp_path):
@@ -72,7 +79,7 @@ def test_prompt_and_section0_agree(tmp_path):
 
 
 def test_wrapup_asks_before_deleting_test_renders(tmp_path):
-    s9 = _section(_pb(tmp_path), '9 Done criteria + hand back')
+    s9 = _section(_pb(tmp_path), '10 Done criteria + hand back')
     assert ('Before handing back, ask the user whether to delete the test renders in scratch/ai-test/ '
             '— delete them only on a yes.') in s9, s9
 
@@ -84,7 +91,7 @@ def test_wrapup_asks_before_deleting_test_renders(tmp_path):
     ('keywords-takeover', ['"keywords":', '"takeover":'], []),
 ])
 def test_text_mode_section_follows_decision(tmp_path, mode, has, lacks):
-    s10 = _section(_pb(tmp_path, {'text_mode': mode}, name=mode), '10 Text modes and keep-out zones')
+    s10 = _section(_pb(tmp_path, {'text_mode': mode}, name=mode), '11 Text modes and keep-out zones')
     for h in has:
         assert h in s10, (mode, h, s10)
     for x in lacks:
@@ -93,7 +100,7 @@ def test_text_mode_section_follows_decision(tmp_path, mode, has, lacks):
 
 def test_text_mode_skipped_or_other_explains_every_mode(tmp_path):
     for i, dec in enumerate((None, {'text_mode': {'other': 'only numbers on screen'}})):
-        s10 = _section(_pb(tmp_path, dec, name=f'm{i}'), '10 Text modes and keep-out zones')
+        s10 = _section(_pb(tmp_path, dec, name=f'm{i}'), '11 Text modes and keep-out zones')
         assert '"keywords":' in s10 and '"takeover":' in s10, s10
     assert 'only numbers on screen' in s10
 

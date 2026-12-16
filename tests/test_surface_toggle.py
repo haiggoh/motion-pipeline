@@ -6,6 +6,7 @@ tab or draft is ever opened.
 
 Run: .venv/bin/python -m pytest tests/test_surface_toggle.py -q
 """
+import asyncio
 import json
 import os
 import re
@@ -29,6 +30,8 @@ WANT_KIT_FILES = ('lib/spawn/spawn.sh', 'lib/spawn/pretrust.py', 'lib/spawn/labe
 
 @pytest.mark.asyncio
 async def test_launch_screen_surface_toggle_uses_labels_wording(tmp_path, monkeypatch):
+    """The switch is an ACTION ROW above the body (0.11.5): its prompt carries the shared
+    labels.json wording, and choosing it (or `t`) cycles the surface."""
     pd = make_project(tmp_path / 'p')
     monkeypatch.setattr(free_agents, 'detect', lambda *a, **k: None)
     labels = json.load(open(LABELS, encoding='utf-8'))
@@ -38,15 +41,17 @@ async def test_launch_screen_surface_toggle_uses_labels_wording(tmp_path, monkey
     async with app.run_test(size=(100, 30)) as pilot:
         app.push_screen(GraphicsScreen())
         await pilot.pause()
-        line = app.screen.query_one('#surface-line')
-        assert str(line.render()) == labels['surface_toggle'].format(current='auto', key='t')
+        await asyncio.sleep(0.8)
+        menu = app.screen.query_one('#actions-above-list')
+        prompt = str(menu.get_option('surface').prompt)
+        assert labels['surface_toggle'].format(current='auto', key='t') in prompt, prompt
         # 2026-12-14: binary toggle — 'auto' (Claude Code in the current terminal, 0.11.0
         # behavior) ⇄ 'desktop' (forces the 3p Claude Desktop app)
         for surf in ('desktop', 'auto'):
             await pilot.press('t')
             await pilot.pause()
-            assert str(line.render()) == labels['surface_toggle'].format(current=surf, key='t'), \
-                (surf, str(line.render()))
+            assert labels['surface_toggle'].format(current=surf, key='t') in \
+                str(menu.get_option('surface').prompt), (surf, str(menu.get_option('surface').prompt))
         assert app.screen._surface == 'auto'
 
 

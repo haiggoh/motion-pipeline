@@ -44,7 +44,8 @@ def _decisions_sections(p, chapter_names):
             else:
                 opt_txt = ' / '.join(lbl for _id, lbl in opts)
             ask.append(f'- {q.title} (`{q.id}`, {pick}): ' + opt_txt + ' / something else')
-    return ('\n'.join(made) or '(none yet — every question below is open)',
+    return ('\n'.join(made + decisions.defaulted_lines(p))
+            or '(none yet — every question below is open)',
             '\n'.join(ask) or 'Nothing skipped — summarise the plan and ask for a go.')
 
 
@@ -87,7 +88,7 @@ _LOOKUP_HOW = ('search the web for popular 2D/3D motion-design skills/plugins, p
 
 
 def _skills_section(p, known_skills):
-    """0.10.0 Task 7, section 11 body: known skills from earlier projects + the two-consented
+    """0.10.0 Task 7, section 12 body: known skills from earlier projects + the two-consented
     look-up. The legacy 'skills' decision is ignored — the look-up always needs both consents."""
     lines = ['Skills used in earlier projects:', known_skills, '']
     lines.append('The skills look-up needs TWO consents:')
@@ -96,7 +97,7 @@ def _skills_section(p, known_skills):
                  'about <N> MB. Use it?" Nothing is installed without a yes to (b).')
     lines.append('Research: ' + _LOOKUP_HOW)
     lines.append('Compatibility: a skill or library is only proposed when it can run inside a '
-                 'hyperframes page under section 6 (the seeked timeline, no requestAnimationFrame/'
+                 'hyperframes page under section 7 (the seeked timeline, no requestAnimationFrame/'
                  'timers/unseeded random). Remotion and Motion Canvas are whole renderers of their '
                  'own — use them as technique references unless you can show they fit.')
     lines.append('Record every skill you install in `ai_graphics/skills.json` '

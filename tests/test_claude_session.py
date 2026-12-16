@@ -278,6 +278,52 @@ def test_parse_rtc_table(rc, out, ok, status):
     assert not any(b in got[1] for b in ROUTE_BITS)
 
 
+# ---- 0.11.6: a window that opened but died must say WHY (user 2026-12-15: neither surface
+# launched in 0.11.5 and nothing anywhere said what the window actually printed) ----
+
+WINDOW_DIED = ('EXITED_EARLY after 12s: the window\'s command is no longer running. Window tail:\n'
+               '  | === Claude opened this window to motion-pipeline graphics ===\n'
+               '  | Failed to spawn process: No such file or directory\n')
+
+
+def test_parse_rtc_surfaces_the_masked_window_tail():
+    """The kit already masks every token-shaped string in its window tail, so those lines are
+    the ONLY evidence of why a window died — passing them through is the whole fix."""
+    ok, status = cs.parse_rtc(1, 'NOT_STARTED: no new interactive session on tty ttys009\n',
+                               WINDOW_DIED)
+    assert ok is False
+    assert 'Failed to spawn process: No such file or directory' in status, status
+    assert not any(b in status for b in ROUTE_BITS), status
+
+
+def test_parse_rtc_window_report_absent_keeps_the_generic_status():
+    """No EXITED_EARLY lines (a usage error, a trust failure) must read exactly as before."""
+    assert cs.parse_rtc(1, 'NOT_STARTED: nothing\n', 'some unrelated driver noise\n') == (
+        False, 'Claude session did not start — check the new Terminal window')
+
+
+def test_parse_rtc_never_shows_an_unlisted_stderr_line():
+    """M3 finding 1: stderr can carry the wrapper's name, so ONLY the kit's two known-prefix
+    lines pass through — an arbitrary line is dropped even when it looks diagnostic."""
+    ok, status = cs.parse_rtc(1, 'NOT_STARTED: nothing\n',
+                              f'{NEEDLE} agent claude is the launcher\n')
+    assert ok is False and NEEDLE not in status.lower(), status
+
+
+def test_window_report_masks_a_route_name_and_a_token_on_a_tail_line():
+    """The whitelist stops arbitrary stderr, but a window TAIL line can still name the launch
+    route (`zsh: permission denied: /opt/bin/<wrapper>`) or echo a token-shaped string — the kit's
+    own mask is a heuristic, so mask both here, where the line is finally chosen for display."""
+    tail = (WINDOW_DIED
+            + f'  | zsh: permission denied: /opt/bin/{NEEDLE}\n'
+            + '  | Authorization: Bearer sk-ant-api03-' + 'A' * 48 + '\n')
+    ok, status = cs.parse_rtc(1, 'NOT_STARTED: nothing\n', tail)
+    assert ok is False
+    assert NEEDLE not in status.lower(), status
+    assert 'sk-ant-api03-' + 'A' * 48 not in status, status
+    assert 'Failed to spawn process: No such file or directory' in status, status
+
+
 class Runner:
     def __init__(self, rc=0, stdout='', stderr='', raise_timeout=False):
         self.calls, self.rc, self.stdout, self.stderr, self.raise_timeout = [], rc, stdout, stderr, raise_timeout

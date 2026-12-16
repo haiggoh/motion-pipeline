@@ -7,7 +7,10 @@ from projfix import make_project
 
 from motion_pipeline import decisions, project
 
-IDS = ['text_mode', 'style', 'density', 'sfx', 'sfx_loudness', 'colour']   # 0.10.0 Task 6
+# 0.11.5: loudness and colour are no longer ASKED — they are defaults the AI may deviate from
+IDS = ['text_mode', 'style', 'density', 'sfx']
+ASKED = IDS
+DEFAULTED = ['sfx_loudness', 'colour']      # still valid ids, still validated, never asked
 
 
 def test_question_order_and_preset_ids():
@@ -20,9 +23,10 @@ def test_question_order_and_preset_ids():
         [p for p, _l in decisions.STYLE_OPTIONS]
     assert [p for p, _l in by_id['density'].options] == \
         ['key-moments', 'every-chapter', 'continuous']
-    assert [p for p, _l in by_id['colour'].options] == ['accent', 'full-palette']
     assert [p for p, _l in by_id['sfx'].options] == ['subtle', 'cinematic', 'none']
-    assert [p for p, _l in by_id['sfx_loudness'].options] == ['quiet', 'balanced', 'prominent']
+    # 0.11.5: the defaulted ids keep their option tables out of questions() but VALID
+    assert [p for p, _l in decisions.DEFAULTED_OPTIONS['colour']] == ['accent', 'full-palette']
+    assert [p for p, _l in decisions.DEFAULTED_OPTIONS['sfx_loudness']] == ['quiet', 'balanced', 'prominent']
     assert all(not q.multi for q in qs)
 
 
@@ -71,11 +75,13 @@ def test_counter_text_left_and_over():
 def test_skipped_lists_absent_ids_and_hides_loudness_when_no_sfx():
     p = {'decisions': {'sfx': 'none', 'style': 'bold-shapes'}}
     s = decisions.skipped(p)
-    assert 'style' not in s and 'sfx_loudness' not in s
+    assert 'style' not in s and 'sfx_loudness' not in s   # a defaulted id is never skipped-listed
     assert 'text_mode' in s and 'skills' not in s      # legacy ids are never listed
     p2 = {'decisions': {'sfx': 'subtle'}}
-    assert 'sfx_loudness' in decisions.skipped(p2)
-    assert set(decisions.skipped({})) == set(IDS)   # no decisions key at all: every question skipped
+    assert decisions.skipped(p2) == ['text_mode', 'style', 'density'], decisions.skipped(p2)
+    # no decisions key at all: every ASKED question skipped, the defaulted ones still stated
+    assert set(decisions.skipped({})) == set(IDS)
+    assert decisions.defaulted_lines({}) and all('default — deviate' in l for l in decisions.defaulted_lines({}))
 
 
 def test_project_without_decisions_loads_and_saves_unchanged(tmp_path):
@@ -105,8 +111,10 @@ def test_project_with_decisions_validates_on_load(tmp_path):
 
 # ---- 0.10.0 Task 6.1 (RED until 6.2): six clear questions, colour last ----
 
-NEW_IDS = ['text_mode', 'style', 'density', 'sfx', 'sfx_loudness', 'colour']
+NEW_IDS = ['text_mode', 'style', 'density', 'sfx']   # 0.11.5: four asked questions
 
 
-def test_six_pages_colour_last():
+def test_four_pages_sfx_last():
     assert [q.id for q in decisions.questions()] == NEW_IDS
+    # the two defaulted ids stay VALID (an existing project keeps its answers)
+    assert decisions.known_options()['sfx_loudness'] and decisions.known_options()['colour']

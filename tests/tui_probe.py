@@ -56,7 +56,15 @@ def shot(app, name):
 
 async def choose(pilot, screen, action_id):
     """Pick an action row the way a user does: focus the action list, move the highlight to
-    the row, press Enter (delivery path: OptionList selection -> ActionMenu.Chosen)."""
+    the row, press Enter (delivery path: OptionList selection -> ActionMenu.Chosen).
+    An action offered as a nav button above the body (ACTIONS_ABOVE) has no OptionList row —
+    click it directly, which is the user's delivery path for it."""
+    if action_id not in [a for a, _l in screen.query_one('#actions').actions]:
+        nav = screen.query(f'#actions-above Button#{action_id}')
+        if nav:
+            await pilot.click(f'#actions-above Button#{action_id}')
+            await pilot.pause()
+            return
     menu = screen.query_one('#actions')
     menu.focus()
     menu.highlighted = menu.get_option_index(action_id)

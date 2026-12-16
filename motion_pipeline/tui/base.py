@@ -256,6 +256,26 @@ def route_drop(screen, text: str):
     return fields[0] if fields else None
 
 
+class NavRow(Horizontal):
+    """A one-line navigation row (the wizard's ‹ Previous / Next ›): buttons side by side,
+    each posting ActionMenu.Chosen so the screen's on_action() flow — and its gating — is
+    exactly the OptionList path's. ActionMenu rows are a vertical list, so two actions can
+    never share a line inside it."""
+
+    def __init__(self, actions, **kwargs):
+        self._actions = list(actions)
+        super().__init__(**kwargs)
+
+    def compose(self):
+        from textual.widgets import Button
+        for aid, label in self._actions:
+            yield Button(label, id=aid, classes='nav-button')
+
+    def on_button_pressed(self, event):
+        self.post_message(ActionMenu.Chosen(event.button.id))
+        event.stop()
+
+
 class SubmenuScreen(LoadingMixin, Screen):
     """Every submenu: bold title, body, then the action rows with `Back` (no save) LAST.
     Menu grammar: unnumbered rows (0.10.0: no implied order), b/esc = back, q = quit.
@@ -264,6 +284,11 @@ class SubmenuScreen(LoadingMixin, Screen):
 
     TITLE = ''
     ACTIONS: ClassVar[list] = []
+    ACTIONS_ABOVE: ClassVar[list] = []   # one-line nav row of buttons rendered ABOVE the body
+    # (wizard screens: nav buttons stay put while the answer block grows, instead of jumping with it)
+    ACTIONS_ABOVE_LIST: ClassVar[list] = []   # OptionList action rows rendered ABOVE the body, when
+    # a top control needs the app's row grammar (arrow keys + Enter + click + hover), e.g. the
+    # graphics step's launch-surface switch
     NEXT_STEP: ClassVar[tuple[str, str] | None] = None   # (step id, label) for the row below Back
     BODY_FILL = False
     HINT = '↑↓ move · Enter/click select · b/esc back (no save) · q quit'
@@ -276,6 +301,12 @@ class SubmenuScreen(LoadingMixin, Screen):
             with Horizontal(classes='op-loader'):
                 yield LoadingIndicator()
                 yield Label('loading…', classes='op-loader-label muted')
+            if self.ACTIONS_ABOVE:
+                yield NavRow(self.ACTIONS_ABOVE, id='actions-above')
+                yield Static('', classes='action-gap')   # blank line under the nav row
+            if self.ACTIONS_ABOVE_LIST:
+                yield ActionMenu(self.actions_above_list(), numbered=False, id='actions-above-list')
+                yield Static('', classes='action-gap')   # blank line under the row
             with Vertical(id='body', classes='body-fill' if self.BODY_FILL else ''):
                 yield from self.compose_body()
             actions = self.ACTIONS + [self.trailing_action()]
@@ -303,6 +334,12 @@ class SubmenuScreen(LoadingMixin, Screen):
 
     def compose_body(self) -> ComposeResult:
         raise NotImplementedError
+
+    def actions_above_list(self) -> list:
+        """The rows rendered above the body. A screen overrides this when a row's label must
+        carry per-instance state (e.g. the launch-surface switch showing the current surface);
+        the class-level ACTIONS_ABOVE_LIST is the default."""
+        return list(self.ACTIONS_ABOVE_LIST)
 
     def compose_after_actions(self) -> ComposeResult:
         return iter(())

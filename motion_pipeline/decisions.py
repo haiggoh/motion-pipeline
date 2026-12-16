@@ -45,6 +45,22 @@ class Question:
     multi: bool = False     # legacy questions only (chapters)
 
 
+# 0.11.5 (user): these two are no longer asked — balanced loudness and the full palette are
+# almost always right, and asking costs the user attention for a question with an obvious answer.
+# They stay VALID ids (a project that answered them keeps its answer) and the playbook states
+# the default the AI applies — the AI may still deviate when the piece calls for it.
+DEFAULTED_IDS = ('sfx_loudness', 'colour')
+DEFAULTED_DEFAULTS = {'sfx_loudness': 'balanced', 'colour': 'full-palette'}
+DEFAULTED_TITLES = {'sfx_loudness': 'Sound effect loudness', 'colour': 'Colour use'}
+DEFAULTED_OPTIONS = {
+    'sfx_loudness': (('quiet', 'Quiet — barely noticeable under the voice'),
+                     ('balanced', 'Balanced — clearly audible, never louder than the voice'),
+                     ('prominent', 'Prominent — the effects stand out as part of the sound design')),
+    'colour': (('accent', 'Accent only — mostly neutral, your accent colour marks what matters'),
+               ('full-palette', 'Full palette — graphics use all your CI colours')),
+}
+
+
 def questions() -> list:
     return [
         Question('text_mode', 'Text on screen',
@@ -61,14 +77,14 @@ def questions() -> list:
                  (('subtle', 'Subtle — soft whooshes and clicks that support the motion'),
                   ('cinematic', 'Cinematic — bigger hits and risers for dramatic moments'),
                   ('none', 'None — voiceover (and music) only'))),
-        Question('sfx_loudness', 'Sound effect loudness',
-                 (('quiet', 'Quiet — barely noticeable under the voice'),
-                  ('balanced', 'Balanced — clearly audible, never louder than the voice'),
-                  ('prominent', 'Prominent — the effects stand out as part of the sound design'))),
-        Question('colour', 'Colour use',
-                 (('accent', 'Accent only — mostly neutral, your accent colour marks what matters'),
-                  ('full-palette', 'Full palette — graphics use all your CI colours'))),
     ]
+
+
+def known_options() -> dict:
+    """id -> options for every id validate accepts: the asked questions plus the defaulted ones."""
+    out = {q.id: q.options for q in questions()}
+    out.update(DEFAULTED_OPTIONS)
+    return out
 
 
 def word_count(text) -> int:
@@ -90,7 +106,7 @@ def validate_decisions(d) -> None:
         # ValueError, not TypeError: every caller catches (ValueError, OSError) — a list-valued
         # decisions key must surface as a normal load error, not an uncaught crash (review 2026-12-04)
         raise ValueError("decisions must be a JSON object (key 'decisions')")  # noqa: TRY004
-    qs = {q.id: q for q in questions()}
+    qs = known_options()
     for k, v in d.items():
         legacy = k in LEGACY_IDS
         if not legacy and k not in qs:
@@ -102,7 +118,9 @@ def validate_decisions(d) -> None:
                 raise ValueError(f'decisions.{k}: "other" must be a non-empty string')
             continue
         if isinstance(v, list):
-            if not legacy and not qs[k].multi:
+            if not legacy:
+                # no asked or defaulted question is multi any more (the old multi `chapters`
+                # question is a LEGACY_ID and keeps its list shape)
                 raise ValueError(f'decisions.{k}: want a single choice, not a list')
             for item in v:
                 if not isinstance(item, str) or not item:
@@ -112,7 +130,7 @@ def validate_decisions(d) -> None:
             if not v.strip():
                 raise ValueError(f'decisions.{k}: empty text')
             if not legacy:
-                presets = {p for p, _l in qs[k].options}
+                presets = {p for p, _l in qs[k]}
                 if v not in presets:
                     raise ValueError(f'decisions.{k}: unknown choice {v!r} (want one of {sorted(presets)})')
             continue
@@ -120,10 +138,23 @@ def validate_decisions(d) -> None:
 
 
 def skipped(p) -> list:
-    """Question ids absent from p['decisions'], minus sfx_loudness when sfx == 'none'.
-    Legacy ids are never listed: the wizard ignores them."""
+    """ASKED question ids absent from p['decisions']. The 0.11.5 defaulted ids are never
+    listed: the AI applies their default (the playbook states it)."""
     d = p.get('decisions', {})
-    out = [q.id for q in questions() if q.id not in d]
-    if d.get('sfx') == 'none' and 'sfx_loudness' in out:
-        out.remove('sfx_loudness')
+    return [q.id for q in questions() if q.id not in d]
+
+
+def defaulted_lines(p) -> list:
+    """Section-0 lines for the two defaulted decisions: the saved answer when the project has
+    one, otherwise the default — always marked as a default the AI may deviate from."""
+    d = p.get('decisions', {})
+    out = []
+    for qid in DEFAULTED_IDS:
+        labels = dict(DEFAULTED_OPTIONS[qid])
+        v = d.get(qid)
+        if v is not None and not isinstance(v, dict):
+            out.append(f'- {DEFAULTED_TITLES[qid]} — {labels.get(v, v)} (your earlier answer)')
+        else:
+            out.append(f'- {DEFAULTED_TITLES[qid]} — {labels[DEFAULTED_DEFAULTS[qid]]} '
+                       '(default — deviate if the piece calls for it)')
     return out
