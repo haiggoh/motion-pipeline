@@ -94,8 +94,11 @@ def available(env=None, home=None, path=None):
     return rtc is not None or find_direct_command(path, env) is not None
 
 
-def rtc_argv(rtc, model, effort, project_dir, prompt):
-    return [rtc, '--route', 'auto', '--cwd', project_dir, '--prompt', prompt,
+def rtc_argv(rtc, model, effort, project_dir, prompt, surface='auto'):
+    # K10 dogfood 2026-12-15: rtc is route A whenever installed, so the TUI's surface toggle must
+    # reach it; 'auto' adds nothing (byte-identical, and safe for an rtc without --surface).
+    where = [] if surface == 'auto' else ['--surface', surface]
+    return [rtc, '--route', 'auto', *where, '--cwd', project_dir, '--prompt', prompt,
             '--label', 'motion-pipeline graphics', '--', '--model', model, '--effort', effort]
 
 
@@ -200,7 +203,7 @@ def launch(model, effort, project_dir, prompt, runner=None, env=None, home=None,
     if rtc:
         clean = {k: v for k, v in (os.environ if env is None else env).items() if k not in scrub}
         try:
-            r = run(rtc_argv(rtc, model, effort, project_dir, prompt), RTC_TIMEOUT_S, env=clean)
+            r = run(rtc_argv(rtc, model, effort, project_dir, prompt, surface), RTC_TIMEOUT_S, env=clean)
         except subprocess.TimeoutExpired:
             return False, 'Claude session launch timed out'
         return parse_rtc(r.returncode, r.stdout, r.stderr)

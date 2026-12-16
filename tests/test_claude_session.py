@@ -174,7 +174,8 @@ def test_real_rtc_parses_the_desktop_argv_into_a_desktop_open(tmp_path):
     """Seam: the INSTALLED rtc launch-claude-session receives the exact argv mp builds and opens
     the desktop surface. SPAWN_SINK records instead of opening; CLAUDE_CONFIG_DIR keeps its
     pre-trust write in tmp."""
-    rtc = cs.find_rtc_launcher()
+    import pwd                          # conftest points HOME at tmp: look up the REAL cache
+    rtc = cs.find_rtc_launcher(env={}, home=pwd.getpwuid(os.getuid()).pw_dir)
     if not rtc:
         pytest.skip('run-to-completion launch-claude-session not installed')
     proj = tmp_path / 'proj'
@@ -625,16 +626,17 @@ def test_launch_realpaths_a_tmp_cwd_before_handing_it_to_the_opener(tmp_path, mo
 
 
 def test_launch_route_a_stays_first_and_unchanged_with_any_surface(tmp_path):
-    """2c: rtc's launch-claude-session (route A) stays first and unchanged — the surface
-    argument applies to route B (the kit) only, never to rtc's argv."""
+    """2c: rtc's launch-claude-session (route A) stays first; since the K10 dogfood
+    (2026-12-15) it carries a non-auto surface, so the TUI toggle reaches it."""
     env = _rtc_env(tmp_path)
     r = Runner(0, STARTED + 'REPLIED transcript=/t\n')
     got = cs.launch('opus', 'max', '/proj', 'P', runner=r, env=env, home=str(tmp_path),
                     path='', surface='desktop')
     assert got == (True, 'Claude session started and replied')
     (argv, _t), = r.calls
-    assert argv == cs.rtc_argv(env['MP_LAUNCH_CLAUDE_SESSION'], 'opus', 'max', '/proj', 'P')
-    assert 'spawn.sh' not in ' '.join(argv) and '--surface' not in argv
+    assert argv == cs.rtc_argv(env['MP_LAUNCH_CLAUDE_SESSION'], 'opus', 'max', '/proj', 'P',
+                               surface='desktop')
+    assert 'spawn.sh' not in ' '.join(argv) and argv[argv.index('--surface') + 1] == 'desktop'
 
 
 def test_launch_rejects_an_unknown_surface(tmp_path):
