@@ -3,6 +3,7 @@ Left/Right step it, Enter steps forward, a click on a glyph steps that way, and 
 no keyboard shortcut. Every assertion reads what the user sees — the rendered row, its region,
 the computed hover colour — or what the launcher actually receives."""
 import asyncio
+from typing import ClassVar
 
 import pytest
 from projfix import make_project
@@ -11,7 +12,7 @@ from tui_probe import fg_is_blue, on_screen
 
 from motion_pipeline import claude_session, free_agents
 from motion_pipeline.tui.app import MenuApp
-from motion_pipeline.tui.graphics_screen import GraphicsScreen
+from motion_pipeline.tui.base import SubmenuScreen
 
 AUTO = 'Claude Code (this terminal)'
 DESKTOP = 'Claude Desktop'
@@ -23,7 +24,7 @@ def no_fa(monkeypatch):
 
 
 async def _open(app, pilot):
-    app.push_screen(GraphicsScreen())
+    app.push_screen(app.SCREENS['graphics']())   # the registered entry, not a direct class
     await pilot.pause()
     await asyncio.sleep(0.8)
     scr = app.screen
@@ -91,6 +92,58 @@ async def test_click_on_a_glyph_steps_that_way(tmp_path, no_fa):
         await pilot.click('#actions-above-list', offset=(_glyph_col(menu, '❮'), 0))
         await pilot.pause()                                    # ❮ from the first value wraps
         assert scr._surface == 'desktop', _row(menu)
+
+
+@pytest.mark.asyncio
+async def test_value_is_centred_in_the_widest_cell_odd_pad_in_front(tmp_path, no_fa):
+    """csl rule: the value sits centred in a cell as wide as the row's widest value, so the
+    glyphs never jump; odd padding goes in front."""
+    app = MenuApp()
+    app.project_dir = make_project(tmp_path / 'p')
+    async with app.run_test(size=(80, 40)) as pilot:
+        scr, menu = await _open(app, pilot)
+        right_col = _glyph_col(menu, '❯')
+        menu.focus()
+        menu.highlighted = menu.get_option_index('surface')
+        await pilot.press('right'); await pilot.pause()
+        pad = cell_len(AUTO) - cell_len(DESKTOP)                 # 13: odd
+        want = f'❮ {" " * (pad - pad // 2)}{DESKTOP}{" " * (pad // 2)} ❯'
+        assert want in str(menu.get_option('surface').prompt), repr(str(menu.get_option('surface').prompt))
+        assert _glyph_col(menu, '❯') == right_col, 'the ❯ glyph moved when the value changed'
+
+
+class _ThreeWay(SubmenuScreen):
+    """A 3-value cycle row: with two values +1 and -1 land on the same value, so only a third
+    value makes the step DIRECTION observable."""
+    TITLE = 'three-way'
+    CYCLE_ROWS: ClassVar[dict] = {'pick': ('Pick', (('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')))}
+
+    def compose_body(self):
+        yield from ()
+
+    def on_cycle(self, row_id, value_id):
+        self.seen = value_id
+
+
+@pytest.mark.asyncio
+async def test_step_direction_left_right_enter_and_glyphs():
+    app = MenuApp()
+    async with app.run_test(size=(80, 40)) as pilot:
+        scr = _ThreeWay()
+        app.push_screen(scr); await pilot.pause()
+        menu = scr.query_one('#actions-above-list')
+        menu.focus()
+        menu.highlighted = menu.get_option_index('pick')
+        await pilot.press('left'); await pilot.pause()
+        assert scr.seen == 'c', 'Left must step BACK (a -> c)'
+        await pilot.press('right'); await pilot.pause()
+        assert scr.seen == 'a', 'Right must step forward (c -> a)'
+        await pilot.press('enter'); await pilot.pause()
+        assert scr.seen == 'b', 'Enter must step forward (a -> b)'
+        await pilot.click('#actions-above-list', offset=(_glyph_col(menu, '❮'), 0)); await pilot.pause()
+        assert scr.seen == 'a', 'a click on ❮ must step back (b -> a)'
+        await pilot.click('#actions-above-list', offset=(_glyph_col(menu, '❯'), 0)); await pilot.pause()
+        assert scr.seen == 'b', 'a click on ❯ must step forward (a -> b)'
 
 
 @pytest.mark.asyncio
