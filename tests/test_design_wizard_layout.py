@@ -16,5 +16,9 @@ async def test_one_blank_line_between_nav_and_question(tmp_path, size):
         scr = app.screen
         nav = scr.query_one('#actions-above').region
         title = scr.query_one('#page-title').region
-        assert nav.height > 0 and title.height > 0, (nav, title)
-        assert title.y - (nav.y + nav.height) == 1, f'{size}: nav={nav} title={title}'
+        # measure from the DRAWN buttons: a stretched nav container swallows the gap and still
+        # ends one row above the title (M1: the 0.11 stretch then read as a 1-row gap)
+        buttons_bottom = max(b.region.bottom for b in scr.query('#actions-above Button'))
+        assert nav.height == 1, f'{size}: nav row stretched to {nav.height} rows'
+        assert title.height > 0 and title.y - buttons_bottom == 1, \
+            f'{size}: buttons end at {buttons_bottom}, title at {title.y}'
