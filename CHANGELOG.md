@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.11.8] — 2026-12-16 — fix: the Desktop surface toggle reaches paid launches
+
+### Fixed — a paid launch with **desktop** selected opened Terminal (K10 dogfood 2026-12-15)
+- When run-to-completion is installed, `claude_session.launch()` starts the session through its
+  `launch-claude-session` (route A), but `rtc_argv` never passed the TUI's surface toggle, so every paid
+  launch used `--surface auto` and landed in Terminal. A non-`auto` surface (`terminal`, `herdr`,
+  `desktop`) is now passed as `--surface`; `auto` builds the same argv as before.
+- Tests: the surface reaches the rtc argv and the launch call, and a seam test feeds the built argv to
+  the real `launch-claude-session` (fenced sink, temp HOME) and checks it parses into a Desktop open.
+
 ## [0.11.7] — 2026-12-16
 
 ### Fixed — whisper word timings: half a voiceover could be guessed instead of heard (user 2026-12-16)
