@@ -224,3 +224,33 @@ async def test_collapsed_gradient_choice_is_readable_and_on_screen(tmp_path, var
         label = sel.query_one('SelectCurrent #label')   # the closed dropdown's drawn text
         shown = ''.join(seg.text for y in range(label.region.height) for seg in label.render_line(y))
         assert 'Solid — background 2' in shown, shown
+
+
+@pytest.mark.asyncio
+async def test_solid_bg1_clears_a_bg2_failure_and_saves(tmp_path):
+    """M2 premortem: a 0.11.x project whose text fails only on background 2 picks Solid —
+    background 1; the failure must clear on screen and Save must go through."""
+    from tui_probe import choose
+    sevenone = {'name': 'demo', 'background_dark': '#951e3d', 'background_light': '#ff0230',
+                'accent': '#00ffcf', 'text': '#ffffff', 'contrast_override': True}
+    app = MenuApp()
+    async with app.run_test(size=(80, 40)) as pilot:
+        scr = await _open(app, pilot, tmp_path, sevenone)
+        assert 'background 2' in str(scr.query_one('#error').render())
+        await _shape(pilot, scr, 'solid-1')
+        assert 'background 2' not in str(scr.query_one('#error').render())
+        assert str(scr.query_one('#flag-background_light').render()) == ''
+        await choose(pilot, scr, 'save')
+        on_disk = json.load(open(f'{app.project_dir}/scheme.json'))
+        assert on_disk['gradient'] == {'shape': 'solid', 'background': 1}, on_disk
+
+
+@pytest.mark.asyncio
+async def test_reloaded_offset_centre_survives_save(tmp_path):
+    from tui_probe import choose
+    app = MenuApp()
+    async with app.run_test(size=(80, 40)) as pilot:
+        scr = await _open(app, pilot, tmp_path,
+                          dict(SCHEME, gradient={'shape': 'radial-offset', 'center': [3, 1]}))
+        await choose(pilot, scr, 'save')
+        assert json.load(open(f'{app.project_dir}/scheme.json'))['gradient']['center'] == [3, 1]
