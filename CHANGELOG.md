@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.12.0] — 2026-12-16 — TUI polish: cycle row, 80x40 fit, background 1/2, solid, live preview
+
+### Changed — the launch surface is a cycle row (user 2026-12-16)
+- The graphics step's "Opens in" row now reads `Opens in  ❮ Claude Code (this terminal) ❯`. Left/Right
+  step it, Enter steps forward, a click on ❮ or ❯ steps that way, and hovering turns it blue. The label
+  names no shortcut, and the `t` key is gone.
+
+### Changed — screens are laid out for 80x40, and nothing is unreachable at 80x24
+- Every control fits on-screen at 80 columns × 40 rows. In Terminal.app's factory 80x24 window, a
+  screen taller than the window now scrolls, so Back and every action row stay reachable. Before, the
+  graphics step with an open project cut off its own action rows there.
+
+### Fixed — the design wizard's gap under Previous / Next
+- Exactly one empty line now separates the Previous / Next row from the question. At 80x62 the row
+  used to stretch to 35 lines and push the question halfway down the window.
+
+### Changed — background 1 / background 2, and contrast checked on both
+- The colour rows read **background 1** and **background 2** (scheme.json keeps `background_dark` /
+  `background_light`, so nothing is migrated). Either may be the lighter one.
+- Text and accent contrast is checked against **both** backgrounds, because text can land anywhere on
+  the gradient. Saving refuses a failing pair unless you choose "Save anyway". An existing project
+  whose text fails only on background 2 still renders, and prints a warning naming background 2.
+- "Fix contrast" can now repair a failure on either background.
+
+### Added — Solid — background 1 / Solid — background 2
+- Two new gradient choices fill the whole background with one colour, each showing its swatch.
+  Contrast is checked only against that colour.
+
+### Changed — the off-centre picker is a live preview that never hides the colours
+- The gradient picker sits below the colour rows for every shape and shows a rough preview: the
+  composed background, a "VO text" sample in the text colour, and a ◆ in the accent colour. The
+  off-centre points appear only for "Circular, off-centre".
+- The gradient choice has its own row: next to the variant fields it was cut off, and at 80 columns
+  it sat off-screen.
+
+### Fixed — a saved off-centre point was forgotten on reopen
+- Reopening the colours screen showed the off-centre point at the top-left, and saving reset it
+  there. The saved point now loads back.
+
 ## [0.11.8] — 2026-12-16 — fix: the Desktop surface toggle reaches paid launches
 
 ### Fixed — a paid launch with **desktop** selected opened Terminal (K10 dogfood 2026-12-15)
