@@ -42,6 +42,14 @@ def on_screen(app, widget) -> bool:
     return hit is widget or widget in hit.ancestors
 
 
+async def reachable(app, pilot, widget) -> bool:
+    """The user can bring the widget fully into view: scroll its ancestors to it, then it is
+    on_screen (0.12 D2: at 80x24 a screen may scroll, but nothing may become unreachable)."""
+    widget.scroll_visible(animate=False)
+    await pilot.pause()
+    return on_screen(app, widget)
+
+
 def shot(app, name):
     d = os.environ.get('MP_SHOT_DIR')
     if not d:

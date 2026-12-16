@@ -3,7 +3,7 @@ import os
 
 import pytest
 from textual.widgets import Input
-from tui_probe import bg_is_default, choose, on_screen
+from tui_probe import bg_is_default, choose, on_screen, reachable
 
 from motion_pipeline.tui.app import STEPS, MenuApp, MenuScreen
 from motion_pipeline.tui.base import SubmenuScreen
@@ -29,7 +29,7 @@ async def test_csl_style_no_painted_background_and_round_text_fields(tmp_path):
 async def test_every_submenu_back_is_last_row_and_pops_without_saving(tmp_path, monkeypatch):
     app = MenuApp()
     app.project_dir = str(tmp_path / 'proj')
-    async with app.run_test(size=(80, 24)) as pilot:
+    async with app.run_test(size=(80, 40)) as pilot:
         await pilot.pause()
         for key, _ in STEPS:
             app.push_screen(app.SCREENS[key]())
@@ -41,9 +41,9 @@ async def test_every_submenu_back_is_last_row_and_pops_without_saving(tmp_path, 
             if last.id == 'next-step':   # 0.10.0 Task 2: a shortcut row may sit below Back
                 last = menu.get_option_at_index(menu.option_count - 2)
             assert last.id == 'back' and str(last.prompt) == 'Back to main menu', (key, last.prompt)
-            assert on_screen(app, menu), f'{key}: action rows not fully on-screen at 80x24'
+            assert on_screen(app, menu), f'{key}: action rows not fully on-screen at 80x40'
             assert menu.max_scroll_y == 0, f'{key}: action rows scroll, Back hidden'
-            assert on_screen(app, scr.query_one('.hint')), f'{key}: key hint pushed off-screen at 80x24'
+            assert on_screen(app, scr.query_one('.hint')), f'{key}: key hint pushed off-screen at 80x40'
             if key == 'colours':
                 scr.query_one('#accent', Input).value = '#123456'   # typed, not saved
             await choose(pilot, scr, 'back')
@@ -52,9 +52,29 @@ async def test_every_submenu_back_is_last_row_and_pops_without_saving(tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_every_submenu_action_reachable_at_80x24(tmp_path):
+    """0.12 D2: Terminal.app's factory 80x24 window may scroll a screen, but every action row,
+    Back included, must be reachable — scrolled into view and painted there, all rows shown."""
+    app = MenuApp()
+    app.project_dir = str(tmp_path / 'proj')
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        for key, _ in STEPS:
+            app.push_screen(app.SCREENS[key]())
+            await pilot.pause()
+            scr = app.screen
+            menu = scr.query_one('#actions')
+            assert await reachable(app, pilot, menu), f'{key}: action rows unreachable at 80x24'
+            assert menu.max_scroll_y == 0, f'{key}: action list clips its own rows at 80x24'
+            assert 'back' in [menu.get_option_at_index(i).id for i in range(menu.option_count)], key
+            await choose(pilot, scr, 'back')
+            assert app.screen is not scr, f'{key}: Back did not pop at 80x24'
+
+
+@pytest.mark.asyncio
 async def test_main_menu_is_csl_style_quit_last_no_back():
     app = MenuApp()
-    async with app.run_test(size=(80, 24)) as pilot:
+    async with app.run_test(size=(80, 40)) as pilot:
         await pilot.pause()
         app.push_screen(MenuScreen())  # the app launches in step 0 now; Home is reached from there
         await pilot.pause()

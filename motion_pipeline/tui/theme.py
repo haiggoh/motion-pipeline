@@ -106,7 +106,7 @@ Log { background: ansi_default; color: ansi_default; border: none; }
 RichLog { background: ansi_default; color: ansi_default; border: none; background-tint: ansi_default 0%; }
 RichLog:focus { background-tint: ansi_default 0%; }
 Header, Footer { background: ansi_default; color: ansi_bright_black; }
-.panel { padding: 0 1; background: ansi_default; height: 1fr; }
+.panel { padding: 0 1; background: ansi_default; height: 1fr; overflow-y: auto; }  /* 0.12 D2: a screen taller than the window scrolls, Back stays reachable */
 .title { text-style: bold; padding: 0 0 1 0; }
 .subtitle { color: ansi_bright_cyan; padding: 0 0 1 0; text-wrap: nowrap; overflow-x: hidden;
             text-overflow: ellipsis; }  /* never wraps: a long projects path must not push the
