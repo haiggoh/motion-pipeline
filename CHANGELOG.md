@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.11.7] — 2026-12-16
+
+### Fixed — whisper word timings: half a voiceover could be guessed instead of heard (user 2026-12-16)
+
+On the klosterfrau project (German, whisper medium) the first 118 of 230 words had NO measured
+timing: they were spread evenly between the first and the 119th word, so text and graphics
+anchored to them drifted from the voice. Cause: whisper.cpp was prompted with the transcript's
+first 120 words, and on this speech it hallucinated the opening window instead of transcribing it
+(it treats a prompt as text it has *already heard*). Measured, same model and audio: prompted
+112/230 words matched, unprompted 230/230.
+
+The prompt is not simply dropped: on lyrics it helps (the song test project, medium: 290/342
+prompted vs 255 unprompted). Now a prompted run that leaves more than 5% of the words unmatched
+is re-run once without the prompt, and the better-matched result is kept — klosterfrau 230/230,
+the song unchanged at 290/342. `timing.json`'s `method` says when the unprompted run won.
+
+`ALIGN_VERSION` is now 5, so every existing project re-aligns once on its next render — no
+manual step. `tests/test_whisper_prompt_fallback.py` pins the
+fallback (both planted mutations of it turn the suite red).
+
 ## [0.11.6] — 2026-12-15
 
 ### Fixed — the release gate no longer fails a ship because npm published a patch mid-gate (user 2026-12-15)

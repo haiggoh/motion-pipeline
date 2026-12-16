@@ -261,14 +261,26 @@ def align_auto(audio_path, transcript_model, project=None, progress=None):
                                 '-ac', '1', wav], capture_output=True, check=False)
             if r.returncode != 0:
                 raise ValueError(f'cannot decode {audio_path} to 16k wav: {r.stderr.decode()[-200:]}')
-            prompt = ' '.join(w['text'] for w in transcript_model['words'][:120])
-            rec = align_whisper.transcribe(eng[0], eng[1], wav,
-                                           (project or {}).get('language', 'auto'), prompt,
-                                           progress_pct=(lambda pct: progress and
-                                                         print(f'progress: {pct}/100 align', flush=True)))
+            def run(prompt):
+                rec = align_whisper.transcribe(eng[0], eng[1], wav,
+                                               (project or {}).get('language', 'auto'), prompt,
+                                               progress_pct=(lambda pct: progress and
+                                                             print(f'progress: {pct}/100 align', flush=True)))
+                out = align_whisper.snap(rec, transcript_model['words'], classical, eng[1])
+                return out, sum(w.get('confidence', 0) > 0.5 for w in out['words'])
+            # 0.11.7: the transcript prompt helps lyrics but can make whisper hallucinate past
+            # speech it "already heard" (klosterfrau: 112/230 prompted, 230/230 unprompted)
+            n = len(transcript_model['words'])
+            out, hits = run(' '.join(w['text'] for w in transcript_model['words'][:120]))
+            if hits < 0.95 * n:
+                if progress:
+                    progress('align')
+                plain, plain_hits = run('')
+                if plain_hits > hits:
+                    out = dict(plain, method=plain['method'] + f'; unprompted re-run kept (prompted matched {hits})')
         if progress:
             progress('snap')
-        return align_whisper.snap(rec, transcript_model['words'], classical, eng[1])
+        return out
     if progress:
         progress('align')
     return align(audio_path, transcript_model)
@@ -292,9 +304,11 @@ def measured_wpm(timing):
 # file a project keeps between renders, so the aligner code is part of its freshness. Bump
 # ALIGN_VERSION on ANY change to the code timing depends on — every existing project then
 # re-aligns once on its next render. tests/test_align_version.py pins the code hash per version.
-ALIGN_VERSION = 4   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections;
+ALIGN_VERSION = 5   # 2 = 0.8.14 order-preserving alignment; 3 = 0.8.15 lyric [tags] are sections;
 #                     4 = 0.9.0 the 'whisper-medium' aligner (align_auto picks the model by name)
-ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043', 4: '57677f634306dbdc'}
+#                     5 = 0.11.7 an under-matched prompted whisper run is re-run unprompted
+ALIGN_SOURCE_SHA = {2: '13f0c5e36134c9fd', 3: '09cf48dafa681043', 4: '57677f634306dbdc',
+                    5: 'de9295723f1f2d3a'}
 # 4 re-pinned 0.10.0: message text only (step renumbering, Task 3), no timing change — do NOT
 # bump ALIGN_VERSION for copy-only edits (that would re-align every project for zero change)
 _CURRENT = object()

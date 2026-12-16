@@ -83,7 +83,7 @@ def test_medium_choice_transcribes_with_the_medium_model(tmp_path, monkeypatch):
     monkeypatch.setattr(align_whisper, 'transcribe', lambda cli, model, *a, **k: used.append(model) or [])
     monkeypatch.setattr(align_whisper, 'snap', lambda rec, words, classical, model: classical)
     align.align_auto('/no/audio.wav', TR, {'aligner': 'whisper-medium'})
-    assert used == [str(mdir / 'ggml-medium.bin')]
+    assert used and set(used) == {str(mdir / 'ggml-medium.bin')}   # 0.11.7: may re-run unprompted
 
 
 def test_project_accepts_whisper_medium_and_its_timing_key_differs(tmp_path):
