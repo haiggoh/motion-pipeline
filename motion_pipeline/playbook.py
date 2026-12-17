@@ -182,7 +182,8 @@ def _text_mode_section(p):
     den = p.get('decisions', {}).get('density')
     if v == 'none':
         return ('Text mode: no text — the app hides every line and heading card; your graphics '
-                'carry every moment. Write no "text" key.')
+                'carry every moment and may use the whole frame ("clear of the text" does not apply). '
+                'Write no "text" key.')
     if v in ('full', 'keywords') and den is None:
         base = 'full text' if v == 'full' else 'key words only'
         return (f'Text mode: {base}. Takeovers depend on the density answer — ask it (section 0): '

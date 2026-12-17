@@ -33,9 +33,8 @@ choice → a fork in a path · origin → a seed, a root · quality → a seal l
 passed torch · health → a pulse line · nature → a leaf unfurling · together → shapes interlocking ·
 result → a check mark landing.
 
-Do NOT start building until the user has approved a storyboard, presented in the conversation (not
-a file — anything else in `ai_graphics/` fails `--check-graphics` as an unreferenced file). One
-line per beat; each scene gets at least the beats the scene table (section 5) names:
+Write the storyboard IN THE CHAT, not a file (anything else in `ai_graphics/` fails
+`--check-graphics`), and build nothing until the user approves it. One line per beat; each scene gets at least the beats the scene table (section 5) names:
 
 | the words (word ids) | the claim | the metaphor | appears at | sits at | how it moves | sfx |
 
@@ -54,7 +53,7 @@ Text: "Our team has grown every year since 2010."
 ## 1c Style frame — the gate before any code
 
 Before ANY library or page code: render ONE still of the hero element at final scale, in final
-colours (`--render-test … --stills <word id>`), SHOW it to the user (the PNG path) and get an
+colours (`motion-pipeline --render-test {project_dir} --section <name> --stills <word id>`), SHOW it to the user (the PNG path) and get an
 explicit yes. Rejected → a new style frame, never building on it. This binds
 every model, takeover successors included; on a weaker model, stop after the approved frame and say so.
 

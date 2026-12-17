@@ -252,3 +252,56 @@ def test_neutral_playbook_length_bound(tmp_path):
 def test_chosen_genre_prints_its_sharpening_question(tmp_path, genre):
     """M2 removed-lines review: the 0.12 per-style follow-up questions are kept, per genre."""
     assert playbook._GENRE_QUESTION[genre] in _pb(tmp_path, {'style': genre})
+
+
+# ---- M2 review (gemini-3.8-flash) follow-ups, each verified green-under-mutation first -----
+@pytest.mark.parametrize('genre', GENRES)
+def test_genre_hides_other_genres_entries(tmp_path, genre):
+    text = _pb(tmp_path, {'style': genre})
+    shown = {e['repo_or_url'] for e in playbook.load_catalogue('skills_catalogue')
+             if not e['genres'] or genre in e['genres']}
+    for e in playbook.load_catalogue('skills_catalogue'):
+        if e['genres'] and genre not in e['genres'] and e['repo_or_url'] not in shown:
+            assert e['repo_or_url'] not in text, (genre, e['name'])
+
+
+@pytest.mark.parametrize('genre', GENRES)
+def test_every_genre_gets_design_and_build_rows(tmp_path, genre):
+    # user, 2026-12-17: never gate the catalogue behind one or two genres
+    rows = [e for e in playbook.load_catalogue('skills_catalogue')
+            if not e['genres'] or genre in e['genres']]
+    assert sum(e['phase'] == 'design' for e in rows) >= 3, genre
+    assert sum(e['phase'] == 'build' for e in rows) >= 2, genre
+    assert sum(not e['genres'] for e in rows) >= 5
+    text = _pb(tmp_path, {'style': genre})
+    for e in rows:
+        assert e['repo_or_url'] in text, (genre, e['name'])
+
+
+@pytest.mark.parametrize(('density', 'want'), [('continuous', 3), ('key-moments', 0)])
+def test_scene_table_beats_come_from_the_density(tmp_path, density, want):
+    text = _pb(tmp_path, {'density': density}, gen=True)
+    rows = [ln for ln in text.splitlines() if ln.startswith('- `scene_')]
+    assert rows and all(f'needs ≥ {want} beats;' in r for r in rows), rows
+
+
+def test_sound_design_states_the_loudness_ranges(tmp_path):
+    text = _pb(tmp_path, {'sfx': 'subtle'})
+    assert '`sfx_loudness`' in text and 'balanced -14..-8 dB' in text and 'quiet -18..-12 dB' in text
+
+
+def test_style_frame_command_is_copyable(tmp_path):
+    text = _pb(tmp_path, None)
+    gate = text.index('## 1c Style frame')
+    body = text[gate:text.index('##', gate + 5)]
+    assert '…' not in body and f'--render-test {tmp_path / "p"}' in body, body
+
+
+def test_no_text_mode_frees_the_whole_frame(tmp_path):
+    text = _pb(tmp_path, {'text_mode': 'none'})
+    assert 'whole frame' in text[text.index('Text mode: no text'):][:400]
+
+
+def test_storyboard_goes_in_the_chat(tmp_path):
+    sec = _pb(tmp_path, None).split('## 1 Read the text first')[1].split('## 1b')[0]
+    assert 'IN THE CHAT' in sec and 'not a file' in sec
