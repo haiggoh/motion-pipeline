@@ -22,6 +22,16 @@ from .theme import RadioChoice
 OTHER_MAX_LINES = 6   # the Something-else field grows to at most this many lines
 WRAP_COLS = 72   # answer rows pre-wrap at this width (80-col terminal minus panel margins)
 
+# 0.13.0 (D8/D19): the summary's takeover line, keyed by decisions.effective_text_mode
+TAKEOVER_LINES = {
+    'takeover': 'yes: the text steps aside where a big graphic tells the moment better',
+    'keywords-takeover': 'yes: key words, and they step aside for the big graphic moments',
+    'full': 'none: the graphics run alongside the text',
+    'keywords': 'none: the graphics run alongside the key words',
+    'none': 'none needed: graphics carry every moment',
+}
+DENSITY_NO_TEXT_HINT = 'With no text on screen, this sets how much moves at once.'
+
 
 def _wrap_label(label):
     # a ToggleButton row clips anything past its width; RadioChoice keeps every line
@@ -155,6 +165,8 @@ class DesignScreen(SubmenuScreen):
         buttons += [RadioChoice(_wrap_label(label), id=f'opt-{preset}') for preset, label in q.options]
         buttons.append(RadioChoice(decisions.OTHER_LABEL, id='opt-other'))
         rs = PickRadioSet(*buttons, id='options')
+        if q.id == 'density' and self._answers.get('text_mode') == 'none':
+            await page.mount(Static(DENSITY_NO_TEXT_HINT, id='density-hint', classes='muted'))
         await page.mount(rs)
         await page.mount(_OtherArea(id='other', classes='hidden'))
         await page.mount(Static('', id='other-collapsed', classes='muted hidden'))
@@ -184,8 +196,21 @@ class DesignScreen(SubmenuScreen):
             elif isinstance(v, dict):
                 lines.append(f'{q.title} — the user\'s own brief')
             else:
-                lines.append(f'{q.title} — {dict(q.options).get(v, v)}')
+                labels = {**decisions.LEGACY_LABELS.get(q.id, {}), **dict(q.options)}
+                lines.append(f'{q.title} — {labels.get(v, v)}')
+        lines.append(f'Takeovers — {self._takeover_line()}')
         return '\n'.join(lines)
+
+    def _takeover_line(self):
+        """D8/D19: what the text × density answers mean for takeovers, in words."""
+        tm, den = self._answers.get('text_mode'), self._answers.get('density')
+        if isinstance(tm, dict):
+            return 'from your own brief: the AI maps it onto key words and takeovers'
+        if tm is None:
+            return 'decided by "Text on screen" (skipped — the AI asks)'
+        if tm in ('full', 'keywords') and den is None:
+            return 'decided by "How many graphics" (skipped — the AI asks)'
+        return TAKEOVER_LINES[decisions.effective_text_mode({'decisions': self._answers})]
 
     # ---- picking -----------------------------------------------------------
     def on_radio_set_changed(self, event: RadioSet.Changed):
