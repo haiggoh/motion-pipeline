@@ -340,27 +340,48 @@ for scene in "${GATE_SCENES[@]}"; do
   # P4: never pass --resolution — compositions are authored at the project's real resolution
   # (hyperframes renders 1080x1350 natively when omitted, E5)
   sf="${SCENE_FRAMES[$SCENE_I]:-0}"; SCENE_I=$((SCENE_I + 1))
-  # in the background so the frame count can be polled for the ETA; cancel signals the whole
-  # process group (tui/jobs.py), so this child stops with the script
-  (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" --quality "$HF_QUALITY" --format png-sequence "${RANGE_FLAGS[@]}" --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
-  hfpid=$!
-  # 0.8.14: hyperframes writes the PNGs only at the END (a file count said 0/N for the whole
-  # capture); read its own '@hf-progress {"code":"capture","done":N,...}' lines instead, and
-  # print a progress line only when the value CHANGES (no 0/60, 0/60, ... runs)
-  last=-1
-  while kill -0 "$hfpid" 2>/dev/null; do
-    # stderr kept (check-code SILENT-STDERR): a no-match is the normal case (rc 1, no stderr,
-    # guarded by || for set -e+pipefail); a genuinely unreadable render.log now shows its reason
-    d=$(grep -o '"code":"capture","done":[0-9]*' "$work/render.log" | tail -1 | sed 's/.*://') || d=''
-    d=${d:-0}
-    [ "$d" -gt "$sf" ] && d=$sf
-    if [ "$d" != "$last" ]; then
-      echo "progress: frame $((DONE_FRAMES + d))/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
-      last=$d
+  # 0.13 A11: a bounded retry of the capture for the spawn ETIMEDOUT class (node/chrome spawn
+  # races failed whole runs); the capture is restart-safe — $work/frames is cleared first
+  capture_ok=0
+  for attempt in 1 2 3; do
+    rm -rf "$work/frames"
+    # in the background so the frame count can be polled for the ETA; cancel signals the whole
+    # process group (tui/jobs.py), so this child stops with the script
+    (cd "$site" && NODE_OPTIONS="--max-old-space-size=4096" hyperframes render . --fps "$("$PY" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fps"])' "$PROJECT/project.json")" --quality "$HF_QUALITY" --format png-sequence "${RANGE_FLAGS[@]}" --output "$work/frames" > "$work/render.log" 2>&1 < /dev/null) &
+    hfpid=$!
+    # 0.8.14: hyperframes writes the PNGs only at the END (a file count said 0/N for the whole
+    # capture); read its own '@hf-progress {"code":"capture","done":N,...}' lines instead, and
+    # print a progress line only when the value CHANGES (no 0/60, 0/60, ... runs)
+    last=-1
+    while kill -0 "$hfpid" 2>/dev/null; do
+      # stderr kept (check-code SILENT-STDERR): a no-match is the normal case (rc 1, no stderr,
+      # guarded by || for set -e+pipefail); a genuinely unreadable render.log now shows its reason
+      d=$(grep -o '"code":"capture","done":[0-9]*' "$work/render.log" | tail -1 | sed 's/.*://') || d=''
+      d=${d:-0}
+      [ "$d" -gt "$sf" ] && d=$sf
+      if [ "$d" != "$last" ]; then
+        echo "progress: frame $((DONE_FRAMES + d))/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
+        last=$d
+      fi
+      sleep 0.5
+    done
+    if wait "$hfpid"; then
+      capture_ok=1
+      break
     fi
-    sleep 0.5
+    if [ "$attempt" = 3 ]; then
+      echo "render FAILED $name (see $work/render.log)" >&2
+      # 0.13 A10: hyperframes prints only counts unless verbose — show the lint detail
+      if grep -q '^Lint:' "$work/render.log" 2>/dev/null; then
+        grep '^Lint:' "$work/render.log" | tail -3 >&2
+        if command -v hyperframes >/dev/null 2>&1; then
+          (cd "$site" && hyperframes lint --verbose 2>&1 | sed -n '1,60p') >&2 || true
+        fi
+      fi
+      exit 1
+    fi
+    echo "capture failed $name (attempt $attempt/3) - retrying (spawn ETIMEDOUT class)" >&2
   done
-  wait "$hfpid" || { echo "render FAILED $name (see $work/render.log)" >&2; exit 1; }
   DONE_FRAMES=$((DONE_FRAMES + sf))
   [ "$last" = "$sf" ] || echo "progress: frame $DONE_FRAMES/$TOTAL_FRAMES scene $SCENE_I/${#SCENES[@]}"
   [ -f "$work/frames/frame_000001.png" ] || { echo "$name: unexpected png naming (no frame_000001.png)" >&2; exit 1; }

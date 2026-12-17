@@ -587,8 +587,12 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         print('render-test: inject ' + inject)  # exact bytes that would be injected
         return 0  # plan only — stage and render nothing
     tmp_proj, out_dir = _stage_span(project_dir, scene, S, E, html)
+    out_mov = os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')
+    # 0.13 A9: a FAILED rerun must not leave the previous output looking current
+    if os.path.isfile(out_mov):
+        os.remove(out_mov)
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
-           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov'),
+           '--variant', 'default', '--mode', 'test', '--out', out_mov,
            # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
            '--frames', 'all']
     if draft:
@@ -600,7 +604,7 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         pf_env, _ = preflight_or_setup()
     except Missing:
         pf_env = dict(os.environ)
-    rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable})
+    rc = _run_render(cmd, {**pf_env, 'MP_PYTHON': sys.executable})
     return rc
 
 
@@ -654,6 +658,13 @@ def _stage_span(project_dir, scene, S, E, html):
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
             _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
+    # 0.13 A13: a snapshot of ai_graphics beside the staged copy — the render reads the STAGE,
+    # and this keeps the inputs recoverable if the staged tree is damaged mid-render
+    if os.path.isdir(os.path.join(project_dir, 'ai_graphics')):
+        snap = os.path.join(out_dir, f'ai_graphics-snapshot-{time.strftime("%Y%m%d-%H%M%S")}')
+        if not os.path.isdir(snap):
+            _sh.copytree(os.path.join(project_dir, 'ai_graphics'), snap,
+                         ignore_dangling_symlinks=True)
     return tmp_proj, out_dir
 
 
@@ -701,8 +712,7 @@ def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
                '--frames', f'{f}-{f}']
         if draft:
             cmd.append('--draft')
-        rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable,
-                                       'MP_TEST_FRAME_OUT': png})
+        rc = _run_render(cmd, {**pf_env, 'MP_PYTHON': sys.executable, 'MP_TEST_FRAME_OUT': png})
         if rc:
             return rc
         print(f'still: {os.path.abspath(png)}')
@@ -843,6 +853,33 @@ def _other_mode_warning(project_dir, p):
     print(f'check-graphics: warning: {_other_no_picks_msg(dec)}', flush=True)
 
 
+def _eta_line(done, total, elapsed_s):
+    """0.13 A12: a live ETA from the OBSERVED throughput — no assumed rate. None until enough
+    is measured, and at completion."""
+    if done <= 0 or elapsed_s <= 0 or total <= 0 or done >= total:
+        return None
+    rate = done / elapsed_s
+    left = (total - done) / rate
+    return (f'ETA: ~{int(left // 60)}:{int(left % 60):02d} left '
+            f'({done}/{total} frames, {rate:.1f} fps)')
+
+
+def _run_render(cmd, env):
+    """0.13 A12: run render_scene.sh, forwarding its lines, and print a live ETA from the
+    shell's 'progress: frame <done>/<total> scene <i>/<n>' lines. Returns the exit code."""
+    prog = re.compile(r'^progress: frame (\d+)/(\d+) scene')
+    t0 = time.time()
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    for line in (p.stdout or []):
+        print(line, end='', flush=True)
+        m = prog.match(line)
+        if m:
+            eta = _eta_line(int(m.group(1)), int(m.group(2)), time.time() - t0)
+            if eta:
+                print(f'[render_cli] {eta}', flush=True)
+    return p.wait()
+
+
 def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None,
            on_existing=None, still_frame=None, text_only=False):
     from . import audio_mux, exports, generate, project
@@ -912,7 +949,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
         if dry_run:
             cmd.append('--dry-run')
         print('[render_cli] ' + ' '.join(cmd), flush=True)
-        rc = subprocess.call(cmd, env=env)
+        rc = _run_render(cmd, env)
         if rc:
             return rc
         if dry_run:
