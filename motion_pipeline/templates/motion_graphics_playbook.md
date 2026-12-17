@@ -1,8 +1,7 @@
 # MOTION GRAPHICS PLAYBOOK — {project_name}
 
-This file is menu-owned: it is regenerated on every visit to the "Add motion graphics" step and
-on every Save inputs. Do not hand-edit it — your changes would be overwritten. Read it first and
-follow it exactly.
+Menu-owned: regenerated on every "Add motion graphics" visit and every Save inputs. Do not
+hand-edit — changes would be overwritten. Read it first and follow it exactly.
 
 Project facts (live): frame {width}x{height} at {fps} fps, aspect {aspect}. Palette:
 {palette_table}
@@ -11,8 +10,8 @@ Fonts per role: {fonts_table}
 ## 0 Decisions already made
 
 Answered in the app (step "Design decisions") — do not ask again; a quoted text is the user's own
-brief. Sound effect loudness and colour use are NOT asked: their line names the DEFAULT you apply —
-deviate only when the piece calls for it, and say so.
+brief. SFX loudness and colour use are NOT asked: the line names the DEFAULT — deviate only when
+the piece calls for it, and say so.
 {decisions_made}
 
 Ask only these (the user skipped them — ask with AskUserQuestion, multiple choice, recommended
