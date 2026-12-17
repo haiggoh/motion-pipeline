@@ -498,7 +498,7 @@ def _capture_calls(monkeypatch, write_info=False):
                 json.dump({'rev': 'default'}, f)
         return 0
 
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)   # 0.13: the spawn seam (A12)
     return calls
 
 
@@ -666,7 +666,7 @@ def test_suffixed_render_xml_and_timeline_reference_existing_masters(tmp_path, m
             json.dump({'rev': 'default'}, f)
         return 0
 
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)   # 0.13: the spawn seam (A12)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: (dict(os.environ), []))
     rc = render_cli.render(d, 'full')
     assert rc == 0
