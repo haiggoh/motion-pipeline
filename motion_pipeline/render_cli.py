@@ -372,7 +372,7 @@ def _text_mode_warnings(project_dir, p, model, picks):
     from .generate import KEYWORD_MODES, TAKEOVER_MODES, text_mode
     mode = text_mode(p)
     for kind, modes in (('keywords', KEYWORD_MODES), ('takeover', TAKEOVER_MODES)):
-        if mode in modes and not picks[kind]:
+        if mode in modes and mode != 'none' and not picks[kind]:   # 'none' needs no picks (D19)
             print(f"check-graphics: warning: text_mode '{mode}' is set but manifest.json has no "
                   f'"{kind}" picks — full text renders')
     if mode not in KEYWORD_MODES or not picks['keywords']:

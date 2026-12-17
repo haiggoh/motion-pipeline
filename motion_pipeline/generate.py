@@ -252,13 +252,13 @@ def _avoids_zones(lines, W, H, font_px, line_h, zones, bleed=False):
 
 
 KEYWORD_MODES = ('keywords', 'keywords-takeover')
-TAKEOVER_MODES = ('takeover', 'keywords-takeover')
+TAKEOVER_MODES = ('takeover', 'keywords-takeover', 'none')
 
 
 def text_mode(pj):
-    """The CURRENT decisions.text_mode preset; absent or {"other": ...} reads as 'full'."""
-    m = (pj.get('decisions') or {}).get('text_mode')
-    return m if isinstance(m, str) else 'full'
+    """The renderer's mode: decisions.effective_text_mode (0.13.0 D8/D19 — text × density)."""
+    from .decisions import effective_text_mode
+    return effective_text_mode(pj)
 
 
 def visible_words(words, mode, picks):
@@ -269,12 +269,21 @@ def visible_words(words, mode, picks):
     return words
 
 
-def takeover_js(mode, picks, times, start, end):
+def takeover_js(mode, picks, times, start, end, card_id=None):
     """Positional tl.set lines hiding the page's text lines for each takeover span's overlap with
     this page [start, end) (absolute seconds); overlapping spans union. visibility, not opacity:
-    the styles reveal lines/spans by opacity, which a takeover must not overwrite."""
+    the styles reveal lines/spans by opacity, which a takeover must not overwrite.
+    'none' (D19 "No text"): one span over the whole page whatever the picks, plus the page's
+    heading card."""
     if mode not in TAKEOVER_MODES:
         return []
+    sel = "document.querySelectorAll('.line')"
+    if mode == 'none':
+        out = [f"tl.set({sel}, {{visibility: 'hidden'}}, 0.000);",
+               f"tl.set({sel}, {{visibility: 'visible'}}, {end - start:.3f});"]
+        if card_id:
+            out.append(f"tl.set(document.getElementById('{card_id}'), {{visibility: 'hidden'}}, 0.000);")
+        return out
     spans = sorted((max(times[a]['start'], start) - start, min(times[b]['end'], end) - start)
                    for a, b in picks['takeover']
                    if times[a]['start'] < end and times[b]['end'] > start)
@@ -284,7 +293,6 @@ def takeover_js(mode, picks, times, start, end):
             merged[-1][1] = max(merged[-1][1], s)
         else:
             merged.append([h, s])
-    sel = "document.querySelectorAll('.line')"
     return [ln for h, s in merged for ln in (
         f"tl.set({sel}, {{visibility: 'hidden'}}, {h:.3f});",
         f"tl.set({sel}, {{visibility: 'visible'}}, {s:.3f});")]
@@ -557,7 +565,7 @@ def generate(project_path, variant='default', max_seconds=None):
             t0 = rel[lines[li + 1][0][0]['id']]['start']
             dim_js.append(f"tl.to(document.querySelectorAll('.line[data-line=\"{li}\"] span'), "
                           f"{{color: '{palette['secondary_text']}', duration: 0.3}}, {t0:.3f});")
-        dim_js += takeover_js(mode, picks, times, start, end)   # nothing outside takeover modes
+        dim_js += takeover_js(mode, picks, times, start, end, card_id)   # nothing outside takeover modes
         dim_js_s = '\n'.join(dim_js)
         # 0.9.1 Tasks 10+12: later scenes fade the heading card in/out and keep the lyric lines
         # hidden exactly while the card is up; the first scene emits no card tweens at all

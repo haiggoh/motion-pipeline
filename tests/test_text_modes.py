@@ -61,7 +61,8 @@ def test_full_and_absent_modes_are_byte_identical(tmp_path):
     picks = {'keywords': ['w1'], 'takeover': [{'from': 'w1', 'to': 'w3'}]}
     assert _pages(_setup(tmp_path, 'full', picks, name='b')) == base       # full ignores picks
     assert _pages(_setup(tmp_path, None, picks, name='c')) == base         # absent mode ignores picks
-    assert _pages(_setup(tmp_path, {'other': 'my own idea'}, picks, name='e')) == base
+    # 0.13.0 (D19): a typed text mode is never silently full — its picks act
+    assert _pages(_setup(tmp_path, {'other': 'my own idea'}, picks, name='e')) != base
 
 
 def test_keywords_page_shows_only_keyword_spans(tmp_path):
