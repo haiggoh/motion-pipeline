@@ -162,6 +162,7 @@ def test_scene_table_has_beats_and_what_is_said(tmp_path):
         assert re.search(r'needs ≥ \d+ beats', r), r
         assert 'what is said: "' in r, r
     assert 'Every idea starts with a single point of light.' in text
+    assert 'Spin the world, watch the story' in text   # no space before punctuation
 
 
 def test_what_is_said_caps_at_400_chars(tmp_path):

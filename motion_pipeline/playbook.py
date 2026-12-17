@@ -61,7 +61,7 @@ def _beats_minimum(density, scene_duration_s, first_page=True, text_mode=None):
 
 def _said(texts, cap=400):
     """The scene's spoken words verbatim, capped (…)."""
-    s = ' '.join(texts)
+    s = re.sub(r' ([,.;:!?])', r'\1', ' '.join(texts))   # punctuation tokens attach to their word
     return s if len(s) <= cap else s[:cap].rstrip() + '…'
 
 
