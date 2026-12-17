@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.12.1] — 2026-12-17 — free-agents found-but-failing is no longer 'not installed'; Whisper base named
+
+### Fixed — "free-agents is not installed" when it is installed (user 2026-12-16)
+- When free-agents was found but listing its models failed, the graphics step said it was not
+  installed. It now says where it found free-agents, shows why the listing failed, and suggests a
+  restart. "Not installed" appears only when free-agents really is missing.
+
+### Changed — the Whisper choices name their model
+- The aligner choices now read "Whisper base (falls back to estimate when not installed)" and
+  "Whisper base — required, no estimate fallback". The old "Whisper (required)" did not say which
+  model it used. Saved projects are unchanged. Whisper large-v3-turbo is planned for 0.14.0.
+
+### Chore
+- Carried from main since 0.12.0: the 0.11.5 CHANGELOG heading has its subtitle back, and an unused
+  loop variable in the hyperframes-latest check is gone.
+
 ## [0.12.0] — 2026-12-16 — TUI polish: cycle row, 80x40 fit, background 1/2, solid, live preview
 
 ### Changed — the launch surface is a cycle row (user 2026-12-16)

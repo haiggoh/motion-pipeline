@@ -196,13 +196,19 @@ def models(fa, env=None):
 
 
 def load_state():
-    """(fa, models, error) for the graphics screen. A detected install whose inventory fails
-    falls back to 'not installed' WITH the reason (user 2026-11-30) — never a crash."""
+    """(fa, models, error) for the graphics screen — never a crash (user 2026-11-30). A failed
+    DETECTION is (None, [], reason); a detected install whose model LISTING fails keeps its fa,
+    (fa, [], reason), so the screen never calls a present install 'not installed' (0.12.1)."""
     try:
         fa = detect()
-        return fa, (models(fa) if fa is not None else []), ''
     except (ValueError, RuntimeError, OSError) as e:
         return None, [], str(e)
+    if fa is None:
+        return None, [], ''
+    try:
+        return fa, models(fa), ''
+    except (ValueError, RuntimeError, OSError) as e:
+        return fa, [], str(e)
 
 
 _pending = None   # Future of the latest load_state(): the startup prefetch and a visit share one run

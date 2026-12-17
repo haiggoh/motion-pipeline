@@ -728,9 +728,9 @@ class InputsScreen(SubmenuScreen):
             yield Select([('Deutsch', 'de'), ('English', 'en'), ('Auto-detect', 'auto')],
                          id='language', allow_blank=False, classes='variant-select')
             yield Label('aligner')
-            yield Select([('Whisper (falls back to estimate when not installed)', 'auto'),
+            yield Select([('Whisper base (falls back to estimate when not installed)', 'auto'),
                          ('Estimate only (no speech model)', 'classical'),
-                         ('Whisper (required)', 'whisper'),
+                         ('Whisper base — required, no estimate fallback', 'whisper'),
                          ('Whisper medium — best for songs; 1.5 GB download when first chosen', 'whisper-medium')],
                          id='aligner', allow_blank=False, classes='variant-select')
         with Horizontal(classes='path-row'):
