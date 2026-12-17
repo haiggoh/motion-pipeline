@@ -522,16 +522,53 @@ def check_graphics(project_dir):
     return 0
 
 
-def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, dry_run=False):
+def _stills_resolve(spec, words):
+    """0.13 Task 7: the --stills list → (items, error). A word id is its start + 0.25 s (clamped
+    to the word's end); anything else is seconds (label '<seconds>.00s'). An unknown word id and
+    a time outside the VO both return an error naming the entry (the caller prints it, exit 2)."""
+    times = {w['id']: w for w in words or []}
+    last_end = max((w['end'] for w in times.values()), default=0.0)
+    items = []
+    for raw in (spec or '').split(','):
+        s = raw.strip()
+        if not s:
+            continue
+        if s in times:
+            w = times[s]
+            items.append((s, min(w['start'] + 0.25, w['end'])))
+        else:
+            try:
+                t = float(s)
+            except ValueError:
+                return [], f'--stills: unknown word id {s!r}'
+            if not 0 <= t <= last_end:
+                return [], f'--stills: {t:.2f}s is outside the VO (0..{last_end:.2f}s)'
+            items.append((f'{t:.2f}s', t))
+    return items, None
+
+
+def _still_frame(t, scene, fps):
+    """0.13 Task 7: the render_scene.sh --frames index for absolute time t inside scene: the
+    SCENE-RELATIVE frame (t - scene.start) * fps, clamped to the scene's last frame."""
+    rel = round((t - scene['start']) * fps)
+    return max(0, min(rel, round((scene['end'] - scene['start']) * fps) - 1))
+
+
+def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, dry_run=False,
+                stills=None):
     """Task 22: render one scene span of the AI-test path into <project>/scratch/ai-test/.
     Patches the page's data-duration to E-S and, after the page's own scripts, registers a
     timeline that drives MP.tl from S to E in scene time (the page's clock starts at the scene
     start); no gates,
-    no masters touched. Prints the plan (always) and runs render_scene.sh unless --dry-run."""
+    no masters touched. Prints the plan (always) and runs render_scene.sh unless --dry-run.
+    0.13 Task 7: `stills` (a --stills list) renders ONE still per entry instead of the span
+    (_render_test_stills)."""
     from . import generate, project
     project.load(project_dir)  # validates the project, refuses foreign keys
     generate.generate(project_dir, 'default')
     scenes = load_json(os.path.join(project_dir, 'src', 'scenes.json'))
+    if stills:
+        return _render_test_stills(project_dir, stills, scenes, draft=draft, dry_run=dry_run)
     scene = next((s for s in scenes if s['name'] == section), scenes[0] if scenes else None)
     if scene is None:
         print('render-test: no scenes in src/scenes.json', file=sys.stderr)
@@ -541,8 +578,35 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     if E <= S:
         print(f'render-test: empty span {S}-{E}', file=sys.stderr)
         return 2
-    page_path = os.path.join(project_dir, 'src', scene['file'])
-    html = read_text(page_path)
+    html, inject = _inject_span(read_text(os.path.join(project_dir, 'src', scene['file'])),
+                                scene, S, E)
+    dur = f'{E - S:.3f}'
+    out_dir = os.path.join(project_dir, 'scratch', 'ai-test')
+    print(f'render-test: {scene["slug"]} {S:.3f}-{E:.3f} data-duration={dur} -> {out_dir}')
+    if dry_run:
+        print('render-test: inject ' + inject)  # exact bytes that would be injected
+        return 0  # plan only — stage and render nothing
+    tmp_proj, out_dir = _stage_span(project_dir, scene, S, E, html)
+    cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
+           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov'),
+           # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
+           '--frames', 'all']
+    if draft:
+        cmd.append('--draft')  # NOT --banded: that is the chroma gate's known-bad mode (issue #8)
+    # helper scripts need this interpreter's deps (numpy/PIL) — same MP_PYTHON contract as
+    # render(); AND the toolchain PATH from preflight, or render_scene.sh exits 3 with
+    # "hyperframes not on PATH" when run standalone via --render-test (dogfood 2026-11-21)
+    try:
+        pf_env, _ = preflight_or_setup()
+    except Missing:
+        pf_env = dict(os.environ)
+    rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable})
+    return rc
+
+
+def _inject_span(html, scene, S, E):
+    """Patch the page's data-duration to E-S and inject the span proxy (0.9.3); returns
+    (html, inject)."""
     dur = f'{E - S:.3f}'
     html = re.sub(r'data-duration="[\d.]+"', f'data-duration="{dur}"', html, count=1)
     # page time is scene-relative (word T starts at 0 per scene); --from/--to are project time
@@ -560,18 +624,19 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     # timeline, threw, and the render played from the scene's t=0 whatever --from said
     if '</body>' in html:
         html = html.replace('</body>', inject + '</body>', 1)
+    return html, inject
+
+
+def _stage_span(project_dir, scene, S, E, html):
+    """Stage a span: copy the project into scratch/ai-test/_proj with the patched page and a
+    scenes.json holding the span alone. Returns (tmp_proj, out_dir)."""
+    import shutil as _sh
     out_dir = os.path.join(project_dir, 'scratch', 'ai-test')
-    print(f'render-test: {scene["slug"]} {S:.3f}-{E:.3f} data-duration={dur} -> {out_dir}')
-    if dry_run:
-        print('render-test: inject ' + inject)  # exact bytes that would be injected
-        return 0  # plan only — stage and render nothing
     os.makedirs(out_dir, exist_ok=True)
     tmp_proj = os.path.join(out_dir, '_proj')
     if os.path.isdir(tmp_proj):
-        import shutil as _sh
         _sh.rmtree(tmp_proj)
     os.makedirs(os.path.join(tmp_proj, 'src'), exist_ok=True)
-    import shutil as _sh
     _sh.copy(os.path.join(project_dir, 'project.json'), os.path.join(tmp_proj, 'project.json'))
     _sh.copytree(os.path.join(project_dir, 'src'), os.path.join(tmp_proj, 'src'), dirs_exist_ok=True,
                  ignore_dangling_symlinks=True)
@@ -589,20 +654,58 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
             _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
-    cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
-           '--variant', 'default', '--mode', 'test', '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov'),
-           # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
-           '--frames', 'all']
-    if draft:
-        cmd.append('--draft')  # NOT --banded: that is the chroma gate's known-bad mode (issue #8)
-    # helper scripts need this interpreter's deps (numpy/PIL) — same MP_PYTHON contract as
-    # render(); AND the toolchain PATH from preflight, or render_scene.sh exits 3 with
-    # "hyperframes not on PATH" when run standalone via --render-test (dogfood 2026-11-21)
+    return tmp_proj, out_dir
+
+
+def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
+    """0.13 Task 7: --stills — one still per entry (a word id: its start + 0.25 s clamped to the
+    word's end; or seconds) rendered with render_scene.sh --frames N-N (the still_frame
+    mechanism) into <project>/scratch/ai-test/stills/<label>.png, one 'still: <absolute path>'
+    line per frame. An unknown word id or a time outside the VO prints and returns 2."""
+    from . import project
+    items, err = _stills_resolve(spec, load_json(
+        os.path.join(project_dir, 'timing.json')).get('words') or [])
+    if err:
+        print(f'render-test: {err}', file=sys.stderr)
+        return 2
+    if not items:
+        print('render-test: --stills is empty', file=sys.stderr)
+        return 2
+    fps = project.load(project_dir)['fps']
     try:
         pf_env, _ = preflight_or_setup()
     except Missing:
         pf_env = dict(os.environ)
-    rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable})
+    rc = 0
+    for label, t in items:
+        scene = next((s for s in scenes if s['start'] <= t < s['end']), None)
+        if scene is None:   # t is the VO's very end (or scenes are empty) → the last scene
+            scene = scenes[-1] if scenes and t >= scenes[-1]['end'] else (scenes[0] if scenes else None)
+        if scene is None:
+            print('render-test: no scenes in src/scenes.json', file=sys.stderr)
+            return 3
+        f = _still_frame(t, scene, fps)
+        S, E = scene['start'], min(scene['start'] + (f + 1) / fps, scene['end'])
+        sdir = os.path.join(project_dir, 'scratch', 'ai-test', 'stills')
+        png = os.path.join(sdir, f'{label}.png')
+        print(f'render-test: still {label} at {t:.2f}s frame {f} of {scene["slug"]} -> {png}')
+        if dry_run:
+            continue
+        os.makedirs(sdir, exist_ok=True)
+        html, _inject = _inject_span(
+            read_text(os.path.join(project_dir, 'src', scene['file'])), scene, S, E)
+        tmp_proj, out_dir = _stage_span(project_dir, scene, S, E, html)
+        cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
+               '--variant', 'default', '--mode', 'test',
+               '--out', os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov'),
+               '--frames', f'{f}-{f}']
+        if draft:
+            cmd.append('--draft')
+        rc = subprocess.call(cmd, env={**pf_env, 'MP_PYTHON': sys.executable,
+                                       'MP_TEST_FRAME_OUT': png})
+        if rc:
+            return rc
+        print(f'still: {os.path.abspath(png)}')
     return rc
 
 
@@ -898,6 +1001,9 @@ def main(argv=None):
     ap.add_argument('--from', dest='from_s', type=float, help='with --render-test: span start (s)')
     ap.add_argument('--to', dest='to_s', type=float, help='with --render-test: span end (s)')
     ap.add_argument('--draft', action='store_true', help='with --render-test: draft quality')
+    ap.add_argument('--stills', metavar='LIST',
+                    help='with --render-test: comma-separated word ids and/or seconds — one still '
+                         'each at the word start + 0.25 s (clamped to the word end)')
     ap.add_argument('--full-master', dest='full_master', action='store_true', default=None,
                    help='override the joined-master opt-in for this run')
     ap.add_argument('--no-full-master', dest='full_master', action='store_false')
@@ -934,7 +1040,7 @@ def main(argv=None):
             return check_graphics(os.path.abspath(a.check_graphics))
         if a.render_test:
             return render_test(os.path.abspath(a.render_test), a.section, a.from_s, a.to_s, a.draft,
-                               a.dry_run)
+                               a.dry_run, stills=a.stills)
         if a.prepare_only:
             from . import align_whisper, generate
             from . import project as _pm
