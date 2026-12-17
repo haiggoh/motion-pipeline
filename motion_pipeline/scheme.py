@@ -189,6 +189,28 @@ def describe_failure(scheme, d):
             f"< {d['floor']}:1 ({scheme[d['fg_key']]} on {scheme[d['bg_key']]})")
 
 
+VISIBLE_FLOOR = 1.5
+ACCENT_ROLES = ('accent', 'highlight_bar')
+
+
+def accent_visibility(scheme, backgrounds=None):
+    """0.13 Task 7b (D25): one warning per (accent | highlight_bar) × background whose contrast
+    ratio is under VISIBLE_FLOOR — an accent can pass the READ floor yet be invisible (its job
+    is to stand out). backgrounds follows D5/D6 (default: text_backgrounds); [] when all pass.
+    A warning, never a Save blocker."""
+    out = []
+    for bg_key in backgrounds or text_backgrounds(scheme):
+        bg = scheme.get(bg_key)
+        for key in ACCENT_ROLES:
+            fg = scheme.get(key)
+            if not fg or not bg:
+                continue
+            if contrast(fg, bg) < VISIBLE_FLOOR:
+                out.append(f'{key} {fg} is nearly invisible on {BG_LABEL[bg_key]} ({bg}) — '
+                           'pick a colour that stands out')
+    return out
+
+
 def refuse_unsafe_save(scheme):
     """Save is strict (0.12): ANY failing pair refuses unless contrast_override is true."""
     failures = contrast_failures(scheme)

@@ -58,6 +58,8 @@ class ColoursScreen(SubmenuScreen):
     CSS += '#gradient-shape { width: 34; margin: 0 0 0 1; }'
     CSS += '#grid-picker { height: 10; }'   # 0.12 D7: always shown, below the swatches — a rough preview
     CSS += '#joblog { display: none; height: 3; }'          # hidden job log for the test-frame run
+    CSS += '#error { dock: bottom; max-height: 6; }'     # 0.13 D25: failures + accent warns stay
+                                                        # on screen at 80x40; longer content scrolls
 
     def compose_body(self):
         with Vertical(id='colour-rows'):
@@ -219,13 +221,17 @@ class ColoursScreen(SubmenuScreen):
         except ValueError:
             return   # invalid hex mid-edit: flags stay; the error surfaces at derive/save
         failures = scheme_mod.contrast_failures(scheme)
+        warns = scheme_mod.accent_visibility(scheme)   # D25: readable yet invisible
         involved = {d['fg_key'] for d in failures} | {d['bg_key'] for d in failures}
         for k in COLOUR_KEYS:
             self.query_one(f'#flag-{k}', Static).update('!' if k in involved else '')
         err = self.query_one('#error', Static)
         menu = self.query_one('#actions', ActionMenu)
         if not failures:
-            if self._contrast_shown:
+            if warns:                       # a warning, never a blocker: no fix/force
+                err.update('\n'.join(warns))
+                self._contrast_shown = True
+            elif self._contrast_shown:
                 err.update('')
                 self._contrast_shown = False
             menu.set_enabled('fix', False)
@@ -233,6 +239,7 @@ class ColoursScreen(SubmenuScreen):
             return
         lines = [f"{d['role']} on {scheme_mod.BG_LABEL[d['bg_key']]}: {d['ratio']:.2f}:1"
                  f" — needs at least {d['floor']}:1" for d in failures]
+        lines += warns
         fix = scheme_mod.suggest_contrast_fix(scheme)
         applied = dict(scheme, **{e['key']: e['new'] for e in fix}) if fix else scheme
         for e in fix:
