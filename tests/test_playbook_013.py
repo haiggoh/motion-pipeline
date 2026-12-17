@@ -245,3 +245,9 @@ def test_no_text_mode_section(tmp_path):
 def test_neutral_playbook_length_bound(tmp_path):
     n = len(_pb(tmp_path, None).encode())
     assert n <= 1.4 * V012_NEUTRAL_BYTES, n
+
+
+@pytest.mark.parametrize('genre', GENRES)
+def test_chosen_genre_prints_its_sharpening_question(tmp_path, genre):
+    """M2 removed-lines review: the 0.12 per-style follow-up questions are kept, per genre."""
+    assert playbook._GENRE_QUESTION[genre] in _pb(tmp_path, {'style': genre})

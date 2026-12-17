@@ -65,6 +65,18 @@ def _said(texts, cap=400):
     return s if len(s) <= cap else s[:cap].rstrip() + '…'
 
 
+# restored from the 0.12 style conversation: one concrete sharpening question per genre
+_GENRE_QUESTION = {
+    'geometric': 'shall the key numbers punch in as big flat blocks?',
+    'line-art': 'one recurring motif per chapter, or a new mark per beat?',
+    'data-viz': 'which numbers matter, and where on screen do they live?',
+    'kinetic-type': 'which words move, and which stay perfectly still?',
+    '3d': 'which objects carry the story — literal ones (a bottle, a heart) or abstract ones?',
+    'illustrated': 'one recurring character, or a new scene per beat?',
+    'photo-collage': 'archive photos, or treated product shots — and how far may they be altered?',
+    'generative': 'calm drift, or energy that rises with the voice?',
+}
+
 _PHASES = (('design', 'Design — while storyboarding and for the style frame (any genre)'),
            ('build', 'Build — page code'), ('assets', 'Assets — figures, meshes'),
            ('reference', 'Study only — separate renderers, or tools that need a reference video'))
@@ -80,7 +92,8 @@ def _genre_section(p):
     out = []
     if genre in labels:
         out.append(f'Genre: {labels[genre]} — a direction, not a spec. Propose 2 technique options '
-                   'tied to THIS text, ask ONE sharpening question, then build on the answer.')
+                   'tied to THIS text, ask ONE sharpening question (e.g. '
+                   f'"{_GENRE_QUESTION[genre]}"), then build on the answer.')
         picked = [e for e in rows if not e['genres'] or genre in e['genres']]
     else:
         if isinstance(v, dict):

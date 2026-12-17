@@ -25,7 +25,7 @@ Genre conversation (section 12 holds the look-up rules):
 ## 1 Read the text first — then the storyboard
 
 Per scene, before any shape: write the CLAIM in ≤ 8 words ("the team grows every year"), then pick
-a CONCRETE visual for it. Metaphor bank (start here, go beyond it): trust → a hand-off · growth →
+a CONCRETE visual for it. Metaphor bank (go beyond it): trust → a hand-off · growth →
 a rising line · memory → an imprint · a future year → a horizon, a door · connection → nodes
 linking · care → a cupped hand · change → a shape morphing · balance → a scale levelling ·
 protection → a shield, an umbrella · clarity → fog lifting · speed → streaks · effort → a climb ·
@@ -54,13 +54,13 @@ Text: "Our team has grown every year since 2010."
 ## 1c Style frame — the gate before any code
 
 Before ANY library or page code: render ONE still of the hero element at final scale, in final
-colours (`--render-test … --stills <word id>`), SHOW it to the user (give the PNG path, open or send
-the file) and get an explicit yes. Rejected → a new style frame, never building on it. This binds
+colours (`--render-test … --stills <word id>`), SHOW it to the user (the PNG path) and get an
+explicit yes. Rejected → a new style frame, never building on it. This binds
 every model, takeover successors included; on a weaker model, stop after the approved frame and say so.
 
 ## 1d Quality floor, people, assets
 
-Per graphic: ≥ 3 depth layers (back, mid, front) · built from paths or compound shapes, never a
+Per graphic: ≥ 3 depth layers · built from paths or compound shapes, never a
 lone primitive · staggered entrances · one secondary motion (drift, breathe, shimmer) · eases
 `power3.out` enter, `back.out(1.6)` pop, `sine.inOut` float, `power2.in` exit · exits designed like
 entrances.
@@ -192,7 +192,8 @@ repeats. WAV 48 kHz preferred; peaks <= -6 dBFS AFTER the gain; the `sfx_loudnes
 dB; when in doubt go one step quieter. Recorded sounds only: a whoosh is a recorded transition,
 never synthesised noise (that reads as machinery) — listen to each file before the manifest
 references it. Every file gets its `ai_graphics/sfx/LICENSES.md` line (`<file> — <source/author> —
-<licence>`). Never download audio without the user's approval; keep SFX off VO-critical words
+<licence>`). No files from the user? Find them yourself in the sources below — never download audio
+without the user's approval; keep SFX off VO-critical words
 unless asked. The menu never writes SFX.
 {sfx_section}
 
