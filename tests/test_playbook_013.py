@@ -244,7 +244,10 @@ def test_no_text_mode_section(tmp_path):
 
 
 def test_neutral_playbook_length_bound(tmp_path):
-    n = len(_pb(tmp_path, None).encode())
+    # 0.13 A12: the rendered playbook embeds the project dir (the copyable commands) — normalize
+    # it so the byte budget measures CONTENT, not this machine's tmp path length (the ship gate
+    # saw 21297 vs 20676 from the SAME tree purely on path length)
+    n = len(_pb(tmp_path, None).replace(str(tmp_path / 'p'), '<dir>').encode())
     assert n <= 1.4 * V012_NEUTRAL_BYTES, n
 
 

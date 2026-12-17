@@ -263,7 +263,7 @@ def test_render_test_passes_preflight_env(tmp_path, monkeypatch):
         captured['env'] = env
         return 0
 
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)
     assert render_cli.main(['--render-test', pd]) == 0
     env = captured.get('env')
     assert env and 'MP_PYTHON' in env, env
@@ -293,7 +293,7 @@ def test_render_test_stages_fonts_variants_and_scheme(tmp_path, monkeypatch):
         seen['files'] = {os.path.relpath(os.path.join(r, f), proj)
                          for r, _d, fs in os.walk(proj) for f in fs}
         return 0
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
     assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
@@ -309,7 +309,7 @@ def test_render_test_skips_a_dangling_font_symlink(tmp_path, monkeypatch):
     os.makedirs(os.path.join(pd, 'fonts'))
     open(os.path.join(pd, 'fonts', 'Face-Bold.ttf'), 'wb').write(b'ttf')
     os.symlink(os.path.join(pd, 'fonts', 'gone.ttf'), os.path.join(pd, 'fonts', 'Broken.ttf'))
-    monkeypatch.setattr(render_cli.subprocess, 'call', lambda cmd, env=None: 0)
+    monkeypatch.setattr(render_cli, '_run_render', lambda cmd, env=None, **kw: 0)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
     assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
@@ -339,7 +339,7 @@ def test_render_test_asks_for_the_whole_span(tmp_path, monkeypatch):
     def fake_call(cmd, env=None):
         seen['cmd'] = cmd
         return 0
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
     assert render_cli.main(['--render-test', pd, '--section', scenes[0]['name']]) == 0
@@ -354,7 +354,7 @@ def test_render_test_span_script_runs_after_the_page_and_in_scene_time(tmp_path,
     after the page's scripts, and page time is scene-relative: --from/--to are project time."""
     pd = make_project(tmp_path / 'p')
     generate.generate(pd)
-    monkeypatch.setattr(render_cli.subprocess, 'call', lambda cmd, env=None: 0)
+    monkeypatch.setattr(render_cli, '_run_render', lambda cmd, env=None, **kw: 0)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
     scenes = json.load(open(os.path.join(pd, 'src', 'scenes.json')))
     sc = scenes[1]                                    # a scene that does not start at 0
@@ -380,7 +380,7 @@ def _render_test_cmd(tmp_path, monkeypatch, args, sfx=False):
     def fake_call(cmd, env=None):
         seen['cmd'] = cmd
         return 0
-    monkeypatch.setattr(render_cli.subprocess, 'call', fake_call)
+    monkeypatch.setattr(render_cli, '_run_render', fake_call)
     monkeypatch.setattr(render_cli, 'preflight_or_setup', lambda: ({}, None))
     assert render_cli.main(['--render-test', pd, *args]) == 0
     return pd, os.path.join(pd, 'scratch', 'ai-test', '_proj'), seen['cmd']
