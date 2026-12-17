@@ -62,13 +62,10 @@ def sfx_cues(project_dir, timing, model):
             else:
                 raise TypeError(f"graphic {g['id']!r} sfx cue {i}: want an object")
             anchor = g.get('anchor', {})
-            if 'word' in anchor and anchor['word'] in times:
-                t0 = times[anchor['word']]['start']
-            elif scenes and g.get('section') in scenes:   # a section anchor, or (0.8.15) a former
-                t0 = scenes[g['section']]['start']        # [tag] word id resolved to its section
-            else:
-                t0 = 0.0
-            t = t0 + float(cue.get('offset', 0.0))
+            cat = cue.get('at')
+            if cat is not None and cat not in times:
+                raise ValueError(f"graphic {g['id']!r} sfx cue {i}: 'at' unknown word id {cat!r}")
+            t = ai_layer.cue_absolute_time(cue, anchor, times, scenes, g.get('section'))
             if t < 0 or t > last_end + 1.6:
                 raise ValueError(f"graphic {g['id']!r} sfx cue {i}: time {t:.3f} outside the render")
             f = cue.get('file')

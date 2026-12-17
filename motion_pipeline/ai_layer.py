@@ -158,7 +158,13 @@ def load_manifest(project_dir, words, extra_names=None):
             gd = cue.get('gain_db', 0.0)
             if not isinstance(gd, (int, float)) or isinstance(gd, bool) or not -60 <= gd <= 12:
                 raise ValueError(f'{cwhere}: gain_db must be -60..12, got {gd!r}')
-            cues.append({'file': cf, 'offset': float(off), 'gain_db': float(gd)})
+            cue_at = cue.get('at')
+            if cue_at is not None and (not isinstance(cue_at, str) or cue_at not in word_section):
+                raise ValueError(f'{cwhere}: "at" must be a known word id, got {cue_at!r}')
+            norm = {'file': cf, 'offset': float(off), 'gain_db': float(gd)}
+            if cue_at is not None:
+                norm['at'] = cue_at
+            cues.append(norm)
         entry = {'id': gid, 'section': section, 'element': element,
                  'anchor': anchor, 'layer': layer, 'sfx': cues,
                  'all_sections': 'section' in anchor and anchor['section'] == 'default'
@@ -249,3 +255,22 @@ def image_licence_problems(project_dir):
     return [f'images/{f} has no line in ai_graphics/images/LICENSES.md '
             f'(<file> — <source/author> — <licence>)'
             for f in sorted(os.listdir(idir)) if f.endswith(IMAGE_EXTS) and f not in have]
+
+
+def cue_absolute_time(cue, anchor, times, scenes=None, section=None):
+    """0.13 Task 6: a cue's absolute time. A cue's own "at" word start + offset wins (a retimed
+    word carries its cue); without it the graphic's anchor (word or section start) + offset,
+    exactly as before. `times` = timing words {id: {"start", ...}}; `scenes` =
+    {name: scene dict} from src/scenes.json for page/chapter/topic anchors."""
+    at = cue.get('at')
+    if at is not None:
+        if at not in times:
+            raise ValueError(f'sfx cue "at" {at!r} is not a timed word')
+        t0 = times[at]['start']
+    elif 'word' in anchor and anchor['word'] in times:
+        t0 = times[anchor['word']]['start']
+    elif scenes and section in scenes:
+        t0 = scenes[section]['start']
+    else:
+        t0 = 0.0
+    return t0 + float(cue.get('offset', 0.0))

@@ -23,9 +23,12 @@ those, so a re-take re-times everything automatically.
 
 ## SFX manifest fields (ai_graphics/manifest.json)
 
-Each graphic entry may carry `"sfx": [{"file": "sfx/whoosh.wav", "offset": 0.0,
+Each graphic entry may carry `"sfx": [{"file": "sfx/whoosh.wav", "at": "w13", "offset": 0.0,
 "gain_db": -3.0}]` — `file` relative inside `ai_graphics/` (.wav .aif .aiff .flac .mp3
-.m4a), `offset` seconds (-5..30) from the graphic's anchor (word start or section start),
+.m4a), `offset` seconds (-5..30) from the cue's own `"at"` word start when given, otherwise
+from the graphic's anchor (word start or section start); an unknown `"at"` id makes the
+manifest invalid, and an offset-only cue landing within 50 ms of another word's start warns
+to anchor it with `"at"`,
 `gain_db` -60..12. Every file needs a line in `ai_graphics/sfx/LICENSES.md`
 (`<file> — <source/author> — <licence>`); the menu never writes SFX. Validated by
 `motion-pipeline --check-graphics <project>` (exit 0 ok / 1 problems / 3 project error).

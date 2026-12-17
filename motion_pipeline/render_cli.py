@@ -417,6 +417,40 @@ def _text_mode_warnings(project_dir, p, model, picks):
     return errors
 
 
+def _sfx_offset_clash_warnings(project_dir, entries, timing, model):
+    """0.13 Task 6 (D30): an offset-only cue whose absolute time is within 50 ms of a DIFFERENT
+    word's start lands on that word by luck — name it and suggest "at" (warning, exit code
+    unchanged). A word the cue's base already coincides with (its own anchor, offset 0) never
+    warns; an "at"-anchored cue never warns."""
+    from . import ai_layer
+    times = {w['id']: w for w in (timing or {}).get('words') or []}
+    texts = {w['id']: w.get('text', '') for w in (model or {}).get('words') or []}
+    scenes = None
+    sp = os.path.join(project_dir, 'src', 'scenes.json')
+    if os.path.isfile(sp):
+        scenes = {}
+        for s in load_json(sp):
+            scenes[s['name']] = s
+            for key in ('chapter', 'root'):
+                ch = s.get(key)
+                if ch is not None and ch not in scenes:
+                    scenes[ch] = s
+    out = []
+    for g in entries:
+        for i, cue in enumerate(g.get('sfx') or []):
+            if not isinstance(cue, dict) or 'at' in cue or 'offset' not in cue:
+                continue
+            t = ai_layer.cue_absolute_time(cue, g.get('anchor', {}), times, scenes,
+                                           g.get('section'))
+            t0 = t - float(cue['offset'])
+            for wid, w in sorted(times.items()):
+                if abs(w['start'] - t) <= 0.05 and abs(w['start'] - t0) > 0.05:
+                    word = texts.get(wid) or wid
+                    out.append(f'warning: {g["id"]} cue {i} lands on {wid} "{word}" — '
+                               f'anchor it with "at": "{wid}"')
+    return out
+
+
 def check_graphics(project_dir):
     """Task 22: validate the AI manifest (+ SFX + licences) and that every referenced file is used.
     exit 0 ok / 1 problems listed / 3 project error."""
@@ -436,6 +470,8 @@ def check_graphics(project_dir):
         print(f'check-graphics: project error: {e}', file=sys.stderr)
         return 3
     _ignored_picks = _text_mode_warnings(project_dir, p, model, picks)
+    for _w in _sfx_offset_clash_warnings(project_dir, entries, timing, model):
+        print(f'check-graphics: {_w}')
     # every ai_graphics file must be referenced by a manifest entry
     gdir = os.path.join(project_dir, ai_layer.DIR)
     referenced = {g['file'] for g in entries if g.get('file')}  # shapes: entries reference no file
