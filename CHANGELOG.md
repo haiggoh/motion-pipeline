@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.13.0] — 2026-12-17 — The playbook weaker models can follow — verified catalogues, text-mode decisions, SFX word anchors, render-test stills
+
+### Changed — the design wizard asks in a learnable order and says what it inferred (D8/D9/D19)
+- The text-mode question comes first (full text / key words only / no text — graphics carry every
+  moment / something else), then density, genre and SFX; the summary states the takeover inference
+  the app made. A typed answer is never silently full — it applies the manifest's picks. Projects
+  saved by 0.12 render unchanged.
+
+### Changed — the motion-graphics playbook is written for weaker models (D10–D13, D26–D31)
+- Verified catalogues: skills (design / build / assets / reference phases), illustration libraries,
+  image collections and an SFX kit with roles plus CC0 search terms — no entry prints without its
+  licence and verification date, and a licence check drops non-commercial or unverified ones.
+  Genre → specifics lists ALL matching entries, never a four-option cut.
+- The style frame is a gate: ONE still of the hero element at final scale and colours, shown to the
+  user and approved before any library or page code (a rejected frame means a new frame, never
+  building on). The playbook also states the quality floor, a metaphor bank for concrete visuals,
+  the people-and-motion rules (never hand-draw a detailed human figure path by path; limb moves
+  name their intention), and a self-critique pass after each test render.
+- The rendered playbook is length-bounded to 1.4x the 0.12.0 size (a test holds the line).
+
+### Added — text mode is validated, not ignored (D20/D19)
+- `--check-graphics` now fails (exit 1) when the manifest's picks cannot act: takeover picks under
+  full text or key-words-only, keywords picks under full text or legacy takeover. A typed answer
+  and No text never fail on picks. A typed answer with no picks warns before renders and in
+  `--check-graphics` — never silently full.
+- Every `ai_graphics/images/*.{png,jpg,jpeg,webp,svg}` needs an `ai_graphics/images/LICENSES.md`
+  line (`<file> — <source/author> — <licence>`); an image no declared graphic loads is an
+  unreferenced file like any other.
+
+### Added — SFX cues anchor to their own word
+- A cue may name `"at": "<word id>"`: its time is that word's start + offset, so a retimed word
+  carries its cue (an unknown id makes the manifest invalid). An offset-only cue that lands within
+  50 ms of a DIFFERENT word's start warns, naming the word to anchor to.
+
+### Added — `--render-test --stills` for style frames and self-critique stills
+- `motion-pipeline --render-test <project> --stills w13,2.50` renders one still per anchor word id
+  (word start + 0.25 s, clamped to the word's end) or per seconds value into
+  `scratch/ai-test/stills/`, printing one `still: <absolute path>` line per frame. An unknown word
+  id or a time outside the VO exits 2, and `--stills` without `--render-test` exits 2.
+
+### Added — the colours screen warns when an accent is invisible (D25)
+- An accent or highlight bar whose contrast against a background is under 1.5:1 is named with the
+  background it disappears on (`accent #ffffff is nearly invisible on background 1 (#ffffff) — pick
+  a colour that stands out`). A warning, never a Save blocker.
+
+### Fixed — render robustness (A9–A13)
+- A failed test render no longer leaves its previous output looking current (the fixed-name output
+  is removed before the rerun); the count-only lint line is followed by `hyperframes lint
+  --verbose` detail; the capture retries up to 3 times for the spawn ETIMEDOUT class; the render
+  prints a live ETA measured from its own observed throughput; staging snapshots ai_graphics
+  beside the staged copy.
+
 ## [0.12.1] — 2026-12-17 — free-agents found-but-failing is no longer 'not installed'; Whisper base named
 
 ### Fixed — "free-agents is not installed" when it is installed (user 2026-12-16)
