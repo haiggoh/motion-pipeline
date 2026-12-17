@@ -391,10 +391,13 @@ def _text_mode_warnings(project_dir, p, model, picks):
     if mode in ('full', 'takeover') and picks['keywords']:
         errors.append(f"text.keywords picks are ignored: text mode is '{mode}' ({_MODE_WHY[mode]})")
     dec = p.get('decisions') or {}
-    if isinstance(dec.get('text_mode'), dict) and not picks['keywords'] and not picks['takeover']:
+    typed = isinstance(dec.get('text_mode'), dict)
+    if typed and not picks['keywords'] and not picks['takeover']:
         print(f'check-graphics: warning: {_other_no_picks_msg(dec["text_mode"])}')
+    # 0.13 F1: a typed {"other": …} mode never gets the legacy warnings — its effective mode is
+    # an internal name the user never chose, and its picks ACT (the no-picks case is the D19 line)
     for kind, modes in (('keywords', KEYWORD_MODES), ('takeover', TAKEOVER_MODES)):
-        if mode in modes and mode != 'none' and not picks[kind]:   # 'none' needs no picks (D19)
+        if not typed and mode in modes and mode != 'none' and not picks[kind]:   # 'none' needs no picks (D19)
             print(f"check-graphics: warning: text_mode '{mode}' is set but manifest.json has no "
                   f'"{kind}" picks — full text renders')
     if mode not in KEYWORD_MODES or not picks['keywords']:
@@ -437,14 +440,22 @@ def _sfx_offset_clash_warnings(project_dir, entries, timing, model):
                     scenes[ch] = s
     out = []
     for g in entries:
+        anchor = g.get('anchor', {})
+        anchor_word = anchor.get('word')
+        # 0.13 F3: a section anchor's base lives in src/scenes.json — without it there is no
+        # base to judge a clash against (generation has not run yet)
+        if anchor_word is None and scenes is None:
+            continue
         for i, cue in enumerate(g.get('sfx') or []):
             if not isinstance(cue, dict) or 'at' in cue or 'offset' not in cue:
                 continue
-            t = ai_layer.cue_absolute_time(cue, g.get('anchor', {}), times, scenes,
-                                           g.get('section'))
+            t = ai_layer.cue_absolute_time(cue, anchor, times, scenes, g.get('section'))
             t0 = t - float(cue['offset'])
             for wid, w in sorted(times.items()):
-                if abs(w['start'] - t) <= 0.05 and abs(w['start'] - t0) > 0.05:
+                # F2: exclude the anchor WORD by id (a word starting within 50 ms of the anchor
+                # is still a different word); a section anchor excludes the words at its base
+                excl = wid == anchor_word or (anchor_word is None and abs(w['start'] - t0) <= 0.05)
+                if abs(w['start'] - t) <= 0.05 and not excl:
                     word = texts.get(wid) or wid
                     out.append(f'warning: {g["id"]} cue {i} lands on {wid} "{word}" — '
                                f'anchor it with "at": "{wid}"')
@@ -696,7 +707,11 @@ def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
             print('render-test: no scenes in src/scenes.json', file=sys.stderr)
             return 3
         f = _still_frame(t, scene, fps)
-        S, E = scene['start'], min(scene['start'] + (f + 1) / fps, scene['end'])
+        S = scene['start']
+        # F5: the span must COVER the captured frame — clipping to the scene's end left the page
+        # a frame short when the duration is not a whole number of frames; the +1 ms survives
+        # the 3-decimal data-duration rounding in _inject_span
+        E = S + (f + 1) / fps + 0.001
         sdir = os.path.join(project_dir, 'scratch', 'ai-test', 'stills')
         png = os.path.join(sdir, f'{label}.png')
         print(f'render-test: still {label} at {t:.2f}s frame {f} of {scene["slug"]} -> {png}')
@@ -1056,6 +1071,8 @@ def main(argv=None):
                     help='list test renders under <project>/scratch/; deletes only with --yes')
     ap.add_argument('--yes', action='store_true', help='with --clean-test-renders: actually delete')
     a = ap.parse_args(argv)
+    if a.stills and not a.render_test:
+        ap.error('--stills needs --render-test')   # 0.13 F4: never silently ignore the list
     try:
         if a.check:
             _, lines = preflight()
