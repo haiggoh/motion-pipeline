@@ -123,10 +123,10 @@ async def test_answer_then_skip_removes_key(tmp_path):
         await pilot.pause()
         scr.goto_page('style')
         await _wait_page(scr, pilot, 'style')
-        scr.answer_current('bold-shapes')
+        scr.answer_current('geometric')
         scr.save()
         await pilot.pause()
-        assert _saved(d)['decisions']['style'] == 'bold-shapes'
+        assert _saved(d)['decisions']['style'] == 'geometric'
         scr.skip_current()
         scr.save()
         await pilot.pause()
@@ -151,7 +151,7 @@ async def test_menu_step_reaches_wizard(_isolated_config, tmp_path):
 
 @pytest.mark.asyncio
 async def test_style_page_lists_the_style_table(tmp_path):
-    """The Graphics style page renders decisions.STYLE_OPTIONS, Skip first, Something else last."""
+    """The Graphics style page renders decisions.GENRE_OPTIONS, Skip first, Something else last."""
     from motion_pipeline import decisions
     app, d = _app_with_project(tmp_path)
     async with app.run_test(size=(100, 30)) as pilot:
@@ -162,7 +162,7 @@ async def test_style_page_lists_the_style_table(tmp_path):
         await _wait_page(scr, pilot, 'style')
         ids = [r.id for r in scr.query('#options RadioButton')]
         assert ids[0] == 'opt-skip' and ids[-1] == 'opt-other', ids
-        assert ids[1:-1] == [f'opt-{p}' for p, _l in decisions.STYLE_OPTIONS], ids
+        assert ids[1:-1] == [f'opt-{p}' for p, _l in decisions.GENRE_OPTIONS], ids
 
 
 @pytest.mark.asyncio
@@ -239,8 +239,8 @@ async def test_navigation_and_summary_page(tmp_path):
         app.push_screen(scr)
         await _wait_page(scr, pilot, 'text_mode')
         await choose(pilot, scr, 'next')
-        await _wait_page(scr, pilot, 'style')
-        assert scr.current_id() == 'style', scr.current_id()
+        await _wait_page(scr, pilot, 'density')          # 0.13 (D8): density is page 2
+        assert scr.current_id() == 'density', scr.current_id()
         await choose(pilot, scr, 'prev')
         await _wait_page(scr, pilot, 'text_mode')
         assert scr.current_id() == 'text_mode', scr.current_id()
@@ -261,8 +261,8 @@ async def test_click_radio_button_then_save_from_the_landed_page(tmp_path):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
-        await pilot.click('#opt-line-art')        # advances to density
-        await _wait_page(scr, pilot, 'density')
+        await pilot.click('#opt-line-art')        # advances to sfx (0.13: style is page 3)
+        await _wait_page(scr, pilot, 'sfx')
         await choose(pilot, scr, 'save')
         await _wait_saved(scr, pilot)
         assert _saved(d)['decisions']['style'] == 'line-art', _saved(d).get('decisions')
@@ -351,7 +351,7 @@ async def test_toggles_draw_plain_circle_glyphs(tmp_path, size):
         app.push_screen(scr)
         await pilot.pause()
         scr.goto_page('style'); await _wait_page(scr, pilot, 'style')
-        await pilot.click('#opt-line-art')        # pick-to-advance, then back to inspect
+        await pilot.click('#opt-geometric')       # pick-to-advance, then back to inspect
         await pilot.pause(0.3)
         await choose(pilot, scr, 'prev'); await _wait_page(scr, pilot, 'style')
         opts = list(scr.query_one('#options', RadioSet).query(RadioButton))
@@ -441,7 +441,7 @@ async def test_next_and_back_renders_are_tracked(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await _wait_page(scr, pilot, 'text_mode')
-        for action, want in (('next', 'style'), ('prev', 'text_mode'), ('next', 'style')):
+        for action, want in (('next', 'density'), ('prev', 'text_mode'), ('next', 'density')):
             scr.on_action(action)
             task = getattr(scr, '_render_task', None)
             assert task is not None and not task.done(), f'{action}: its page render is not tracked'
@@ -515,7 +515,7 @@ async def test_skip_is_first_option_and_advances(tmp_path):
         assert str(radios[0].label).startswith('Skip'), str(radios[0].label)
         assert decisions.SKIP_LABEL in str(radios[0].label)
         await pilot.click(radios[0])
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: How many graphics')
         assert 'text_mode' not in scr._answers
 
 
@@ -549,7 +549,7 @@ async def test_pick_advances_and_locks_cyan_bold(tmp_path):
         await pilot.pause()
         await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: How many graphics')
         assert scr._answers.get('text_mode') == 'full'
         await choose(pilot, scr, 'prev')
         await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
@@ -571,11 +571,11 @@ async def test_reclick_selected_answer_advances(tmp_path):
         await pilot.pause()
         await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: How many graphics')
         await choose(pilot, scr, 'prev')
         await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await pilot.click(scr.query_one('#opt-full', RadioButton))
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: How many graphics')
 
 
 @pytest.mark.asyncio
@@ -613,10 +613,10 @@ async def test_save_from_any_page(tmp_path):
         await pilot.pause()
         await _wait_title(scr, pilot, 'Design decisions — 1 of 4: Text on screen')
         await choose(pilot, scr, 'next')
-        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: Graphics style')
-        await choose(pilot, scr, 'next')
-        await _wait_title(scr, pilot, 'Design decisions — 3 of 4: How many graphics')
+        await _wait_title(scr, pilot, 'Design decisions — 2 of 4: How many graphics')
         await pilot.click(scr.query_one('#opt-key-moments', RadioButton))
+        await _wait_title(scr, pilot, 'Design decisions — 3 of 4: Graphics style — genre')
+        await choose(pilot, scr, 'next')
         await _wait_title(scr, pilot, 'Design decisions — 4 of 4: Sound effects')
         await choose(pilot, scr, 'save')
         await _wait_saved(scr, pilot)
@@ -701,13 +701,14 @@ async def test_long_option_labels_fully_visible_at_80x24(tmp_path):
         scr = DesignScreen()
         app.push_screen(scr)
         await pilot.pause()
-        q = decisions.questions()[0]          # text_mode: 74..165-char options
+        q = decisions.questions()[0]          # text_mode (0.13: short labels; wrap only when longer)
         await _wait_page(scr, pilot, 'text_mode')
         rs = scr.query_one('#options', RadioSet)
         for preset, label in q.options:
             rb = rs.query_one(f'#opt-{preset}', RadioButton)
             lines = rb.label.plain.splitlines()
-            assert len(lines) >= 2, f'{preset}: label not wrapped: {label!r}'
+            if len(label) > rb.region.width:
+                assert len(lines) >= 2, f'{preset}: label not wrapped: {label!r}'
             assert rb.region.height == len(lines), (preset, rb.region, len(lines))
             longest = max(len(l) for l in lines)
             assert rb.region.width >= longest, (preset, rb.region.width, longest)

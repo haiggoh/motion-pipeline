@@ -22,7 +22,7 @@ def _decisions_sections(p, chapter_names):
         if q.id in decisions.LEGACY_IDS:   # 0.10.0 Task 6: never ask or list legacy ids
             continue
         opts = q.options or tuple((c, c) for c in chapter_names)
-        labels = dict(opts)
+        labels = {**decisions.LEGACY_LABELS.get(q.id, {}), **dict(opts)}
         if q.id in dec:
             v = dec[q.id]
             if isinstance(v, dict):

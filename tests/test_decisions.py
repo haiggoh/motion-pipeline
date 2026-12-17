@@ -8,7 +8,7 @@ from projfix import make_project
 from motion_pipeline import decisions, project
 
 # 0.11.5: loudness and colour are no longer ASKED — they are defaults the AI may deviate from
-IDS = ['text_mode', 'style', 'density', 'sfx']
+IDS = ['text_mode', 'density', 'style', 'sfx']   # 0.13.0 (D8): density before genre
 ASKED = IDS
 DEFAULTED = ['sfx_loudness', 'colour']      # still valid ids, still validated, never asked
 
@@ -18,9 +18,9 @@ def test_question_order_and_preset_ids():
     assert [q.id for q in qs] == IDS
     by_id = {q.id: q for q in qs}
     assert [p for p, _l in by_id['text_mode'].options] == \
-        ['full', 'keywords', 'takeover', 'keywords-takeover']
+        ['full', 'keywords', 'none']
     assert [p for p, _l in by_id['style'].options] == \
-        [p for p, _l in decisions.STYLE_OPTIONS]
+        [p for p, _l in decisions.GENRE_OPTIONS]
     assert [p for p, _l in by_id['density'].options] == \
         ['key-moments', 'every-chapter', 'continuous']
     assert [p for p, _l in by_id['sfx'].options] == ['subtle', 'cinematic', 'none']
@@ -78,7 +78,7 @@ def test_skipped_lists_absent_ids_and_hides_loudness_when_no_sfx():
     assert 'style' not in s and 'sfx_loudness' not in s   # a defaulted id is never skipped-listed
     assert 'text_mode' in s and 'skills' not in s      # legacy ids are never listed
     p2 = {'decisions': {'sfx': 'subtle'}}
-    assert decisions.skipped(p2) == ['text_mode', 'style', 'density'], decisions.skipped(p2)
+    assert decisions.skipped(p2) == ['text_mode', 'density', 'style'], decisions.skipped(p2)
     # no decisions key at all: every ASKED question skipped, the defaulted ones still stated
     assert set(decisions.skipped({})) == set(IDS)
     assert decisions.defaulted_lines({}) and all('default — deviate' in l for l in decisions.defaulted_lines({}))
@@ -111,7 +111,7 @@ def test_project_with_decisions_validates_on_load(tmp_path):
 
 # ---- 0.10.0 Task 6.1 (RED until 6.2): six clear questions, colour last ----
 
-NEW_IDS = ['text_mode', 'style', 'density', 'sfx']   # 0.11.5: four asked questions
+NEW_IDS = ['text_mode', 'density', 'style', 'sfx']   # 0.11.5: four asked questions
 
 
 def test_four_pages_sfx_last():

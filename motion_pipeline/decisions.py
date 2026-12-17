@@ -36,6 +36,33 @@ STYLE_SKILL_HINTS = {
     'illustrated': 'Motion Canvas / Remotion skills as technique references',
 }
 
+# 0.13.0 (D10): the style question asks for a GENRE; the specifics are a playbook conversation.
+GENRE_OPTIONS = (
+    ('geometric', 'Geometric & flat shapes'),
+    ('line-art', 'Line art & hand-drawn'),
+    ('data-viz', 'Data & infographics — charts, counters, icons'),
+    ('kinetic-type', 'Kinetic typography'),
+    ('3d', '3D & depth'),
+    ('illustrated', 'Illustration & character animation'),
+    ('photo-collage', 'Photo & collage — treated images blended into the scene'),
+    ('generative', 'Abstract & generative — particles, fluid, noise fields'),
+)
+
+# 0.10–0.12 answers stay valid (accepted by validate, honoured, never offered).
+LEGACY_PRESETS = {
+    'text_mode': ('takeover', 'keywords-takeover'),
+    'style': tuple(p for p, _l in STYLE_OPTIONS),
+}
+# Labels for those legacy answers, so a saved 0.12 answer still reads as words (playbook, summary).
+LEGACY_LABELS = {
+    'text_mode': {'takeover': 'Full text with takeovers',
+                  'keywords-takeover': 'Key words with takeovers'},
+    'style': dict(STYLE_OPTIONS),
+}
+LEGACY_STYLE_TO_GENRE = {'line-art': 'line-art', 'bold-shapes': 'geometric', 'data-viz': 'data-viz',
+                         'iconographic': 'data-viz', 'kinetic-type': 'kinetic-type',
+                         '3d-lowpoly': '3d', 'illustrated': 'illustrated'}
+
 
 @dataclass
 class Question:
@@ -63,16 +90,17 @@ DEFAULTED_OPTIONS = {
 
 def questions() -> list:
     return [
+        # 0.13.0 (D8/D19): takeovers are no longer a text option — effective_text_mode infers
+        # them from the density answer.
         Question('text_mode', 'Text on screen',
-                 (('full', 'Full text — every spoken word appears on screen, in sync with the voiceover'),
-                  ('keywords', 'Key words only — just the words that matter appear; the rest is only heard'),
-                  ('takeover', 'Full text with takeovers — the text steps aside for a few seconds whenever a big graphic (a chart, a key number, a full-screen illustration) tells that moment better'),
-                  ('keywords-takeover', 'Key words with takeovers — key words only, plus those full-screen graphic moments'))),
-        Question('style', 'Graphics style', STYLE_OPTIONS),
+                 (('full', 'Full text — every spoken word on screen'),
+                  ('keywords', 'Key words only — the rest is only heard'),
+                  ('none', 'No text — graphics carry everything'))),
         Question('density', 'How many graphics',
                  (('key-moments', 'Key moments — a graphic only where it really adds something'),
                   ('every-chapter', 'Every chapter — at least one graphic per chapter'),
                   ('continuous', 'Continuous — something is always moving alongside the text'))),
+        Question('style', 'Graphics style — genre', GENRE_OPTIONS),
         Question('sfx', 'Sound effects',
                  (('subtle', 'Subtle — soft whooshes and clicks that support the motion'),
                   ('cinematic', 'Cinematic — bigger hits and risers for dramatic moments'),
@@ -130,11 +158,27 @@ def validate_decisions(d) -> None:
             if not v.strip():
                 raise ValueError(f'decisions.{k}: empty text')
             if not legacy:
-                presets = {p for p, _l in qs[k]}
+                presets = {p for p, _l in qs[k]} | set(LEGACY_PRESETS.get(k, ()))
                 if v not in presets:
                     raise ValueError(f'decisions.{k}: unknown choice {v!r} (want one of {sorted(presets)})')
             continue
         raise ValueError(f'decisions.{k}: must be a choice, a list, or {{"other": text}}')
+
+
+def effective_text_mode(p) -> str:
+    """The renderer's internal mode from (text_mode × density), D8/D19: full|keywords gain
+    takeovers unless density is continuous; legacy values map to themselves; a typed
+    {"other": …} is never silently full — keywords-takeover, so manifest picks act (no picks
+    still shows every word)."""
+    d = p.get('decisions') or {}
+    tm, den = d.get('text_mode'), d.get('density')
+    if isinstance(tm, dict):
+        return 'keywords-takeover'
+    if tm in ('full', 'keywords'):
+        if den in ('key-moments', 'every-chapter'):
+            return 'takeover' if tm == 'full' else 'keywords-takeover'
+        return tm
+    return tm if tm in ('none', 'takeover', 'keywords-takeover') else 'full'
 
 
 def skipped(p) -> list:

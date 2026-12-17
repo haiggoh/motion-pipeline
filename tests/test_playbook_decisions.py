@@ -28,7 +28,7 @@ def test_section0_lists_answers_and_other_verbatim(tmp_path):
     brief = 'hand-drawn chalk look, "like a lecture board" — no neon'
     text = _pb(tmp_path, {'style': 'bold-shapes', 'density': {'other': brief}})
     s0 = _section(text, '0 Decisions already made')
-    assert '- Graphics style — Bold shapes' in s0, s0
+    assert '- Graphics style — genre — Bold shapes' in s0, s0   # 0.13: legacy id keeps its label
     assert f'- How many graphics — the user\'s own brief: "{brief}"' in s0, s0
     assert 'Start with questions' not in text
 
