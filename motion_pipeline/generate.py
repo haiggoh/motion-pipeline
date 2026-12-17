@@ -279,8 +279,7 @@ def takeover_js(mode, picks, times, start, end, card_id=None):
         return []
     sel = "document.querySelectorAll('.line')"
     if mode == 'none':
-        out = [f"tl.set({sel}, {{visibility: 'hidden'}}, 0.000);",
-               f"tl.set({sel}, {{visibility: 'visible'}}, {end - start:.3f});"]
+        out = [f"tl.set({sel}, {{visibility: 'hidden'}}, 0.000);"]   # never re-shown (no flash at the cut)
         if card_id:
             out.append(f"tl.set(document.getElementById('{card_id}'), {{visibility: 'hidden'}}, 0.000);")
         return out

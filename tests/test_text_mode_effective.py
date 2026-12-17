@@ -67,8 +67,15 @@ def test_other_text_mode_applies_manifest_picks(tmp_path):
     d = _project(tmp_path, {'text_mode': {'other': 'full takeover no text'}},
                  text={'takeover': [{'from': 'w5', 'to': 'w7'}]})
     pages = _pages(d)
-    hides = [t for html in pages.values() for t in re.findall(HIDE, html)]
-    assert hides, 'takeover picks under a typed text mode were silently ignored'
+    # M1 (gemini-3.8-flash): assert the span itself, not merely "some hide" — a mutant that
+    # hid from 0.000 regardless of the picks passed the old `assert hides`
+    t = {w['id']: w for w in json.load(open(os.path.join(d, 'timing.json')))['words']}
+    sc = next(s for s in json.load(open(os.path.join(d, 'src', 'scenes.json')))
+              if s['start'] <= t['w5']['start'] < s['end'])
+    html = pages[sc['file']]
+    assert re.findall(HIDE, html) == [f"{t['w5']['start'] - sc['start']:.3f}"], re.findall(HIDE, html)
+    assert (f"tl.set(document.querySelectorAll('.line'), {{visibility: 'visible'}}, "
+            f"{t['w7']['end'] - sc['start']:.3f});") in html
 
 
 def test_no_text_hides_all_lines_every_page(tmp_path):
@@ -80,6 +87,8 @@ def test_no_text_hides_all_lines_every_page(tmp_path):
     assert len(pages) == 3, sorted(pages)
     for name, html in pages.items():
         assert '0.000' in re.findall(HIDE, html), f'{name}: lines not hidden from 0.000'
+        # M1: nothing re-shows the text at the page end (a set at end-start could flash a frame)
+        assert "{visibility: 'visible'}" not in html, f'{name}: lines re-shown under No text'
         m = re.search(r'<div id="(card-[^"]+)" class="card">', html)
         assert m, f'{name}: no heading card element'
         card = m.group(1)

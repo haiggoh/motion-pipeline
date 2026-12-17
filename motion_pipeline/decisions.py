@@ -99,7 +99,7 @@ def questions() -> list:
         Question('density', 'How many graphics',
                  (('key-moments', 'Key moments — a graphic only where it really adds something'),
                   ('every-chapter', 'Every chapter — at least one graphic per chapter'),
-                  ('continuous', 'Continuous — something is always moving alongside the text'))),
+                  ('continuous', 'Continuous — something is always moving on screen'))),
         Question('style', 'Graphics style — genre', GENRE_OPTIONS),
         Question('sfx', 'Sound effects',
                  (('subtle', 'Subtle — soft whooshes and clicks that support the motion'),
