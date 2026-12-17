@@ -63,7 +63,11 @@ class GraphicsScreen(SubmenuScreen):
 
     def _fa_widgets(self):
         from textual.widgets import Button
-        if self._fa is not None:
+        if self._fa is not None and self._fa_error:   # found, but its model listing failed
+            yield Static(f'free-agents found at {show_path(str(self._fa.root))}, but listing its '
+                         f'models failed ({self._fa_error}). Restart the app to retry.',
+                         id='fa-install-hint', classes='muted')
+        elif self._fa is not None:
             models = self._fa_models
             top = models[0]['alias'] if models else ''  # '(no keyed models)' option; Select.BLANK is False in Textual 8 (PR #7)
             yield Horizontal(

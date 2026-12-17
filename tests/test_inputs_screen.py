@@ -90,6 +90,24 @@ async def test_language_and_aligner_saved(tmp_path):
         assert pj['language'] == 'en' and pj['aligner'] == 'whisper' and pj['wpm'] == 140
 
 
+@pytest.mark.asyncio
+async def test_aligner_option_names_the_model_it_uses(tmp_path):
+    """0.12.1 (user 2026-12-16): the option printed only 'Whisper (required)' — 'required' is a
+    placeholder, not a model name; the user assumed it meant base without being told. The
+    option names its model (the app's default engine, ggml-base.bin) and says what happens
+    when it is missing. RED on the old label before the fix."""
+    d = mk_project(tmp_path / 'proj')
+    app = MenuApp()
+    async with app.run_test(size=(80, 24)) as pilot:
+        scr = await open_inputs(pilot, app, d)
+        row = scr.query_one('#aligner')
+        prompts = {v: str(p) for p, v in row._options}   # Select._options = (prompt, value)
+        assert 'base' in prompts['whisper'], prompts['whisper']
+        assert 'fallback' in prompts['whisper'], prompts['whisper']
+        r = row.region
+        assert r.y + r.height <= 24, (r, scr.size)     # the row stays fully on-screen at 80x24
+
+
 async def _wait_for(predicate, pilot, tries=60):
     for _ in range(tries):
         await pilot.pause(0.1)
