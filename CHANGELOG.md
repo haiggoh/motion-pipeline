@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.1] — 2026-12-17 — --stills reaches the shipped CLI entry
+
+### Fixed — `--render-test --stills` was unreachable through the installed app
+- The app's launcher runs `python -m motion_pipeline`, whose entry parser forwards a fixed flag
+  set to the render CLI — and it never learned `--stills`, so every `--render-test … --stills …`
+  invocation failed with "unrecognized arguments" through the installed binary while the render
+  CLI's own tests were green. The entry now defines and forwards `--stills`, and rejects
+  `--stills` without `--render-test` (exit 2) instead of opening the menu.
+- Added: a delivery-level test that reaches the flag through the shipped entry (the dogfood run
+  against the installed 0.13.0 copy is what caught it).
+
 ## [0.13.0] — 2026-12-17 — The playbook weaker models can follow — verified catalogues, text-mode decisions, SFX word anchors, render-test stills
 
 ### Changed — the design wizard asks in a learnable order and says what it inferred (D8/D9/D19)

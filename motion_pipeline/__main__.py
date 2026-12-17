@@ -2,7 +2,7 @@
 
 usage: python3 -m motion_pipeline [--help] [--version] [--check-render] [--setup-render]
        [--check-graphics DIR]
-       [--render-test DIR [--section NAME] [--from S] [--to E] [--draft] [--dry-run]]
+       [--render-test DIR [--section NAME] [--from S] [--to E] [--draft] [--dry-run] [--stills LIST]]
        [--set-zone DIR --section NAME --rect x,y,w,h | --clear-zones DIR [--section NAME]]
   (no args)           launch the interactive menu
   --help              print this usage, exit 0
@@ -77,12 +77,17 @@ def main(argv=None):
     ap.add_argument('--from', dest='from_s', type=float, help='with --render-test: span start (s)')
     ap.add_argument('--to', dest='to_s', type=float, help='with --render-test: span end (s)')
     ap.add_argument('--draft', action='store_true', help='with --render-test: draft quality')
+    ap.add_argument('--stills', metavar='LIST',
+                    help='with --render-test: comma-separated word ids and/or seconds — one still '
+                         'each at the word start + 0.25 s (clamped to the word end)')
     ap.add_argument('--set-zone', metavar='DIR',
                     help='set/update the keep-out zone for --section at --rect x,y,w,h in project DIR')
     ap.add_argument('--rect', help='with --set-zone: rect x,y,w,h in frame pixels')
     ap.add_argument('--clear-zones', metavar='DIR',
                     help='remove the keep-out zone for --section in project DIR, or all zones without --section')
     a = ap.parse_args(argv)
+    if a.stills and not a.render_test:
+        ap.error('--stills needs --render-test')   # 0.13.1: else --stills alone would open the TUI
     if a.set_zone or a.clear_zones:
         return _zones_cli(a)
     if a.check_graphics or a.render_test:
@@ -97,6 +102,8 @@ def main(argv=None):
                     args += [flag, str(val)]
             if a.draft:
                 args.append('--draft')
+            if a.stills:
+                args += ['--stills', a.stills]
             if a.dry_run:
                 args.append('--dry-run')
         return render_cli.main(args)

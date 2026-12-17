@@ -84,3 +84,19 @@ def test_render_test_stills_renders_two_stills(tmp_path):
         assert os.path.basename(p) == f'{wid}.png', p
     sdir = os.path.join(d, 'scratch', 'ai-test', 'stills')
     assert sorted(os.listdir(sdir)) == sorted(f'{i}.png' for i in ids)
+
+def test_stills_reaches_the_shipped_cli_entry(tmp_path):
+    """0.13.1: the brew launcher runs `python -m motion_pipeline` — __main__.py forwards a fixed
+    flag set to render_cli.main() and never learned --stills, so the flag died at the delivery
+    point while every unit test went green. Reach the flag through the SHIPPED entry."""
+    d = make_project(str(tmp_path / 'p'))
+    r = subprocess.run([sys.executable, '-m', 'motion_pipeline', '--render-test', d,
+                        '--stills', 'w999'], capture_output=True, text=True, cwd=ROOT)
+    # forwarded and judged by render_cli (its message), not rejected by the entry's parser
+    assert r.returncode == 2, (r.stdout, r.stderr)
+    assert 'unrecognized arguments' not in r.stderr, r.stderr
+    assert 'w999' in r.stderr, r.stderr
+    r2 = subprocess.run([sys.executable, '-m', 'motion_pipeline', '--stills', 'w1'],
+                        capture_output=True, text=True, cwd=ROOT)
+    assert r2.returncode == 2, (r2.stdout, r2.stderr)   # without --render-test, at the entry too
+    assert 'stills' in r2.stderr, r2.stderr
