@@ -1,0 +1,378 @@
+{
+ "_comment": "Verified 2026-12-17 (GitHub REST stars/licence + README read); rows written by a free dispatch (gemini-3.8-flash), 3 spot-checked. Excluded: feitangyuan/onetake (PolyForm Noncommercial), refaxD/DesignBookmark-Motion-SKILL and remotion-dev/skills (no licence file). 2026-12-17 user review added sculta + the gap list (gsap-skills, hyperframes, motionmaxxing, motion2code, charlie947, Barty-Bart, frankxai index); Remotion listed as a reference with its company-licence condition. genres [] = any genre. phase: design (storyboard + style frame), build (page code), assets (figures/meshes), reference (study only). Later the same day: impeccable, lemo-opuscar (NC docs with an explicit commercial-film permission, quoted in commercial_use), huashu-art-motion.",
+ "entries": [
+  {
+   "name": "Awesome DESIGN.md",
+   "repo_or_url": "https://github.com/VoltAgent/awesome-design-md",
+   "genres": [],
+   "what": "Curated DESIGN.md design system specifications analyzed from popular websites for UI generation.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 141561,
+   "phase": "design"
+  },
+  {
+   "name": "Taste Skill",
+   "repo_or_url": "https://github.com/Leonxlnx/taste-skill",
+   "genres": [],
+   "what": "Agent skill providing art direction, reference images, and browser quality checks for web page builds.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 130024,
+   "phase": "design"
+  },
+  {
+   "name": "Impeccable",
+   "repo_or_url": "https://github.com/pbakaus/impeccable",
+   "genres": [],
+   "phase": "design",
+   "stars": 127380,
+   "licence": "Apache-2.0",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "what": "Design vocabulary for agents: polish, bolder, critique and audit passes that catch AI slop before it ships."
+  },
+  {
+   "name": "Hallmark",
+   "repo_or_url": "https://github.com/Nutlope/hallmark",
+   "genres": [],
+   "what": "Design skill with fifty themes and browser lint rules for designed, non-generic layouts.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 70859,
+   "phase": "design"
+  },
+  {
+   "name": "unslop",
+   "repo_or_url": "https://github.com/heydamir/unslop",
+   "genres": [],
+   "what": "Skill that transforms generic AI-generated interface code into structured, designed web UI layouts.",
+   "licence": "CC-BY-4.0",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 30953,
+   "phase": "design"
+  },
+  {
+   "name": "Lemo-Opuscar",
+   "repo_or_url": "https://github.com/lemomo-ai/lemo-opuscar",
+   "genres": [],
+   "phase": "design",
+   "stars": 30367,
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "licence": "Lemo-Opuscar terms: code MIT; STYLE.md docs CC BY-NC 4.0 plus an added permission to follow them for a film",
+   "commercial_use": "LICENSE, \"FILMS YOU MAKE\": \"Films you make with the library are yours, commercial films included, and need no credit\"; never bundle or resell the docs",
+   "what": "99 film styles made in code, each a STYLE.md plus a demo film; built for strong Claude models."
+  },
+  {
+   "name": "motionmaxxing",
+   "repo_or_url": "https://github.com/Tejashmakwana/motionmaxxing",
+   "genres": [],
+   "phase": "design",
+   "stars": 2279,
+   "licence": "Apache-2.0",
+   "fits_hyperframes": "technique-reference",
+   "what": "Motion taste: turns flat, slide-like AI videos into continuous, designed motion.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "HyperFrames",
+   "repo_or_url": "https://github.com/heygen-com/hyperframes",
+   "genres": [],
+   "phase": "build",
+   "stars": 108721,
+   "licence": "Apache-2.0",
+   "fits_hyperframes": "yes",
+   "what": "The renderer mp uses; its own skills (`hyperframes skills`) are the closest fit for page code.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "GSAP skills (official)",
+   "repo_or_url": "https://github.com/greensock/gsap-skills",
+   "genres": [],
+   "phase": "build",
+   "stars": 20044,
+   "licence": "MIT",
+   "fits_hyperframes": "yes",
+   "what": "Official GreenSock skills: correct GSAP timelines, eases and plugins — every mp graphic is a GSAP timeline.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "huashu-art-motion",
+   "repo_or_url": "https://github.com/alchaincyf/huashu-art-motion",
+   "genres": [
+    "illustrated",
+    "line-art",
+    "generative",
+    "photo-collage"
+   ],
+   "phase": "build",
+   "stars": 8816,
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "what": "36 art styles and 9 explainer animation grammars that make paintings move in code (skill text mostly Chinese)."
+  },
+  {
+   "name": "Transitions.dev",
+   "repo_or_url": "https://github.com/Jakubantalik/transitions.dev",
+   "genres": [
+    "geometric",
+    "kinetic-type",
+    "line-art"
+   ],
+   "what": "Reusable CSS transition snippets and agent skill for generating UI, text, and wireframe transitions.",
+   "licence": "Transitions.dev License (commercial use allowed, see LICENSE)",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 6912,
+   "phase": "build"
+  },
+  {
+   "name": "Three.js Skills",
+   "repo_or_url": "https://github.com/CloudAI-X/threejs-skills",
+   "genres": [
+    "3d"
+   ],
+   "what": "Skills providing verified Three.js r186 and React Three Fiber knowledge for 3D graphics generation.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 5336,
+   "phase": "build"
+  },
+  {
+   "name": "Bang Motion",
+   "repo_or_url": "https://github.com/bangtutorial/bang-motion",
+   "genres": [
+    "kinetic-type",
+    "geometric",
+    "photo-collage"
+   ],
+   "what": "Agent skill creating complete single-file HTML motion graphics, openers, explainers, and promos.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes",
+   "stars": 3810,
+   "phase": "build"
+  },
+  {
+   "name": "Motion Skills",
+   "repo_or_url": "https://github.com/iart-ai/motion-skills",
+   "genres": [
+    "kinetic-type",
+    "data-viz",
+    "3d"
+   ],
+   "what": "56 skills teaching agents to produce kinetic typography, animated charts, WebGL, and video explainers.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 3237,
+   "phase": "build"
+  },
+  {
+   "name": "motion-graphics (Barty-Bart)",
+   "repo_or_url": "https://github.com/Barty-Bart/motion-graphics",
+   "genres": [
+    "kinetic-type",
+    "geometric"
+   ],
+   "phase": "build",
+   "stars": 1842,
+   "licence": "MIT",
+   "fits_hyperframes": "technique-reference",
+   "what": "Motion-graphics skills for Claude Code and Codex.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "motion-graphics-skills (charlie947)",
+   "repo_or_url": "https://github.com/charlie947/motion-graphics-skills",
+   "genres": [
+    "kinetic-type",
+    "geometric",
+    "data-viz"
+   ],
+   "phase": "build",
+   "stars": 1047,
+   "licence": "MIT",
+   "fits_hyperframes": "technique-reference",
+   "what": "13 skills for launch-grade motion graphics, every frame in code.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "isostory",
+   "repo_or_url": "https://github.com/Resanso/isostory",
+   "genres": [
+    "line-art",
+    "kinetic-type",
+    "geometric",
+    "data-viz"
+   ],
+   "what": "Skill for building isometric storytelling motion graphics with kinetic typography and video rendering.",
+   "licence": "NOASSERTION",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 2,
+   "phase": "build"
+  },
+  {
+   "name": "Anatomy",
+   "repo_or_url": "https://github.com/wheresryan22/anatomy",
+   "genres": [
+    "line-art",
+    "illustrated",
+    "3d",
+    "geometric"
+   ],
+   "what": "Agent skill generating interactive isometric SVG illustrations of machines with optional WebGL.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 31670,
+   "phase": "assets"
+  },
+  {
+   "name": "Sculta",
+   "repo_or_url": "https://github.com/wrong-nebula/sculta",
+   "genres": [
+    "3d"
+   ],
+   "phase": "assets",
+   "stars": 30087,
+   "licence": "GPL-3.0",
+   "fits_hyperframes": "technique-reference",
+   "what": "Tiny headless 3D modelling engine for agents (CLI/WASM/MCP): model a mesh, export GLB, show it with three.js.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "hairline",
+   "repo_or_url": "https://github.com/lucasmarkes/hairline",
+   "genres": [
+    "line-art",
+    "geometric"
+   ],
+   "what": "Library of 33 interactive isometric line figures that respond to pointer movement in the DOM.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 5038,
+   "phase": "assets"
+  },
+  {
+   "name": "Remotion",
+   "repo_or_url": "https://github.com/remotion-dev/remotion",
+   "genres": [
+    "kinetic-type",
+    "data-viz",
+    "3d"
+   ],
+   "phase": "reference",
+   "stars": 79888,
+   "licence": "Remotion License: free for individuals, companies up to 3 employees and non-profits; larger companies need a company licence",
+   "fits_hyperframes": "technique-reference",
+   "what": "A separate React video renderer: borrow techniques, never its runtime (and check its licence for client work).",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "Astryx",
+   "repo_or_url": "https://github.com/meta/astryx",
+   "genres": [
+    "geometric"
+   ],
+   "what": "Open source customizable React design system with 150+ accessible UI components and CLI setup.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 36474,
+   "phase": "reference"
+  },
+  {
+   "name": "Motion Canvas",
+   "repo_or_url": "https://github.com/motion-canvas/motion-canvas",
+   "genres": [
+    "geometric",
+    "line-art"
+   ],
+   "what": "TypeScript generator library and real-time preview editor for programming synchronized vector animation.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 21237,
+   "phase": "reference"
+  },
+  {
+   "name": "Claude Animated Shorts",
+   "repo_or_url": "https://github.com/mromidev/claude-animated-shorts",
+   "genres": [
+    "3d",
+    "illustrated",
+    "line-art"
+   ],
+   "what": "Skill and templates for generating vertical 2D-in-3D animated story videos with Three.js and Remotion.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 7122,
+   "phase": "reference"
+  },
+  {
+   "name": "MotionClone",
+   "repo_or_url": "https://github.com/blixvip/MotionClone",
+   "genres": [
+    "geometric",
+    "kinetic-type"
+   ],
+   "what": "Tool to reconstruct reference motion graphics videos into editable HyperFrames projects.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 742,
+   "phase": "reference"
+  },
+  {
+   "name": "motion2code",
+   "repo_or_url": "https://github.com/lovisdotio/motion2code",
+   "genres": [
+    "geometric",
+    "line-art",
+    "kinetic-type"
+   ],
+   "phase": "reference",
+   "stars": 383,
+   "licence": "MIT",
+   "fits_hyperframes": "technique-reference",
+   "what": "Rebuilds a motion-design reference video as looping SVG + GSAP code.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "awesome-motion-design-agent-skills",
+   "repo_or_url": "https://github.com/frankxai/awesome-motion-design-agent-skills",
+   "genres": [],
+   "phase": "reference",
+   "stars": 358,
+   "licence": "CC0-1.0",
+   "fits_hyperframes": "technique-reference",
+   "what": "Curated index of motion skills (GSAP, Motion, Remotion, Lottie, Rive) — the place to look beyond this list.",
+   "verified": "2026-12-17"
+  },
+  {
+   "name": "UI Clone Skills",
+   "repo_or_url": "https://github.com/voidmatcha/ui-clone-skills",
+   "genres": [
+    "geometric",
+    "kinetic-type"
+   ],
+   "what": "Agent plugin extracting motion parameters and CSS from live URLs to reconstruct React and Tailwind UI.",
+   "licence": "Apache-2.0",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 23,
+   "phase": "reference"
+  }
+ ]
+}

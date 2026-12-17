@@ -1,0 +1,43 @@
+{
+ "_comment": "Licences read from each library's own site 2026-12-17. Excluded: unDraw (its licence prohibits automated linking/downloading and AI use).",
+ "entries": [
+  {
+   "name": "Open Peeps",
+   "repo_or_url": "https://www.openpeeps.com/",
+   "genres": [
+    "illustrated",
+    "line-art"
+   ],
+   "what": "Hand-drawn people built from vector parts (arms, legs, faces) you mix and match.",
+   "licence": "CC0-1.0",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "Humaaans",
+   "repo_or_url": "https://www.humaaans.com/",
+   "genres": [
+    "illustrated",
+    "geometric"
+   ],
+   "what": "Mix-and-match flat people: swap hair, tops and pants; rotate and pose the body parts.",
+   "licence": "CC0-1.0",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "Blush",
+   "repo_or_url": "https://blush.design/",
+   "genres": [
+    "illustrated",
+    "geometric",
+    "line-art"
+   ],
+   "what": "Illustration collections by many artists, customisable in the browser, exported as SVG/PNG.",
+   "licence": "Blush License (free, commercial use, no attribution required; no competing service)",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  }
+ ],
+ "generated_route": "If your environment offers image generation: generate the figure, vectorise it, and split it into parts (head, torso, upper arm, forearm, hand) so each part can be rigged and moved on its own."
+}

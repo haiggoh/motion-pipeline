@@ -1,0 +1,52 @@
+{
+ "_comment": "D12 sources, licence statements read from each site 2026-12-17. Not listed (page unreadable without JavaScript, or no open-access claim): metmuseum.org, si.edu/openaccess, nga.gov, europeana.eu, digitalcollections.nypl.org, archive.org (mixed rights per item).",
+ "entries": [
+  {
+   "name": "Wikimedia Commons",
+   "repo_or_url": "https://commons.wikimedia.org/",
+   "genres": [
+    "photo-collage",
+    "illustrated"
+   ],
+   "what": "Free media only; each file states its own licence — use public domain / CC0 / CC BY and credit as stated.",
+   "licence": "per file: public domain, CC0 or CC BY only",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "Rijksmuseum",
+   "repo_or_url": "https://www.rijksmuseum.nl/en/rijksstudio",
+   "genres": [
+    "photo-collage",
+    "illustrated"
+   ],
+   "what": "Collection images marked Public Domain or CC0 under the copyright notice.",
+   "licence": "per item: Public Domain or CC0 only",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "Library of Congress — Free to Use and Reuse",
+   "repo_or_url": "https://www.loc.gov/free-to-use/",
+   "genres": [
+    "photo-collage"
+   ],
+   "what": "Curated sets the Library believes free of copyright restrictions.",
+   "licence": "public domain / no known restrictions (per set)",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "NASA Images and Media",
+   "repo_or_url": "https://images.nasa.gov/",
+   "genres": [
+    "photo-collage",
+    "generative"
+   ],
+   "what": "NASA imagery, generally not under copyright; never use the NASA insignia, logotype or identifiers.",
+   "licence": "generally not subject to US copyright (insignia and logos excluded)",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  }
+ ]
+}

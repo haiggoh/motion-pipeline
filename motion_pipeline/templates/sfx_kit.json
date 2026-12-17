@@ -1,0 +1,81 @@
+{
+ "_comment": "Recorded sources first (user rule 2026-12-16: a whoosh is a recorded transition, never synthesised noise). Verified 2026-12-17. Excluded as whoosh sources: wyzowl/sfx-kit (every sound synthesised by code, README) and owoevan-dev/sfx-skill (synthesis-first designer). Sonniss GDC not listed: its licence page could not be read (JS-only).",
+ "roles": [
+  {
+   "role": "whoosh / swish",
+   "use": "movement: an element entering, leaving or sliding",
+   "search": [
+    "whoosh",
+    "swish",
+    "cloth swish",
+    "air pass by"
+   ]
+  },
+  {
+   "role": "soft impact",
+   "use": "emphasis: a shape landing, a number locking in",
+   "search": [
+    "soft impact",
+    "thud",
+    "wood knock"
+   ]
+  },
+  {
+   "role": "riser",
+   "use": "the build into a big graphic moment or takeover",
+   "search": [
+    "riser",
+    "swell",
+    "reverse cymbal"
+   ]
+  },
+  {
+   "role": "tick",
+   "use": "counters and small steps",
+   "search": [
+    "tick",
+    "click",
+    "clock tick"
+   ]
+  },
+  {
+   "role": "ambient bed (optional)",
+   "use": "a low bed under a continuous piece",
+   "search": [
+    "room tone",
+    "ambient drone soft"
+   ]
+  }
+ ],
+ "entries": [
+  {
+   "name": "Freesound (CC0 filter)",
+   "repo_or_url": "https://freesound.org/",
+   "genres": [],
+   "what": "Large library of recorded sounds; search with the \"Creative Commons 0\" licence filter.",
+   "licence": "per sound: use CC0 or CC BY (credit the author) only",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "yes"
+  },
+  {
+   "name": "freesound-python",
+   "repo_or_url": "https://github.com/MTG/freesound-python",
+   "genres": [],
+   "what": "Python client for the Freesound API: scripted search and download with a licence filter.",
+   "licence": "MIT",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 160
+  },
+  {
+   "name": "SoundKit",
+   "repo_or_url": "https://github.com/soundza/soundkit",
+   "genres": [],
+   "what": "225 non-AI CC0 video sound effects (whooshes, hits, risers) with a hit point per sound.",
+   "licence": "MIT code, CC0 audio",
+   "verified": "2026-12-17",
+   "fits_hyperframes": "technique-reference",
+   "stars": 28
+  }
+ ]
+}

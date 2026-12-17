@@ -50,9 +50,9 @@ def test_playbook_sections_present(tmp_path):
     # 0.9.0 Part C: section 0 is generated from the in-app decisions; sections 10 (text modes)
     # and 11 (skills) were added by Tasks 7-8; 0.11.5 inserted the storyboard as section 1, so
     # every later section number moved up by one (skills is now §12)
-    for h in ('## 0 Decisions already made', '## 1 Storyboard first', '## 2 The three zones',
+    for h in ('## 0 Decisions already made', '## 1 Read the text first', '## 2 The three zones',
               '## 3 Files and manifest', '## 4 The page API + mp_lib', '## 5 Timing rules',
-              '## 6 Layout rules', '## 7 Determinism rules', '## 8 Sound effects',
+              '## 6 Layout rules', '## 7 Determinism rules', '## 8 Sound design',
               '## 9 Check your work', '## 10 Done criteria + hand back',
               '## 11 Text modes and keep-out zones', '## 12 Skills'):
         assert h in text, h
@@ -104,7 +104,8 @@ def _pb7(tmp_path, dec=None):
 def test_style_hint_reaches_playbook(tmp_path):
     """The chosen style's skill hint must reach the rendered playbook (the AI reads it there)."""
     text = _pb7(tmp_path, {'style': '3d-lowpoly'})
-    assert 'Three.js' in text and '`three`' in text, 'style hint missing from the playbook'
+    # 0.13.0 (D11): hints are catalogue rows — legacy 3d-lowpoly maps to the 3d genre
+    assert 'https://github.com/CloudAI-X/threejs-skills' in text, 'style hint missing from the playbook'
 
 
 def test_skill_lookup_needs_two_consents(tmp_path):

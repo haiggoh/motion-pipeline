@@ -91,7 +91,9 @@ def test_wrapup_asks_before_deleting_test_renders(tmp_path):
     ('keywords-takeover', ['"keywords":', '"takeover":'], []),
 ])
 def test_text_mode_section_follows_decision(tmp_path, mode, has, lacks):
-    s10 = _section(_pb(tmp_path, {'text_mode': mode}, name=mode), '11 Text modes and keep-out zones')
+    # 0.13.0 (D8): full/keywords mean "no takeovers" only with continuous density
+    dec = {'text_mode': mode, **({'density': 'continuous'} if mode in ('full', 'keywords') else {})}
+    s10 = _section(_pb(tmp_path, dec, name=mode), '11 Text modes and keep-out zones')
     for h in has:
         assert h in s10, (mode, h, s10)
     for x in lacks:

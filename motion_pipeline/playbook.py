@@ -1,14 +1,123 @@
 """playbook.py — render the menu-owned MOTION_GRAPHICS_PLAYBOOK.md into a project with live
 facts (Task 22). Regenerated on every visit to the step and every Save inputs — hand edits are
 overwritten on purpose."""
+import math
 import os
+import re
 
 from . import project as project_mod
 from .util import load_json, read_text
 
-TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates',
-                        'motion_graphics_playbook.md')
+TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
+TEMPLATE = os.path.join(TEMPLATES, 'motion_graphics_playbook.md')
 OUT_NAME = 'MOTION_GRAPHICS_PLAYBOOK.md'
+
+# 0.13.0 (D11/D12/D27/D30): a weak model follows a wrong pointer faithfully, so only verified,
+# commercially usable catalogue rows are ever printed
+_NONCOMMERCIAL = re.compile(r'non-?commercial|\bby-nc\b|\bnc\b', re.IGNORECASE)
+
+
+def load_catalogue(name, path=None):
+    """Entries of templates/<name>.json that may be printed: `licence` and `verified` present,
+    and no non-commercial licence — unless `commercial_use` quotes the clause that allows
+    commercial film-making (a licence that restricts only redistribution of its docs)."""
+    d = load_json(path or os.path.join(TEMPLATES, name + '.json'))
+    out = []
+    for e in d.get('entries', []):
+        lic, ver = e.get('licence'), e.get('verified')
+        if not (isinstance(lic, str) and lic.strip() and isinstance(ver, str) and ver.strip()):
+            continue
+        if _NONCOMMERCIAL.search(lic) and not str(e.get('commercial_use', '')).strip():
+            continue
+        out.append(e)
+    return out
+
+
+_PERMISSIVE = ('MIT', 'Apache-2.0', 'CC0-1.0', 'BSD-3-Clause')
+
+
+def _entry_line(e, short=False):
+    """short: name + url, plus the licence whenever it is not a plain permissive one (GPL,
+    company conditions and caveats always show)."""
+    if short:
+        lic = '' if e['licence'] in _PERMISSIVE else f' ({e["licence"]})'
+        return f'- {e["name"]} — {e["repo_or_url"]}{lic}'
+    stars = f'{e["stars"] / 1000:.1f}k★, ' if e.get('stars', 0) >= 1000 else (
+        f'{e["stars"]}★, ' if e.get('stars') else '')
+    return f'- {e["name"]} — {e["repo_or_url"]} ({stars}{e["licence"]}): {e["what"]}'
+
+
+def _beats_minimum(density, scene_duration_s, first_page=True, text_mode=None):
+    """D13: the minimum number of graphic beats a scene needs. continuous (and No text, whatever
+    the density) → max(3, ceil(d/6)); every-chapter → max(1, ceil(d/15)) on a chapter's first
+    page, else 0; key-moments or unanswered → 0 (≤ 3 per chapter, each justified)."""
+    d = max(0.0, float(scene_duration_s))
+    if text_mode == 'none' or density == 'continuous':
+        return max(3, math.ceil(d / 6))
+    if density == 'every-chapter':
+        return max(1, math.ceil(d / 15)) if first_page else 0
+    return 0
+
+
+def _said(texts, cap=400):
+    """The scene's spoken words verbatim, capped (…)."""
+    s = ' '.join(texts)
+    return s if len(s) <= cap else s[:cap].rstrip() + '…'
+
+
+_PHASES = (('design', 'Design — while storyboarding and for the style frame (any genre)'),
+           ('build', 'Build — page code'), ('assets', 'Assets — figures, meshes'),
+           ('reference', 'Study only — separate renderers, or tools that need a reference video'))
+
+
+def _genre_section(p):
+    """D10/D11: the genre → specifics conversation, data-driven from skills_catalogue.json."""
+    from . import decisions
+    v = (p.get('decisions') or {}).get('style')
+    labels = dict(decisions.GENRE_OPTIONS)
+    genre = decisions.LEGACY_STYLE_TO_GENRE.get(v, v) if isinstance(v, str) else None
+    rows = load_catalogue('skills_catalogue')
+    out = []
+    if genre in labels:
+        out.append(f'Genre: {labels[genre]} — a direction, not a spec. Propose 2 technique options '
+                   'tied to THIS text, ask ONE sharpening question, then build on the answer.')
+        picked = [e for e in rows if not e['genres'] or genre in e['genres']]
+    else:
+        if isinstance(v, dict):
+            out.append(f'Genre: the user\'s own brief: "{v["other"]}". Map it onto its 1–2 closest '
+                       'genres, say which and why, and look up skills for it (section 12).')
+            out.append('Genres: ' + ' · '.join(labels.values()))   # skipped: section 0 lists them
+        else:
+            out.append('Genre was skipped — ask it (section 0), recommend ONE with a reason tied to '
+                       'THIS text.')
+        picked = rows
+    for ph, title in _PHASES:
+        es = [e for e in picked if e['phase'] == ph]
+        if es:
+            out.append(f'{title}:')
+            # no genre yet: every row short (the 1.4x length bound); a saved genre shows full rows
+            out += [_entry_line(e, short=(ph == 'reference' or genre not in labels)) for e in es]
+    out.append('Or something beyond these — search (section 12).')
+    return '\n'.join(out)
+
+
+def _asset_section():
+    """D27: the asset route for illustration genres (always printed: any genre can show people)."""
+    ill = load_catalogue('illustration_sources')
+    gen = load_json(os.path.join(TEMPLATES, 'illustration_sources.json'))['generated_route']
+    return '\n'.join(['Licensed vector libraries (verify the licence line before use):',
+                      *[_entry_line(e, short=True) for e in ill], f'- Or, {gen[0].lower() + gen[1:]}'])
+
+
+def _images_section():
+    return '\n'.join(_entry_line(e, short=True) for e in load_catalogue('image_sources'))
+
+
+def _sfx_section():
+    kit = load_json(os.path.join(TEMPLATES, 'sfx_kit.json'))
+    roles = [f'- {r["role"]}: {", ".join(r["search"])}' for r in kit['roles']]
+    return '\n'.join(['Roles (search terms):', *roles, 'Recorded sources:',
+                      *[_entry_line(e, short=True) for e in load_catalogue('sfx_kit')]])
 
 
 def _decisions_sections(p, chapter_names):
@@ -32,17 +141,10 @@ def _decisions_sections(p, chapter_names):
             elif q.multi:                       # legacy chapters given as free text
                 made.append(f'- {q.title} — the user\'s own brief: "{v}"')
             else:
-                line = f'- {q.title} — {labels.get(v, v)}'
-                if q.id == 'style' and v in decisions.STYLE_SKILL_HINTS:
-                    line += f' (skill hint: {decisions.STYLE_SKILL_HINTS[v]})'
-                made.append(line)
+                made.append(f'- {q.title} — {labels.get(v, v)}')
         elif q.id in skipped:
             pick = 'pick any' if q.multi else 'pick one'
-            if q.id == 'style':
-                opt_txt = ' / '.join(f'{lbl} — {decisions.STYLE_SKILL_HINTS.get(pid, "built-ins")}'
-                                     for pid, lbl in opts)
-            else:
-                opt_txt = ' / '.join(lbl for _id, lbl in opts)
+            opt_txt = ' / '.join(lbl for _id, lbl in opts)
             ask.append(f'- {q.title} (`{q.id}`, {pick}): ' + opt_txt + ' / something else')
     return ('\n'.join(made + decisions.defaulted_lines(p))
             or '(none yet — every question below is open)',
@@ -60,8 +162,20 @@ _TAKEOVER_HOW = ('- Takeovers: add `"takeover": [{"from": "w88", "to": "w101"}]`
 
 
 def _text_mode_section(p):
-    """part 2 Task 7: section 10, rendered from decisions.text_mode (the Task 6 "text" key)."""
+    """part 2 Task 7: section 11, rendered from decisions.text_mode (the Task 6 "text" key);
+    0.13.0 (D8/D19): No text, and takeovers inferred from the density answer."""
+    from . import decisions
     v = p.get('decisions', {}).get('text_mode')
+    den = p.get('decisions', {}).get('density')
+    if v == 'none':
+        return ('Text mode: no text — the app hides every line and heading card; your graphics '
+                'carry every moment. Write no "text" key.')
+    if v in ('full', 'keywords') and den is None:
+        base = 'full text' if v == 'full' else 'key words only'
+        return (f'Text mode: {base}. Takeovers depend on the density answer — ask it (section 0): '
+                'key moments / every chapter → takeovers allowed; continuous → no takeovers.\n'
+                + (f'{_KEYWORDS_HOW}\n' if v == 'keywords' else '') + f'{_TAKEOVER_HOW}')
+    v = decisions.effective_text_mode(p) if v in ('full', 'keywords') else v
     shape = ('Shape: `"text": {...}` next to `"graphics"` in `ai_graphics/manifest.json`; word ids '
              'only, never seconds. `--check-graphics` validates the ids and warns when the mode '
              'has no picks yet (then full text renders).')
@@ -129,6 +243,8 @@ def write_playbook(project_dir):
     words = load_json(tr_path)['words'] if os.path.isfile(tr_path) else []
     rows = []
     by_id = {w['id']: i for i, w in enumerate(words)}
+    dec = p.get('decisions') or {}
+    seen_chapters = set()
     for s in scenes:
         if s.get('words') and s['words'][0] in by_id and s['words'][1] in by_id:
             # 0.8.3 (D1'): a paginated page — match words by the entry's [first, last] range
@@ -145,8 +261,13 @@ def write_playbook(project_dir):
                  else f"section `{s['name']}`")
         if root and root != ch:
             label += f" (transcript chapter `{root}`)"
+        first_page = (ch or s['name']) not in seen_chapters
+        seen_chapters.add(ch or s['name'])
+        beats = _beats_minimum(dec.get('density'), s['end'] - s['start'], first_page,
+                               dec.get('text_mode'))
         rows.append(f"- `{s['file']}` — {label}: {s['start']:.2f}s–{s['end']:.2f}s "
-                    f"({s['end'] - s['start']:.2f}s), first word `{first}`, last `{last}`")
+                    f"({s['end'] - s['start']:.2f}s), first word `{first}`, last `{last}`; "
+                    f"needs ≥ {beats} beats; what is said: \"{_said([w['text'] for w in ws])}\"")
     scene_table = '\n'.join(rows) or '(no scenes yet — save timings in step 3 first)'
     zones = project_mod.active_zones(p)
     by_scene = {}
@@ -183,6 +304,8 @@ def write_playbook(project_dir):
         'decisions_made': decisions_made, 'ask_only': ask_only,
         'text_mode_section': _text_mode_section(p),
         'skills_section': _skills_section(p, known_skills),
+        'genre_section': _genre_section(p), 'asset_section': _asset_section(),
+        'images_section': _images_section(), 'sfx_section': _sfx_section(),
     }.items():
         text = text.replace('{' + key + '}', str(val))
     out = os.path.join(project_dir, OUT_NAME)
