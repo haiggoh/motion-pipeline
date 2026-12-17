@@ -143,8 +143,10 @@ def test_takeover_mode_with_only_keyword_picks_warns(tmp_path):
     r = _check_graphics(d)
     assert ("check-graphics: warning: text_mode 'takeover' is set but manifest.json has no "
             '"takeover" picks — full text renders') in r.stdout, r.stdout
-    assert r.returncode == 0, r.stderr
-    assert '"keywords" picks' not in r.stdout                           # stale other-kind picks ignored
+    # 0.13 D20 supersedes 0.12's "stale other-kind picks are ignored": the check now FAILS
+    assert r.returncode == 1, r.stderr
+    assert ("check-graphics: text.keywords picks are ignored: text mode is 'takeover'") in r.stderr, r.stderr
+    assert '"keywords" picks' not in r.stdout                           # the error is stderr, not a warning
 
 
 def test_cross_page_takeover_clamps_per_page(tmp_path):

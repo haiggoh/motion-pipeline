@@ -366,17 +366,39 @@ def prepare_inputs(project_dir, progress=None):
     return p
 
 
+_MODE_WHY = {
+    'full': 'full text shows every word',
+    'keywords': 'only the picked key words show; takeovers never run',
+    'takeover': 'takeovers replace whole lines; key words never show',
+}
+
+
+def _other_no_picks_msg(dec):
+    return (f'text mode "other: {dec.get("other", "")}" has no text picks — every spoken word '
+            'will show (pick a preset, or add text.takeover/keywords picks)')
+
+
 def _text_mode_warnings(project_dir, p, model, picks):
-    """part 2 Task 6: warn (stdout, exit code unchanged) when the CURRENT text_mode lacks picks of
-    its kind, and name key-words pages that hold no key word. Stale other-kind picks are ignored."""
+    """part 2 Task 6 + 0.13 Task 5 (D20/D19): prints the CURRENT text_mode's pick warnings on
+    stdout (exit code unchanged) and RETURNS the ignored-picks ERRORS for --check-graphics to
+    turn into exit 1. A typed {"other": …} with no picks warns (never silently full); 'none'
+    never errors nor needs picks (D19). Stale other-kind picks are ignored."""
     from .generate import KEYWORD_MODES, TAKEOVER_MODES, text_mode
     mode = text_mode(p)
+    errors = []
+    if mode in ('full', 'keywords') and picks['takeover']:
+        errors.append(f"text.takeover picks are ignored: text mode is '{mode}' ({_MODE_WHY[mode]})")
+    if mode in ('full', 'takeover') and picks['keywords']:
+        errors.append(f"text.keywords picks are ignored: text mode is '{mode}' ({_MODE_WHY[mode]})")
+    dec = p.get('decisions') or {}
+    if isinstance(dec.get('text_mode'), dict) and not picks['keywords'] and not picks['takeover']:
+        print(f'check-graphics: warning: {_other_no_picks_msg(dec["text_mode"])}')
     for kind, modes in (('keywords', KEYWORD_MODES), ('takeover', TAKEOVER_MODES)):
         if mode in modes and mode != 'none' and not picks[kind]:   # 'none' needs no picks (D19)
             print(f"check-graphics: warning: text_mode '{mode}' is set but manifest.json has no "
                   f'"{kind}" picks — full text renders')
     if mode not in KEYWORD_MODES or not picks['keywords']:
-        return
+        return errors
     # pages from the last generate (src/scenes.json), else one page per chapter
     sp = os.path.join(project_dir, 'src', 'scenes.json')
     idx = {w['id']: i for i, w in enumerate(model['words'])}
@@ -392,6 +414,7 @@ def _text_mode_warnings(project_dir, p, model, picks):
     if bare:
         print(f'check-graphics: warning: no key word on page(s) {", ".join(bare)} — '
               'their text block stays empty')
+    return errors
 
 
 def check_graphics(project_dir):
@@ -412,11 +435,11 @@ def check_graphics(project_dir):
     except (ValueError, OSError, json.JSONDecodeError) as e:
         print(f'check-graphics: project error: {e}', file=sys.stderr)
         return 3
-    _text_mode_warnings(project_dir, p, model, picks)
+    _ignored_picks = _text_mode_warnings(project_dir, p, model, picks)
     # every ai_graphics file must be referenced by a manifest entry
     gdir = os.path.join(project_dir, ai_layer.DIR)
     referenced = {g['file'] for g in entries if g.get('file')}  # shapes: entries reference no file
-    problems = []
+    problems = list(_ignored_picks)
     # determinism lint (waypoint optional-check-graphics, user-approved 2026-11-19): the
     # renderer seeks frames, so AI scripts must not use rAF/timers/Date/unseeded random or
     # the network. MP.random(seed) is the seeded path and must NOT trip the Math.random rule.
@@ -429,11 +452,21 @@ def check_graphics(project_dir):
         (_re.compile(r'\bMath\.random\s*\('), 'unseeded Math.random (use MP.random(seed))'),
         (_re.compile(r'\b(fetch|XMLHttpRequest|WebSocket|sendBeacon)\b|\bimport\s*\('), 'network'),
     ]
+    # 0.13 Task 5 (D12): an image loaded by a DECLARED graphic counts as referenced — the
+    # manifest's file field is .html/.js only, so images are referenced from the graphic's source.
+    _img_re = _re.compile(r'\bimages/[A-Za-z0-9._-]+\b')
+    for _rel in sorted(referenced):
+        _src = os.path.join(gdir, _rel)
+        if _src.endswith(('.html', '.js')) and os.path.isfile(_src):
+            with open(_src, encoding='utf-8') as _fh:
+                referenced.update(m.group(0) for m in _img_re.finditer(_fh.read()))
+    problems.extend(ai_layer.image_licence_problems(project_dir))
     if os.path.isdir(gdir):
         for root, _, files in os.walk(gdir):
             for f in files:
                 rel = os.path.relpath(os.path.join(root, f), gdir)
-                if rel.startswith('sfx/') or rel in ('manifest.json', os.path.basename(skills_registry.SKILLS_FILE)):
+                if rel.startswith('sfx/') or rel in ('manifest.json', 'images/LICENSES.md',
+                                                     os.path.basename(skills_registry.SKILLS_FILE)):
                     continue
                 if rel not in referenced:
                     problems.append(f'unreferenced file: {rel}')
@@ -651,6 +684,26 @@ def prepare_test_project(project_dir):
     return scratch
 
 
+def _other_mode_warning(project_dir, p):
+    """0.13 Task 5 (D19): the typed-{"other"}-without-picks warning also prints before a render,
+    not only in --check-graphics. An unreadable manifest stays silent (check-graphics reports it)."""
+    from . import ai_layer
+    dec = (p.get('decisions') or {}).get('text_mode')
+    if not isinstance(dec, dict):
+        return
+    path = os.path.join(project_dir, ai_layer.MANIFEST)
+    t = None
+    if os.path.isfile(path):
+        try:
+            with open(path) as f:
+                t = (json.load(f) or {}).get('text')
+        except (OSError, ValueError, AttributeError):
+            return
+    if isinstance(t, dict) and (t.get('keywords') or t.get('takeover')):
+        return
+    print(f'check-graphics: warning: {_other_no_picks_msg(dec)}', flush=True)
+
+
 def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master=None,
            on_existing=None, still_frame=None, text_only=False):
     from . import audio_mux, exports, generate, project
@@ -674,6 +727,7 @@ def render(project_dir, mode, variant=None, out=None, dry_run=False, full_master
     else:
         p = prepare_inputs(project_dir)
         work = project_dir
+    _other_mode_warning(project_dir, p)   # 0.13 Task 5 (D19): before any render
     variants = p['variants'] if (variant == 'all' or (variant is None and mode == 'full')) \
         else [variant or 'default']
     rc = 0

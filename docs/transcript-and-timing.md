@@ -29,3 +29,11 @@ Each graphic entry may carry `"sfx": [{"file": "sfx/whoosh.wav", "offset": 0.0,
 `gain_db` -60..12. Every file needs a line in `ai_graphics/sfx/LICENSES.md`
 (`<file> — <source/author> — <licence>`); the menu never writes SFX. Validated by
 `motion-pipeline --check-graphics <project>` (exit 0 ok / 1 problems / 3 project error).
+
+0.13 (D20/D19): picks the current text mode ignores are now an ERROR (exit 1) —
+`text.takeover picks are ignored` under `full`/`keywords`, `text.keywords picks are ignored`
+under `full`/`takeover` (`none` and a typed `{"other": …}` never error; a typed mode applies
+its picks). A typed `{"other": …}` with no picks warns before a render and in
+`--check-graphics` (never silently full). Every `ai_graphics/images/*.{png,jpg,jpeg,webp,svg}`
+needs an `ai_graphics/images/LICENSES.md` line (`<file> — <source/author> — <licence>`);
+an image no declared graphic loads is an unreferenced file like any other.

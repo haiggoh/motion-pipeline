@@ -217,9 +217,11 @@ def load_text_picks(project_dir, words):
 SFX_EXTS = ('.wav', '.aif', '.aiff', '.flac', '.mp3', '.m4a')
 
 
-def _licence_files(project_dir):
-    """File names listed in ai_graphics/sfx/LICENSES.md (one '<file> — <source> — <licence>' per line)."""
-    path = os.path.join(project_dir, DIR, 'sfx', 'LICENSES.md')
+IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.webp', '.svg')
+
+
+def _licence_names(path):
+    """File names listed in a '<file> — <source> — <licence>' list (one per line, # comments)."""
     if not os.path.isfile(path):
         return set()
     out = set()
@@ -229,3 +231,21 @@ def _licence_files(project_dir):
             if line and not line.startswith('#'):
                 out.add(line.split('—')[0].strip())
     return out
+
+
+def _licence_files(project_dir):
+    """File names listed in ai_graphics/sfx/LICENSES.md."""
+    return _licence_names(os.path.join(project_dir, DIR, 'sfx', 'LICENSES.md'))
+
+
+def image_licence_problems(project_dir):
+    """0.13 Task 5 (D12/D20): every ai_graphics/images/*.{png,jpg,jpeg,webp,svg} needs a line in
+    ai_graphics/images/LICENSES.md ('<file> — <source/author> — <licence>'). Returns problem
+    strings for --check-graphics (exit 1); never raises."""
+    idir = os.path.join(project_dir, DIR, 'images')
+    if not os.path.isdir(idir):
+        return []
+    have = _licence_names(os.path.join(idir, 'LICENSES.md'))
+    return [f'images/{f} has no line in ai_graphics/images/LICENSES.md '
+            f'(<file> — <source/author> — <licence>)'
+            for f in sorted(os.listdir(idir)) if f.endswith(IMAGE_EXTS) and f not in have]
