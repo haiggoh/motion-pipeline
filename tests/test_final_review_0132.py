@@ -117,3 +117,22 @@ def test_render_test_and_generate_take_snapshots_outside_ai_test(tmp_path, monke
     _graphics(d, '<div id="g2"></div>')
     generate.generate(d)
     assert len(_snaps(d)) == 2
+
+
+def test_snapshots_confine_deletion_to_timestamp_names_inside_their_root(tmp_path):
+    """A13's confinement, with planted positives: a stray folder inside the snapshots root and
+    files outside it must survive a prune that does delete the two oldest snapshots."""
+    d = make_project(str(tmp_path / 'p'))
+    root = os.path.join(d, 'scratch', 'ai_graphics-snapshots')
+    stray = os.path.join(root, 'stray-keep')
+    os.makedirs(stray)
+    open(os.path.join(stray, 'note.txt'), 'w').write('mine')
+    outside = os.path.join(d, 'scratch', 'keep-root.txt')
+    open(outside, 'w').write('mine')
+    for i in range(12):
+        _graphics(d, f'<div id="g{i}"></div>')
+        ai_layer.snapshot_ai_graphics(d)
+    snaps = [n for n in os.listdir(root) if n[:4].isdigit()]
+    assert len(snaps) == 10, sorted(os.listdir(root))          # the prune DID run
+    assert os.path.isdir(stray) and open(os.path.join(stray, 'note.txt')).read() == 'mine'
+    assert os.path.isfile(outside)
