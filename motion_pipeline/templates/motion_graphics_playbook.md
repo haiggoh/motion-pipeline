@@ -94,7 +94,7 @@ Add files ONLY inside `ai_graphics/`:
 - `manifest.json` declares each graphic. Example entry (incl. SFX):
   ```json
   {"id": "intro-icon", "file": "intro.html", "anchor": {"section": "Intro"}, "layer": "above",
-   "sfx": [{"file": "sfx/whoosh.wav", "offset": 0.0, "gain_db": -3.0}]}
+   "sfx": [{"file": "sfx/whoosh.wav", "at": "<word id>", "gain_db": -3.0}]}
   ```
 - `file` must be a relative path inside `ai_graphics/` (.html fragment or .js script), and must
   exist. `anchor` is exactly one of `{"word": "<word id>"}` or `{"section": "<section name>"}` —

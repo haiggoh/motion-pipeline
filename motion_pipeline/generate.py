@@ -301,6 +301,8 @@ def generate(project_path, variant='default', max_seconds=None):
     """Generate src/ for one project+variant (the variant's colour overlay applied to the base
     scheme — scheme.resolve_variant). Returns the list of written files."""
     from .scheme import resolve_variant
+    from . import ai_layer
+    ai_layer.snapshot_ai_graphics(project_path)   # 0.13 A13 (quiet: the TUI calls this in-process)
     pj = load_json(os.path.join(project_path, 'project.json'))
     from . import text_styles
     _style_name = pj.get('text_style', text_styles.DEFAULT)

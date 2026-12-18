@@ -61,10 +61,11 @@ def test_a13_staging_snapshots_ai_graphics(tmp_path, monkeypatch):
     d = _project(tmp_path)
     monkeypatch.setattr(render_cli, '_run_render', _FakeCall(rc=0))
     assert render_cli.render_test(d) == 0
-    snaps = [n for n in os.listdir(os.path.join(d, 'scratch', 'ai-test'))
-             if n.startswith('ai_graphics-snapshot-')]
+    # 0.13.2: the spec's location (plan Task 7c A13), outside the --clean-test-renders tree
+    root = os.path.join(d, 'scratch', 'ai_graphics-snapshots')
+    snaps = os.listdir(root)
     assert len(snaps) == 1
-    snap = os.path.join(d, 'scratch', 'ai-test', snaps[0])
+    snap = os.path.join(root, snaps[0])
     assert os.path.isfile(os.path.join(snap, 'x.html'))
     assert os.path.isfile(os.path.join(snap, 'manifest.json'))
 

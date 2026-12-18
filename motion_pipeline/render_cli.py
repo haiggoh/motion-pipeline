@@ -373,6 +373,13 @@ _MODE_WHY = {
 }
 
 
+def _mode_name(p, mode):
+    """0.13.2 F3: the user's own answers, never the internal effective mode they did not choose."""
+    d = p.get('decisions') or {}
+    tm = d.get('text_mode')
+    return f"'{tm}' with density '{d.get('density')}'" if isinstance(tm, str) and tm != mode else f"'{mode}'"
+
+
 def _other_no_picks_msg(dec):
     return (f'text mode "other: {dec.get("other", "")}" has no text picks — every spoken word '
             'will show (pick a preset, or add text.takeover/keywords picks)')
@@ -387,9 +394,9 @@ def _text_mode_warnings(project_dir, p, model, picks):
     mode = text_mode(p)
     errors = []
     if mode in ('full', 'keywords') and picks['takeover']:
-        errors.append(f"text.takeover picks are ignored: text mode is '{mode}' ({_MODE_WHY[mode]})")
+        errors.append(f"text.takeover picks are ignored: text mode is {_mode_name(p, mode)} ({_MODE_WHY[mode]})")
     if mode in ('full', 'takeover') and picks['keywords']:
-        errors.append(f"text.keywords picks are ignored: text mode is '{mode}' ({_MODE_WHY[mode]})")
+        errors.append(f"text.keywords picks are ignored: text mode is {_mode_name(p, mode)} ({_MODE_WHY[mode]})")
     dec = p.get('decisions') or {}
     typed = isinstance(dec.get('text_mode'), dict)
     if typed and not picks['keywords'] and not picks['takeover']:
@@ -398,7 +405,7 @@ def _text_mode_warnings(project_dir, p, model, picks):
     # an internal name the user never chose, and its picks ACT (the no-picks case is the D19 line)
     for kind, modes in (('keywords', KEYWORD_MODES), ('takeover', TAKEOVER_MODES)):
         if not typed and mode in modes and mode != 'none' and not picks[kind]:   # 'none' needs no picks (D19)
-            print(f"check-graphics: warning: text_mode '{mode}' is set but manifest.json has no "
+            print(f"check-graphics: warning: text_mode {_mode_name(p, mode)} is set but manifest.json has no "
                   f'"{kind}" picks — full text renders')
     if mode not in KEYWORD_MODES or not picks['keywords']:
         return errors
@@ -599,9 +606,16 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
         return 0  # plan only — stage and render nothing
     tmp_proj, out_dir = _stage_span(project_dir, scene, S, E, html)
     out_mov = os.path.join(out_dir, f'{scene["slug"]}_{S:.1f}-{E:.1f}.mov')
-    # 0.13 A9: a FAILED rerun must not leave the previous output looking current
-    if os.path.isfile(out_mov):
-        os.remove(out_mov)
+    # 0.13 A9: a FAILED rerun must not leave the previous output looking current. render_scene.sh
+    # makes --out a DIRECTORY, so move whatever is there aside (one generation)
+    stale = out_mov[:-len('.mov')] + '.stale.mov'
+    if os.path.lexists(out_mov):
+        import shutil as _sh
+        if os.path.isdir(stale) and not os.path.islink(stale):
+            _sh.rmtree(stale)
+        elif os.path.lexists(stale):
+            os.remove(stale)
+        os.replace(out_mov, stale)
     cmd = ['bash', os.path.join(PKG_ROOT, 'tools', 'render_scene.sh'), '--project', tmp_proj,
            '--variant', 'default', '--mode', 'test', '--out', out_mov,
            # 0.9.3: the span IS the test — without this, test mode keeps only frames 0-59 (1 s at 60 fps)
@@ -616,6 +630,11 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     except Missing:
         pf_env = dict(os.environ)
     rc = _run_render(cmd, {**pf_env, 'MP_PYTHON': sys.executable})
+    if rc:
+        msg = f'render-test: FAILED (exit {rc}) — no current output'
+        if os.path.lexists(stale):
+            msg += f'; the previous one is {stale}, do not judge from it'
+        print(msg, file=sys.stderr)
     return rc
 
 
@@ -669,13 +688,14 @@ def _stage_span(project_dir, scene, S, E, html):
         src = os.path.join(project_dir, d)
         if os.path.isdir(src):
             _sh.copytree(src, os.path.join(tmp_proj, d), ignore_dangling_symlinks=True)   # a font manager's broken link
-    # 0.13 A13: a snapshot of ai_graphics beside the staged copy — the render reads the STAGE,
-    # and this keeps the inputs recoverable if the staged tree is damaged mid-render
-    if os.path.isdir(os.path.join(project_dir, 'ai_graphics')):
-        snap = os.path.join(out_dir, f'ai_graphics-snapshot-{time.strftime("%Y%m%d-%H%M%S")}')
-        if not os.path.isdir(snap):
-            _sh.copytree(os.path.join(project_dir, 'ai_graphics'), snap,
-                         ignore_dangling_symlinks=True)
+    # 0.13 A13: keep the inputs recoverable (newest 10, unchanged trees skipped)
+    from . import ai_layer
+    snap = ai_layer.snapshot_ai_graphics(project_dir)
+    root = os.path.join(project_dir, ai_layer.SNAPSHOT_DIR)
+    if snap:
+        print(f'render-test: ai_graphics snapshot -> {snap}')
+    elif os.path.isdir(root) and os.listdir(root):   # generate (run first) may have taken it
+        print(f'render-test: ai_graphics unchanged since {os.path.join(root, max(os.listdir(root)))}')
     return tmp_proj, out_dir
 
 
@@ -699,6 +719,10 @@ def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
     except Missing:
         pf_env = dict(os.environ)
     rc = 0
+    sdir = os.path.join(project_dir, 'scratch', 'ai-test', 'stills')
+    if not dry_run and os.path.isdir(sdir):   # A9: a failed rerun leaves no old still behind
+        import shutil as _sh
+        _sh.rmtree(sdir)
     for label, t in items:
         scene = next((s for s in scenes if s['start'] <= t < s['end']), None)
         if scene is None:   # t is the VO's very end (or scenes are empty) → the last scene
@@ -712,7 +736,6 @@ def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
         # a frame short when the duration is not a whole number of frames; the +1 ms survives
         # the 3-decimal data-duration rounding in _inject_span
         E = S + (f + 1) / fps + 0.001
-        sdir = os.path.join(project_dir, 'scratch', 'ai-test', 'stills')
         png = os.path.join(sdir, f'{label}.png')
         print(f'render-test: still {label} at {t:.2f}s frame {f} of {scene["slug"]} -> {png}')
         if dry_run:

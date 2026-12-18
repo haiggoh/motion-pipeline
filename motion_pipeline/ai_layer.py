@@ -28,6 +28,47 @@ LAYERS = ('above', 'below')
 # L1 helpers a declarative shape step may call (mp_lib.js). `random` is a PRNG factory, not a
 # scene action — it stays out of the vocabulary (determinism rule).
 SHAPE_TYPES = ('el', 'enter', 'exit', 'drawOn', 'float', 'inZone')
+SNAPSHOT_DIR = os.path.join('scratch', 'ai_graphics-snapshots')   # NOT under scratch/ai-test:
+SNAPSHOT_KEEP = 10                                                 # --clean-test-renders wipes that
+_SNAP_NAME = re.compile(r'^\d{8}T\d{6}\.\d{6}Z$')
+
+
+def _tree_digest(root):
+    import hashlib
+    h = hashlib.sha256()
+    for dp, dns, fns in os.walk(root):
+        dns.sort()
+        for fn in sorted(fns):
+            p = os.path.join(dp, fn)
+            h.update(os.path.relpath(p, root).encode() + b'\0')
+            if os.path.isfile(p):
+                with open(p, 'rb') as f:
+                    h.update(hashlib.sha256(f.read()).digest())
+    return h.hexdigest()
+
+
+def snapshot_ai_graphics(project_dir):
+    """0.13 A13: copy ai_graphics/ to scratch/ai_graphics-snapshots/<UTC timestamp>/ unless it is
+    byte-identical to the newest snapshot, keeping the newest 10 (only snapshot-named dirs inside
+    that folder are ever deleted). Returns the new snapshot's path, or None."""
+    import shutil
+    import time
+    src = os.path.join(project_dir, DIR)
+    if not os.path.isdir(src):
+        return None
+    root = os.path.join(project_dir, SNAPSHOT_DIR)
+    os.makedirs(root, exist_ok=True)
+    names = sorted(n for n in os.listdir(root) if _SNAP_NAME.match(n)
+                   and os.path.isdir(os.path.join(root, n)) and not os.path.islink(os.path.join(root, n)))
+    if names and _tree_digest(os.path.join(root, names[-1])) == _tree_digest(src):
+        return None
+    t = time.time()
+    name = time.strftime('%Y%m%dT%H%M%S', time.gmtime(t)) + f'.{int(t * 1e6) % 1000000:06d}Z'
+    dst = os.path.join(root, name)
+    shutil.copytree(src, dst, ignore_dangling_symlinks=True)
+    for old in (names + [name])[:-SNAPSHOT_KEEP]:
+        shutil.rmtree(os.path.join(root, old))
+    return dst
 
 
 def load_manifest(project_dir, words, extra_names=None):
