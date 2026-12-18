@@ -180,6 +180,7 @@ def test_real_rtc_parses_the_desktop_argv_into_a_desktop_open(tmp_path):
         pytest.skip('run-to-completion launch-claude-session not installed')
     proj = tmp_path / 'proj'
     proj.mkdir()
+    (tmp_path / 'cfg').mkdir()          # rtc >= 1.17 takes a .claude.json.lock inside it
     sink = tmp_path / 'sink.jsonl'
     env = {k: v for k, v in os.environ.items() if k not in cs.leaked_vars(os.environ)}
     env.update(SPAWN_SINK=str(sink), CLAUDE_CONFIG_DIR=str(tmp_path / 'cfg'), HOME=str(tmp_path))
