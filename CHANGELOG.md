@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.13.2] — 2026-12-18 — final-review fixes: stale render outputs, saved-answer wording, ai_graphics snapshots
+
+### Fixed — five findings from the final whole-branch review
+- **A failed `--stills` rerun no longer leaves the previous still looking current.** The stills
+  folder is removed before the new frame is rendered, so a rerun that fails cannot be judged from
+  the old still beside it.
+- **A failed `--render-test` now genuinely hides its stale output.** `render_scene.sh` makes
+  `--out` a DIRECTORY named `<slug>_<S>-<E>.mov`, and 0.13.1's guard tested `os.path.isfile`, so on
+  the real thing it never fired and the previous render stayed put looking current. Whatever is
+  there is now moved to `.stale.mov`, and the failure line names it:
+  `render-test: FAILED (exit N) — no current output; the previous one is …, do not judge from it`.
+- **`--check-graphics` names YOUR answers, not the app's internal mode.** A project saved as
+  "Full text" with density "key moments" (effective mode: takeover) reported
+  `text mode is 'takeover'` — a label nobody picked. It now reports
+  `text mode is 'full' with density 'key-moments'`, and the no-picks warning before a render says
+  the same.
+- **The playbook's manifest example now shows the SFX cue form the playbook teaches.** Section 3
+  carried `"offset": 0.0` while section 8 requires a word-anchored `"at"`, so a weak model copying
+  the example broke the rule printed directly beneath it. The example now reads `"at": "<word id>"`.
+- **`ai_graphics` snapshots survive tidying up.** They were written into `scratch/ai-test/` — the
+  one folder `--clean-test-renders` deletes, so the recovery copy was destroyed exactly when
+  someone cleaned up. They now go to `scratch/ai_graphics-snapshots/`, the newest 10 are kept,
+  only timestamp-named folders inside it are ever deleted, an unchanged tree is skipped, and
+  `generate` takes a snapshot too (before, only the render path did).
+
 ## [0.13.1] — 2026-12-17 — --stills reaches the shipped CLI entry
 
 ### Fixed — `--render-test --stills` was unreachable through the installed app
