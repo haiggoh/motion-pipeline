@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.3] — 2026-12-18 — deferred final-review minors: licence wording, --stills without timings, malformed keyword picks
+
+### Fixed — the minors the 0.13 final review deferred
+- **Catalogue lines whose licence names a non-commercial part now lead with the permission.**
+  The playbook printed Lemo-Opuscar's licence starting with "CC BY-NC", although its terms allow
+  commercial films; a model reading literally could stop there. Any listed entry with an NC part
+  and a quoted `commercial_use` clause now reads "commercial films allowed; …".
+- **`--render-test --stills` before the timings are saved exits 2 with a message** ("needs
+  timing.json — save the timings (step 3) first") instead of a raw `FileNotFoundError`.
+- **A malformed `text.keywords` pick is a clean manifest error.** A `{"from", "to"}` span or a
+  list in `keywords` (which takes word id strings) crashed with `TypeError`; it now raises the
+  same `ValueError` as every other manifest check, naming the bad value.
+
+### Checked, no change
+- The review doubted that long option labels fit at 80x24 on every design page (its test only
+  looked at page 1). A new test walks all four pages, the genre page with its 55-character labels
+  included: every label is fully visible and the actions stay on screen.
+
 ## [0.13.2] — 2026-12-18 — final-review fixes: stale render outputs, saved-answer wording, ai_graphics snapshots
 
 ### Fixed — five findings from the final whole-branch review

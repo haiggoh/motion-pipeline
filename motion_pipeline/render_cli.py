@@ -705,8 +705,12 @@ def _render_test_stills(project_dir, spec, scenes, draft=False, dry_run=False):
     mechanism) into <project>/scratch/ai-test/stills/<label>.png, one 'still: <absolute path>'
     line per frame. An unknown word id or a time outside the VO prints and returns 2."""
     from . import project
-    items, err = _stills_resolve(spec, load_json(
-        os.path.join(project_dir, 'timing.json')).get('words') or [])
+    tp = os.path.join(project_dir, 'timing.json')
+    if not os.path.isfile(tp):
+        print('render-test: --stills needs timing.json — save the timings (step 3) first',
+              file=sys.stderr)
+        return 2
+    items, err = _stills_resolve(spec, load_json(tp).get('words') or [])
     if err:
         print(f'render-test: {err}', file=sys.stderr)
         return 2

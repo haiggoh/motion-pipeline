@@ -242,6 +242,8 @@ def load_text_picks(project_dir, words):
     if not isinstance(kw, list):
         raise ValueError(f'{MANIFEST} text.keywords: want a list of word ids')
     for wid in kw:
+        if not isinstance(wid, str):   # a {"from","to"} span belongs in takeover, not here
+            raise ValueError(f'{MANIFEST} text.keywords: want word id strings, got {wid!r}')
         if wid not in order:
             raise ValueError(f'{MANIFEST} text.keywords: unknown word id {wid!r}')
     out['keywords'] = set(kw)

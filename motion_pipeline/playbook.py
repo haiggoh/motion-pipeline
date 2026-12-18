@@ -39,12 +39,15 @@ _PERMISSIVE = ('MIT', 'Apache-2.0', 'CC0-1.0', 'BSD-3-Clause')
 def _entry_line(e, short=False):
     """short: name + url, plus the licence whenever it is not a plain permissive one (GPL,
     company conditions and caveats always show)."""
+    lic = e['licence']
+    if _NONCOMMERCIAL.search(lic) and e.get('commercial_use'):   # lead with the permission
+        lic = f'commercial films allowed; {lic}'
     if short:
-        lic = '' if e['licence'] in _PERMISSIVE else f' ({e["licence"]})'
+        lic = '' if lic in _PERMISSIVE else f' ({lic})'
         return f'- {e["name"]} — {e["repo_or_url"]}{lic}'
     stars = f'{e["stars"] / 1000:.1f}k★, ' if e.get('stars', 0) >= 1000 else (
         f'{e["stars"]}★, ' if e.get('stars') else '')
-    return f'- {e["name"]} — {e["repo_or_url"]} ({stars}{e["licence"]}): {e["what"]}'
+    return f'- {e["name"]} — {e["repo_or_url"]} ({stars}{lic}): {e["what"]}'
 
 
 def _beats_minimum(density, scene_duration_s, first_page=True, text_mode=None):
