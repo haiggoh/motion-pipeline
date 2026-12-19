@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.13.3] — 2026-12-18 — deferred final-review minors: licence wording, --stills without timings, malformed keyword picks
+## [0.13.3] — 2026-12-19 — deferred final-review minors: licence wording, --stills without timings, malformed keyword picks
 
 ### Fixed — the minors the 0.13 final review deferred
 - **Catalogue lines whose licence names a non-commercial part now lead with the permission.**
