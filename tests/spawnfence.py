@@ -5,6 +5,7 @@ first on PATH, so no test ever opens a window, tab or claude:// draft. The calle
 Pretrust runs against a tmp CLAUDE_CONFIG_DIR/HOME — never the real ~/.claude.json."""
 import json
 import os
+import shutil
 import subprocess
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,14 +29,21 @@ def driver_stubs(tmp_path, monkeypatch):
     d = tmp_path / 'drivers'
     d.mkdir(exist_ok=True)
     log = tmp_path / 'driver-calls.log'
-    for name in ('osascript', 'open', 'hc'):
+    # no hc: since spawn kit 1.19.0 an installed, answering hc means "open a Herdr tab", so the
+    # default fence is "Herdr not installed" (Herdr cases pass make_hc's SPAWN_HC_BIN stub), and
+    # every PATH dir holding a REAL hc is dropped (fence() also moves HOME, the kit's last lookup)
+    for name in ('osascript', 'open'):
         p = d / name
         p.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\nexit 0\n')
         p.chmod(0o755)
     lc = d / 'launchctl'
     lc.write_text('#!/bin/sh\necho Aqua\n')     # GUI session present, deterministically
     lc.chmod(0o755)
-    monkeypatch.setenv('PATH', str(d) + os.pathsep + os.environ.get('PATH', ''))
+    keep = [p for p in os.environ.get('PATH', '').split(os.pathsep)
+            if p and not os.access(os.path.join(p, 'hc'), os.X_OK)]
+    path = os.pathsep.join([str(d)] + keep)
+    assert shutil.which('hc', path=path) is None, 'a real hc is reachable from the spawn fence'
+    monkeypatch.setenv('PATH', path)
     return log
 
 
