@@ -184,6 +184,9 @@ def test_real_rtc_parses_the_desktop_argv_into_a_desktop_open(tmp_path):
     sink = tmp_path / 'sink.jsonl'
     env = {k: v for k, v in os.environ.items() if k not in cs.leaked_vars(os.environ)}
     env.update(SPAWN_SINK=str(sink), CLAUDE_CONFIG_DIR=str(tmp_path / 'cfg'), HOME=str(tmp_path))
+    # rtc >= 1.19 refuses a launch with no usable route; a token-less local-proxy URL is one. Port 9
+    # is closed and nothing calls it: SPAWN_SINK records the open instead of performing it.
+    env['ANTHROPIC_BASE_URL'] = 'http://127.0.0.1:9'
     argv = cs.rtc_argv(rtc, 'sonnet', 'high', str(proj), 'P', surface='desktop')
     r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
     assert 'SPAWNED desktop' in r.stdout, (r.returncode, r.stdout, r.stderr)

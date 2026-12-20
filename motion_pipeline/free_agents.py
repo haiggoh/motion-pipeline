@@ -166,11 +166,14 @@ def _ladder(fa, env):
     return []
 
 
+MENU_MAX = 5   # user 2026-12-19: the menu is the ladder's first five usable models
+
+
 def models(fa, env=None):
     """Session-launch candidates: key_ok AND free-tier AND not broken/retired. 0.8.16 (user: "we
     only show a small model selection"): when a ladder exists (session order -> dispatch prefs)
     ONLY its models, in ladder order, and free-agents is asked only about them; no ladder = the
-    whole inventory in its own order."""
+    whole inventory in its own order. With a ladder: the first MENU_MAX usable ones."""
     env = os.environ if env is None else env
     ladder = _ladder(fa, env)
     try:
@@ -192,7 +195,8 @@ def models(fa, env=None):
                 return (0, i, idx)
         return (1, 0, idx)
 
-    return [r for _, r in sorted(enumerate(rows), key=sort_key)]
+    ordered = [r for _, r in sorted(enumerate(rows), key=sort_key)]
+    return ordered[:MENU_MAX] if ladder else ordered
 
 
 def load_state():

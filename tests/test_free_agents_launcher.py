@@ -107,6 +107,15 @@ def test_models_ladder_session_config_then_dispatch_prefs_then_inventory(tmp_pat
         ['nvidia-gemini38', 'nvidia-mistral-large4']
 
 
+def test_models_menu_is_capped_at_the_top_five_of_the_ladder(tmp_path):
+    """User 2026-12-19: motion-pipeline follows the free-agents session ladder, first 5 only."""
+    rows = [[f'm{i}', 'nvidia', f'M{i}', 'unknown', '0', '1', '0', f'x/m{i}'] for i in range(7)]
+    ladder = [r[0] for r in rows]
+    root = _mk_fa_root(tmp_path / 'fa7', inventory_rows=rows, session_prefs={'order': ladder})
+    fa = free_agents.detect(env={'MP_FREE_AGENTS': root}, home=str(tmp_path / 'h'), path='')
+    assert [m['alias'] for m in free_agents.models(fa, env={})] == ladder[:5]
+
+
 def test_launch_builds_quoted_osascript_roundtrip(tmp_path):
     fa = _fa(tmp_path)
     project = "acme adf test & co's"  # spaces, & and an apostrophe — the user's real shape
