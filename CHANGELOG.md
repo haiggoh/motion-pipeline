@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.13.4] — 2026-12-21 — render-test without timings: clean exit 2 at the entry, not a traceback
+
+- (release notes go here)
+
 ## [0.13.3] — 2026-12-20 — deferred final-review minors: licence wording, --stills without timings, malformed keyword picks
 
 ### Fixed — the minors the 0.13 final review deferred
