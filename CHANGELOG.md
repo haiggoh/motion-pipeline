@@ -2,7 +2,12 @@
 
 ## [0.13.4] — 2026-12-21 — render-test without timings: clean exit 2 at the entry, not a traceback
 
-- (release notes go here)
+### Fixed
+- **`--render-test` — plain and `--stills` — on a project whose `timing.json` is absent now exits 2 at the entry with `render-test: needs timing.json — save the timings (step 3) first`, instead of the FileNotFoundError traceback (exit 1) v0.13.3 shipped.** The guard moved to the shared step every render-test route passes through, before `generate()`; the new entry-level test drives `python -m motion_pipeline` for both shapes and asserts the outcome (exit 2, the message, no traceback) — RED against 0.13.3, mutant-proven. Found by dogfooding the released 0.13.3 through the installed binary.
+
+### Kit
+- **Spawn kit re-vendored from run-to-completion 1.20.0** (upstream clean at `0d2b268`): `spawn.sh open` gains `--space NAME`; the door-kit spawn and tls checks exit 0 against the new upstream, and the kit consumers (surface_toggle, claude_session, free_agents_launcher, render_robustness, the timing guard) pass against it.
+- **hyperframes pin → 0.10.59**, equal to npm latest (0.10.56 had drifted three behind).
 
 ## [0.13.3] — 2026-12-20 — deferred final-review minors: licence wording, --stills without timings, malformed keyword picks
 
