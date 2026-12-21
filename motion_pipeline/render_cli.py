@@ -583,6 +583,13 @@ def render_test(project_dir, section=None, from_s=None, to_s=None, draft=False, 
     (_render_test_stills)."""
     from . import generate, project
     project.load(project_dir)  # validates the project, refuses foreign keys
+    tp = os.path.join(project_dir, 'timing.json')
+    if not os.path.isfile(tp):
+        # 0.13.4: generate() loads timing.json unconditionally, so BOTH --render-test and
+        # --stills tracebacked with FileNotFoundError here before this guard; the 0.13.3 guard
+        # in _render_test_stills sat one frame too deep to fire through the CLI
+        print('render-test: needs timing.json — save the timings (step 3) first', file=sys.stderr)
+        return 2
     generate.generate(project_dir, 'default')
     scenes = load_json(os.path.join(project_dir, 'src', 'scenes.json'))
     if stills:
